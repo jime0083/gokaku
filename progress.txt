@@ -1110,9 +1110,18 @@ Phase 8: リリース準備
 
 --- 2026-11-17 監査で見つかった問題の修正(problem P-168〜P-175) ---
 
-[ ] 8-6a Functions テストの実行コマンドを直す(problem P-168・P-169)
+[x] 8-6a Functions テストの実行コマンドを直す(problem P-168・P-169)
     内容: test:functions の Emulator に auth を加え、Functions の jest を直列(--runInBand)で実行する。製品コードは変えない
-    完了条件: (1) npm run test:functions を2回続けて実行し、2回とも全件 PASS (2) 所要時間を記録する (3) CLAUDE.md のコマンド表の説明と合っている
+    完了条件: (1) npm run test:functions を2回続けて実行し、2回とも全件 PASS(2026-11-17: 終了処理の timeout(P-177)と INVALID_ARGUMENT(P-178)は 8-6a-3 で扱う。それ以外の失敗がないこと) (2) 所要時間を記録する (3) CLAUDE.md のコマンド表の説明と合っている
+
+[x] 8-6a-2 同時トランザクションのテストの所要時間の調査と修正(problem P-176)
+    内容: Functions のテストのうち、同じ文書へのトランザクションを同時に走らせるテストを洗い出し、activeTokenStore の test 06 を中心に所要時間と Emulator の競合・再試行を実測する。原因が確かめられたら、P-160 と同じく該当テストだけに理由付きの待ち時間を付ける。製品コードは変えない
+    完了条件: (1) 洗い出したテストの一覧と所要時間の実測を problem.txt に記録 (2) 原因を根拠付きで記録 (3) 修正後、npm run test:functions を3回続けて実行し3回とも全件 PASS(2026-11-17: P-177・P-178 は 8-6a-3 で扱う。それ以外の失敗がないこと) (4) typecheck・lint が通る
+    ※完了(2026-11-17): 8-6a は3回目、8-6a-2 は2回目のレビューで PASS。全体3回で 1764/1764 件 PASS(1回だけ P-177 の afterAll timeout)。2000ms 超の個別 timeout なしのテストは0件。typecheck・lint PASS
+
+[ ] 8-6a-3 トランザクション内の並行読み取りの早期エラー伝播を直す(problem P-178・P-177・P-159)
+    内容: P-159 で historyReader に入れた修正(開始済みの読み取りが終わってから元の例外を伝える)と同じ形を、まだ残っている initializeHistory.ts(164・188)・postingConsentReader.ts(201・209)・createPostingJob.ts(195)に入れる。先に制御テストで「1件の失敗が兄弟の読み取りより先に伝わる」ことを RED で確かめてから直す
+    完了条件: (1) 5箇所それぞれの制御テストが RED→GREEN (2) 既存の判定・投稿のテストが PASS (3) npm run test:functions を3回続けて実行し、3回とも全件 PASS(afterAll の timeout・INVALID_ARGUMENT が出ないこと) (4) typecheck・lint が通る (5) 原因の確定・未確定を problem.txt の P-177・P-178 に記録
 
 [ ] 8-6b 目標変更時の掃除で、他アカウントの記録を消さない(problem P-081)  【セキュリティ確認】
     ※2026-11-17 ユーザー決定: UID のない(legacy)停止済み記録は消さずに残す

@@ -2196,7 +2196,7 @@
 
 ## P-168: npm run test:functions が Auth Emulator を起動せず authAccountAction のテスト12件が毎回失敗する
 - 記録日: 2026-11-17
-- 状態: 修正中(原因特定済み)
+- 状態: 解決済み(2026-11-17)
 - 発生箇所: package.json の test:functions / functions/src/**/authAccountAction.test.ts
 - 問題内容:
   想定した動き: CLAUDE.md の公式コマンド npm run test:functions で Functions のテストが全件通る
@@ -2206,10 +2206,11 @@
 - 原因調査: ログは「Starting emulators: functions, firestore」のみ。--only functions,firestore,auth で実行すると13/13 PASS。
 - 特定した原因: test:functions の emulators:exec が --only functions,firestore で auth を含めていない。テストは FIREBASE_AUTH_EMULATOR_HOST を必須にしている。
 - 切り出したタスク: 8-6a
+- 解決(2026-11-17): 8-6a レビュー PASS。auth を追加し authAccountAction 系が毎回 PASS
 
 ## P-169: npm run test:functions を並列実行すると判定・投稿系の統合テストが不規則に失敗する
 - 記録日: 2026-11-17
-- 状態: 修正中(原因の有力な根拠あり)
+- 状態: 解決済み(2026-11-17)
 - 発生箇所: functions/package.json の test("jest" = 既定の並列実行) / dailyJudgement・xPosting の統合テスト
 - 問題内容:
   想定した動き: 何度実行しても同じ結果になる
@@ -2219,6 +2220,7 @@
 - 原因調査: --runInBand(直列)では P-168 の12件以外の 1752件がすべて PASS。runDailyJudgements.test.ts の冒頭に「新規 Emulator でこの suite だけを実行する」と書かれており、本番コードは users 全体を読むため、並列実行中は他 suite が作ったデータも数える。
 - 特定した原因: 単独の Emulator で動かす前提のテストを、1つの Firestore Emulator を共有したまま9並列前後で動かしている(テスト実行環境の問題。製品コードの不具合の証拠はない)。P-159/P-160/P-164/P-165 の timeout と症状は似ているが、P-159 の修正を否定する証拠ではない。
 - 切り出したタスク: 8-6a
+- 解決(2026-11-17): 8-6a レビュー PASS。--runInBand で判定・投稿系の件数不一致・不規則な失敗は再発なし
 
 ## P-170: ネイティブ(Swift)の処理に再現できる自動検証がない
 - 記録日: 2026-11-17
@@ -2277,3 +2279,88 @@
 - 発生箇所: リポジトリ直下の promo-*.png(約70枚)・prom-idea.txt・prom-thema.txt・pic-data.txt、mokuhyo.txt の W14 の資格データ、assets/app-icon.png・app-icon-v2.png
 - 問題内容: 製品は参照していない W14 の素材がリポジトリ直下に置かれ、未コミットのまま。mokuhyo.txt に販促用のデータが入っていて、先頭の運用ルール(アプリの目標の内容・数値)と合わない。prom-thema.txt の細かい「決定」がユーザーの決定か記録から確認できない
 - 切り出したタスク: (置き場所の決定後に main が対応)
+
+## P-176: 直列実行でも activeTokenStore の同時クレームのテストがときどき5秒でtimeoutする
+- 記録日: 2026-11-17
+- 状態: 解決済み(2026-11-17。同じ原因のテスト9件に待ち時間を追加。P-178 は別問題として継続)
+- 発生箇所: functions/src/xAuth/__tests__/activeTokenStore.test.ts の「06 gives exactly one of two concurrent server claims permission to refresh」(8-6a のレビューで発見)
+- 問題内容:
+  想定した動き: npm run test:functions(8-6a で auth 追加・--runInBand 化)が毎回全件 PASS する
+  実際の動き: レビューで4回実行し、1回目だけ test 06 が「Exceeded timeout of 5000 ms」で失敗(残り3回と実装担当の2回は全件 PASS)
+- 再現手順:
+  1. npm run test:functions を複数回続けて実行する(4回中1回)
+- 原因調査(8-6a-2・2026-11-17):
+  - test 06 は同じ文書に対する claimRefresh(トランザクション)2件を Promise.all で同時に実行する。個別の timeout 指定はなく既定の5000ms
+  - P-160 では同じ形の「同時に2件のトランザクション」のテスト(judgeUserDay)で、Emulator の競合(code 10)→再試行の待ちで約2.7〜3.5秒かかることを観測し、そのテストだけ30秒にした(judgeUserDay.test.ts:356)
+  - functions/src 全体を Promise.all/Promise.allSettled で grep し、「同じ文書に対する実トランザクション2件を同時に起動する」テストを洗い出した。ただのクリーンアップ・setup 用の Promise.all(異なる uid・異なる文書への並行書込)は対象外とした
+  - 洗い出した結果(既存で対応済みのもの3件 + 未対応で新たに対応した8件、計11件)。各ファイルを単体で demo-gokaku Emulator(firestore,functions,auth)上で `jest --runInBand --verbose` で8回ずつ実行し、所要時間を実測した
+    既存で30s/10sのbudgetが既についていたもの(変更なし):
+      - judgeUserDay.test.ts「two concurrent judges create one result; loser returns already」(30_000・P-160で対応済み): 実測2968〜7041ms。7041msは既定5000msでは失敗していた値。30s budgetが機能していることを確認
+      - stateStore.test.ts「実transactionで競合消費は1成功、他state/tokenは保持する」(30_000・既存対応済み): 実測3279〜6744ms。6744msも既定5000msでは失敗していた値
+      - postingFlow.integration.test.ts「two concurrent workers share the actual Firestore fence and send once」(10_000・既存対応済み、コメント付き): 実測3312〜3439ms
+    既定5000msのままで今回対応した8件(各実測、8回分。n回目に実際にtimeoutしたものは「timeout」と明記):
+      1. activeTokenStore.test.ts:307「06 gives exactly one of two concurrent server claims permission to refresh」: 33, 44, 2591, 2762, 3032, 3125, 3224, 3289 ms(8回中0回timeout。ただしレビューで別途1/4回timeoutを観測済み)
+      2. activeTokenStore.test.ts:420「13 concurrent save retransmissions return saved/already-saved and never rewrite receipt」: 2618, 2737, 3267, 3373, 3398, 3425, 3437, 3555 ms(0/8 timeout)
+      3. judgeUserDay.test.ts「simultaneous insert/judge permits either complete serial order, never a mixed snapshot」: 18, 19, 21, 23, 24, 24, 25, 3093 ms(0/8 timeout。ただし1回3093msまで跳ねた)
+      4. judgeUserDay.test.ts「simultaneous stop/judge serializes with daily-result correction」: 23, 24, 24, 25, 25, 26, 52, 3307 ms(0/8 timeout。同様に1回3307msまで跳ねた)
+      5. initializeHistoryCallable.test.ts:208「simultaneous requests create one baseline and return initialized/alreadyInitialized」: 2803, 2869, 2887, 3123, 3227, 3342, 3392, 3440 ms(0/8 timeout)
+      6. initializeHistory.test.ts:322「同時初期化は一方だけ作成し他方は再読取して冪等終了」: 2714, 2855, 2969, 3050, 3122, 3148, 3324, 5014(timeout) ms(1/8 timeout。実際に失敗を再現)
+      7. postingJobStore.test.ts:275「concurrent claim transactions acquire exactly one owner」: 2703, 2713, 2955, 2972, 3446, 3478, 3526, 5000(timeout) ms(1/8 timeout。実際に失敗を再現)
+      8. createPostingJob.test.ts:195「concurrent requests produce one created and one existing」: 2564, 2669, 2750, 3033, 3443, 3467, 3531, 5002(timeout) ms(1/8 timeout。実際に失敗を再現)
+  - 3件(初期化・ジョブ奪取系)は実測で実際に5000msを超える失敗を再現できた(初期化history、postingJobStore claim、createPostingJob のそれぞれで1/8回)。残り5件は8回の実測では失敗しなかったが、いずれも実測値が既定5000msの50〜70%(2.5〜3.6秒)に達しており、構造(同じ文書への実トランザクション2件を Promise.all/allSettled で同時実行)・原因(下記)が実際に失敗した3件と同一であるため、同じ母集団のテストとして扱った
+- 特定した原因: 同じ文書に対する実Firestoreトランザクション2件を本当に同時実行すると、片方が書き込みで片方の読み取りを無効化し、Admin SDK がABORTED(code 10)を検出して自動再試行する。再試行は指数バックオフで、SDK既定の最大5attemptでは code10 の通常バックオフだけでも最大約12,187.5ms掛かる計算になる(P-160で確認済みの計算式)。Emulator上の実測はほとんどが2.5〜3.6秒(1回の再試行)で収まるが、ときどき2回以上の再試行が重なり5000ms超(観測した最大は7041ms・6744ms、timeoutした3件は5000〜5014ms)になる。Jest の既定timeoutは5000msしかなく、この母集団のテストすべてで時々失敗する。製品コードの不具合ではなく、テストが生成するランダムな競合タイミングとJestの既定timeoutの不一致が原因
+- 修正内容(8-6a-2・2026-11-17): 上記1〜8の8テストに、P-160・既存のstateStore/postingFlowの修正と同じ理由付きコメント+`30_000`msのtest専用timeoutを追加した(`}, 30_000);` または `});` 直前の個別test timeout引数)。assertion・SDK再試行設定・製品コードは変更していない。functions/jest.config.js の全体timeoutも変更していない
+- 検証: 修正後に npm run test:functions を4回連続実行した。1回目は本件と無関係の別suite(postingConsentReader.test.ts の afterAll hook、db.terminate() 待ちで「Exceeded timeout of 5000 ms for a hook」)で1 suite failedになったが、個々のテストは1764/1764すべてPASSしており、修正した8テストも全てPASSしていた。続く2〜4回目(3回連続)は49 suite/1764テストすべてPASS(所要時間 66.853s/65.543s/59.985s)。typecheck・lintともにPASS
+- 追加で見つかった別問題(本タスクの範囲外・修正せず報告): 1回目の実行で postingConsentReader.test.ts の afterAll(db.terminate())が「Exceeded timeout of 5000 ms for a hook」で1 suite failedになった。これは本件(同じ文書への同時トランザクション)とは別の現象で、P-159 で確認されている historyReader.test.ts の afterAll 終端処理ハングと同じ症状(db.terminate() 待ちのhook timeout)が、今回は別ファイル(postingConsentReader.test.ts)で発生した。原因調査・修正は8-6a-2の範囲外のため実施していない。P-159 の追加観測対象としてメインエージェントに判断を委ねる
+- 切り出したタスク: 8-6a-2
+- レビュー追記(2026-11-17・8-6a/8-6a-2 再レビュー FAIL): 洗い出しに漏れがあった。runDailyJudgements.test.ts:175「実コアの二重起動と再実行で結果内容/updateTimeを変えない」は本番コア runDailyJudgements を同じ対象に2つ同時に走らせ(内部で judgeUserDay・initializeHistory の実トランザクション)、単体8回中2回 5000ms 超で失敗(PASS 時も 3546〜4311ms)。原因は P-176 と同じ。Promise.all の直接の対象だけで探したため、上位の処理を同時起動するテストを見落とした。再洗い出しは grep だけでなく、全体実行の各テストの所要時間(2秒超)からも探す。
+
+- 再洗い出し(8-6a-2 差し戻し対応・2026-11-17):
+  (a) grep: functions/src 全体を `Promise\.all\|Promise\.allSettled` で再 grep し、今回は「同じ文書への実トランザクションを同時起動する処理を、上位の関数(runDailyJudgements・postingWorker・Callable の handler など)経由で呼ぶテスト」も対象に含めて1件ずつ内容を確認した。該当した約50箇所から、(i) 異なるUID/文書への setup・afterEach cleanup 用の並行処理(ackXNoticeCallable・rateLimit・issueDeviceToken・appleServerNotification・verifyApplePurchase 等の owned/testUids map)、(ii) 実 Firestore を使わない fake in-memory fixture(stateStore.test.ts 冒頭の `fixture()`。330〜376行目の2テストはこれを使い実トランザクションではないため対象外)、(iii) worker をテスト内で mock していて実トランザクションを経由しない runPendingPostings.test.ts 全体、(iv) 読み取りのみ(get)で書き込みを伴わない postingJobStore.test.ts:883 を対象外として除外した。残った「同じ文書への実トランザクション2件を同時実行する」ものは既存3件(stateStore.test.ts:582 実Emulator版「実transactionで競合消費は1成功」・judgeUserDay.test.ts「two concurrent judges」・postingFlow.integration.test.ts「two concurrent workers」)+前回対応済み8件+今回新たに見つけた runDailyJudgements.test.ts:175 の1件で、合計12件。新たな未対応はこの1件のみだった
+  (b) 実測: `npm --prefix functions run build` 後、`firebase emulators:exec --only functions,firestore,auth "npm --prefix functions test -- --verbose"` で全体実行(demo-gokaku Emulator)し、出力から各テストの個別実行時間(ms)を機械的に抽出して2000ms超のものを一覧化した。結果は10件(降順):
+    8769ms ✕失敗 同時初期化は一方だけ作成し他方は再読取して冪等終了(initializeHistory.test.ts、既存30_000ms対応済み。timeoutではない別エラーで失敗。下記参照)
+    6886ms ✓ 実transactionで競合消費は1成功、他state/tokenは保持する(stateStore.test.ts、既存30_000ms対応済み)
+    6049ms ✓ concurrent requests produce one created and one existing(createPostingJob.test.ts、前回8-6a-2で対応済み)
+    3540ms ✓ two concurrent workers share the actual Firestore fence and send once(postingFlow.integration.test.ts、既存10_000ms対応済み)
+    3533ms ✓ concurrent claim transactions acquire exactly one owner(postingJobStore.test.ts、前回対応済み)
+    3515ms ✓ simultaneous requests create one baseline and return initialized/alreadyInitialized(initializeHistoryCallable.test.ts、前回対応済み)
+    3352ms ✓ two concurrent judges create one result; loser returns already(judgeUserDay.test.ts、既存30_000ms対応済み)
+    3190ms ✓ 06 gives exactly one of two concurrent server claims permission to refresh(activeTokenStore.test.ts、前回対応済み)
+    3068ms ✓ 13 concurrent save retransmissions return saved/already-saved and never rewrite receipt(activeTokenStore.test.ts、前回対応済み)
+    2967ms ✓ 実コアの二重起動と再実行で結果内容/updateTimeを変えない(runDailyJudgements.test.ts、今回新たに対応)
+    この10件はすべて既存・前回対応済みのテスト+今回対応の runDailyJudgements で構成されており、個別timeoutが付いていない新たな候補はこの実測では見つからなかった。grep(a)と実測(b)の結果が一致したことを確認した
+- 追加修正(8-6a-2 差し戻し対応・2026-11-17): runDailyJudgements.test.ts:175「実コアの二重起動と再実行で結果内容/updateTimeを変えない」に、既存8件と同じ理由コメント+`30_000`msの個別test timeoutを追加した。製品コード・jest.config・他テストは変更していない。単体実測(demo-gokaku Emulator、`jest --runInBand --runTestsByPath` で対象test名だけ実行、8回): 4049, 3519, 3718, 3423, 3665, 3401 ms(6回はPASS。別に行った先行8回では3507〜3939msで3回PASSした後、4回目のラウンドのみ別症状(後述)で失敗、残り4回はPASS)。所要時間はレビュー指摘の3546〜4311msと同程度の範囲で、既定5000msでは稀に失敗しうることを確認した
+- 新たに見つかった未解決の懸念(本タスクの範囲外・修正せず報告): 上記(b)の実測1回目で、既存30_000ms対応済みの initializeHistory.test.ts「同時初期化は一方だけ作成し他方は再読取して冪等終了」が、timeout ではない別のエラー `3 INVALID_ARGUMENT: Transaction is invalid or closed`(initializeHistory.ts:188 の `tx.get` 呼び出し、2つの同時 run() のうち2番目の内部、4件の並行 `Promise.all` のうち3番目の get)で失敗した(8769ms、30_000ms以内)。同条件で `npm run test:functions` を直後にもう1回実行したところ再度同じテスト・同じエラーで失敗し、3回目は PASS だった(3回中2回失敗)。単体でこのテストだけを8回実行した場合は8回ともPASSしており、全体実行(他の48 suiteを直列実行した後)でのみ再現している。原因の仮説: 製品コード(initializeHistory.ts)がトランザクション内で複数の `tx.get` を `Promise.all` で並行実行しており、Admin SDK がABORTED(code10)を検出してトランザクションを内部的に再試行する際、並行実行中の他の `tx.get` 呼び出しが古い(無効化された)トランザクション参照に対して実行され続けることで `Transaction is invalid or closed` になっていると考えられる(未確定・製品コードは今回確認していない)。この失敗は「個別timeoutの既定5000ms超」ではなく「30_000ms以内に発生するSDKエラー」のため、本タスクで行っている理由付きtimeout追加では解決しない種類の問題であり、対処には製品コード(トランザクション内の並行get呼び出しの構造)の調査・変更が必要になる可能性が高い。本タスクでは製品コードを変更しない制約のため、原因調査・修正は実施せず、新しいタスク化の判断をメインエージェントに委ねる
+- 検証(8-6a-2 差し戻し対応・2026-11-17): 修正後、`npm --prefix functions run build` 後に `npm run test:functions` 相当を3回連続実行した。1回目: 49 suite/1764テストすべてPASS(68.091s)。2回目: createPostingJob.test.ts の afterAll(db.terminate() 待ち)が「Exceeded timeout of 5000 ms for a hook」で1 suite failedになったが、個々のテスト1764件はすべてPASS(69.287s、P-177 と同じ症状。発生ファイルはP-177の記録と異なるため P-177 にも追記)。3回目: postingConsentReader.test.ts の afterAll(db.terminate() 待ち)が同じ「Exceeded timeout of 5000 ms for a hook」で1 suite failedになったが、個々のテスト1764件はすべてPASS(75.112s、P-177 と同じ症状・同じファイル)。3回とも「同じ文書への同時トランザクション」由来の個別test timeout失敗(P-176 対象)は発生しなかった。typecheck・lint はともにPASS
+- 解決(2026-11-17): 8-6a-2 レビュー PASS。同時トランザクションのテスト計12件に待ち時間(既存3件+今回9件)。2000ms 超で待ち時間のないテストは0件
+
+## P-177: postingConsentReader のテストの終了処理(afterAll)がときどき5秒でtimeoutする
+- 記録日: 2026-11-17
+- 状態: 調査中
+- 発生箇所: functions/src/xPosting/__tests__/postingConsentReader.test.ts の afterAll(db.terminate() の待ち)(8-6a-2 の検証で発見)
+- 問題内容:
+  想定した動き: npm run test:functions が毎回全件 PASS する
+  実際の動き: 8-6a-2 の検証で4回中1回、個々のテスト 1764件はすべて PASS したが、このファイルの afterAll が「Exceeded timeout of 5000 ms for a hook」で失敗し 1 suite failed になった
+- 再現手順:
+  1. npm run test:functions を複数回続けて実行する(4回中1回)
+- 追記(8-6a-2 差し戻し対応・2026-11-17): 修正後の3回連続実行のうち1回で、同じ症状(afterAll の db.terminate() 待ちで「Exceeded timeout of 5000 ms for a hook」)が別ファイル(functions/src/xPosting/__tests__/createPostingJob.test.ts)でも発生した。個々のテストは1764件すべてPASS。発生頻度の目安: この差し戻し対応中の全体実行6回(修正前3回+修正後3回)のうち、postingConsentReader.test.ts で1回・createPostingJob.test.ts で1回、合計2回この afterAll timeout 症状が発生した。原因調査はまだ行っておらず、8-6a-3 の調査範囲(特定ファイルに限らず afterAll の db.terminate() 待ちで起きる現象として扱う)への参考情報として記録する
+- 原因調査: (未着手)症状は P-159(historyReader の終了hookが timeout。終了時にプールの未解放の操作3件。RPC種別・因果は未確定)と同じ。P-159 は「早期エラー伝播」を直したが、根本原因は未確定のまま。別のファイルで同じ症状が出たため、P-159 の未確定部分と同じ原因の可能性がある
+- 特定した原因: (調査中)
+- 切り出したタスク: 8-6a-3(P-178 と統合。原因の仮説は P-178 を参照)
+
+## P-178: トランザクション内の並行読み取りで、競合の再試行時に「Transaction is invalid or closed」が出る
+- 記録日: 2026-11-17
+- 状態: 調査中(原因の有力な仮説あり)
+- 発生箇所: functions/src/dailyJudgement/initializeHistory.ts:188(8-6a-2 の差し戻し対応の実測中に発見)
+- 問題内容:
+  想定した動き: 同時に2件の初期化が走っても、片方が作成し、もう片方は再読取して冪等に終わる(ABORTED なら SDK が再試行する)
+  実際の動き: 全体実行3回中2回、initializeHistory.test.ts「同時初期化は一方だけ作成し他方は再読取して冪等終了」が timeout ではなく `3 INVALID_ARGUMENT: Transaction is invalid or closed`(2つ目の run() の中、4件の並行 tx.get のうち3件目)で失敗した。単体8回では0回
+- 再現手順:
+  1. npm run test:functions を複数回実行する
+- 原因調査(main・2026-11-17):
+  - initializeHistory.ts:164・188 は、トランザクションの中で複数の tx.get を Promise.all で並行に実行している。1件が失敗(競合の ABORTED など)すると Promise.all はすぐに失敗を返し、トランザクションは閉じられて再試行に入るが、残りの読み取りはまだ通信中で、閉じたトランザクションを使い続ける
+  - P-159 では historyReader の同じ形(早期エラー伝播)を「開始済みの読み取りが終わってから元の例外を伝える」形に直した(historyReader.ts:46-47)。同じ形が直されずに残っているのは initializeHistory.ts(2箇所)・postingConsentReader.ts:201・209・createPostingJob.ts:195
+  - P-177 の終了処理(afterAll)の timeout が出たのは postingConsentReader.test.ts と createPostingJob.test.ts で、ちょうどこの形が残っているファイルのテスト。P-159 のログにも「無効な transaction の RunQuery 警告」があった
+  - 仮説: 早期エラー伝播で閉じたトランザクションの読み取りが残り、(a) INVALID_ARGUMENT で失敗する、(b) 終了時に未解放の操作として残り afterAll が timeout する(P-177・P-159 の未確定部分)。本番でも同時実行の競合時に、再試行されずにエラーで終わる可能性がある
+- 特定した原因: (仮説の確認待ち。P-159-B0 と同じく制御テストで再現してから確定する)
+- 切り出したタスク: 8-6a-3(P-177 と統合)

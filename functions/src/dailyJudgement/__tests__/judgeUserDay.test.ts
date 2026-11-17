@@ -382,8 +382,9 @@ describe('actual writer/judge serializable consistency', () => {
     expect((await resultRef().get()).updateTime?.isEqual(before.updateTime!)).toBe(true);
   });
 
+  // No barrier waits for a commit while the opposing transaction may hold locks, so this
+  // can occasionally retry through the SDK's ABORTED/code10 backoff beyond 5000ms (P-176).
   test('simultaneous insert/judge permits either complete serial order, never a mixed snapshot', async () => {
-    // No barrier waits for a commit while the opposing transaction may hold locks.
     const results = await Promise.allSettled([writeStart(), judge()]);
     expect(results.every((value) => value.status === 'fulfilled')).toBe(true);
     const pair = { startAt: await writerStartAt(), minutes: (await saved())?.studiedMinutes };
@@ -391,8 +392,9 @@ describe('actual writer/judge serializable consistency', () => {
       { startAt: cutoff - 30 * minute, minutes: 30 },
       { startAt: cutoff + minute, minutes: 0 },
     ]).toContainEqual(pair);
-  });
+  }, 30_000);
 
+  // Same occasional real-transaction-conflict risk as the test above (P-176).
   test('simultaneous stop/judge serializes with daily-result correction', async () => {
     await session('writer-session', { startAt: cutoff - 90 * minute });
     const stop = recordStudySessionEvent(ref.id, {
@@ -406,5 +408,5 @@ describe('actual writer/judge serializable consistency', () => {
       { stopAt: cutoff - 30 * minute, minutes: 60 },
       { stopAt: cutoff + minute, minutes: 90 },
     ]).toContainEqual({ stopAt, minutes: (await saved())?.studiedMinutes });
-  });
+  }, 30_000);
 });

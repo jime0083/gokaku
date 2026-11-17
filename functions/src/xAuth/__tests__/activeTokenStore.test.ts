@@ -304,6 +304,9 @@ describe('activeTokenStore with real local Firestore', () => {
     }
   });
 
+  // Two real concurrent Firestore transactions on the same document can retry through the
+  // Admin SDK's ABORTED/code10 backoff (observed up to ~3.3s locally, theoretical worst
+  // case ~12.2s for 4 retries), which exceeds Jest's default 5000ms (P-176).
   it('06 gives exactly one of two concurrent server claims permission to refresh', async () => {
     const expected = await snapshot();
     const beforeUser = (await state())[0];
@@ -317,7 +320,7 @@ describe('activeTokenStore with real local Firestore', () => {
     await unchanged(store().saveRefresh(uid, expected, loser, tokens()), before);
     expect(await store().saveRefresh(uid, expected, winner, tokens())).toBe('saved');
     expect((await state())[0]).toEqual(beforeUser);
-  });
+  }, 30_000);
 
   it('07 persists busy across Store instances and does not renew even the same claimId', async () => {
     const { expected, claimId } = await claimed();
@@ -411,6 +414,7 @@ describe('activeTokenStore with real local Firestore', () => {
     expect(expected).toEqual(oldExpected);
   });
 
+  // Same real concurrent-transaction/SDK-retry risk as test 06 above (P-176).
   it('13 concurrent save retransmissions return saved/already-saved and never rewrite receipt', async () => {
     const { expected, claimId } = await claimed();
     const results = await Promise.all([
@@ -422,7 +426,7 @@ describe('activeTokenStore with real local Firestore', () => {
     time += TTL * 10;
     expect(await store().saveRefresh(uid, expected, claimId, tokens())).toBe('already-saved');
     expect(await state()).toEqual(saved);
-  });
+  }, 30_000);
 
   it('14 does not treat an old receipt as authority over subsequently changed credentials', async () => {
     const { expected, claimId } = await claimed();

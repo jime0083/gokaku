@@ -172,6 +172,10 @@ test.each([[undefined, 100, 10], [2, 3, 2]] as const)(
   },
 );
 
+// Two real concurrent runDailyJudgements invocations drive judgeUserDay/initializeHistory's
+// actual Firestore transactions on the same per-user documents, which can retry through the
+// Admin SDK's ABORTED/code10 backoff (measured up to ~4.3s locally) and exceed Jest's default
+// 5000ms (P-176).
 test('実コアの二重起動と再実行で結果内容/updateTimeを変えない', async () => {
   const refs = await Promise.all([user('01'), user('02')]);
   const summaries = await Promise.all([
@@ -189,7 +193,7 @@ test('実コアの二重起動と再実行で結果内容/updateTimeを変えな
     expect(after.data()).toEqual(before[index].data());
     expect(after.updateTime!.isEqual(before[index].updateTime!)).toBe(true);
   }
-});
+}, 30_000);
 
 test('1人の例外後も別ページを完走し、安全な集計error後の再実行で回復する', async () => {
   const refs = await Promise.all(['01', '02', '03'].map((label) => user(label)));

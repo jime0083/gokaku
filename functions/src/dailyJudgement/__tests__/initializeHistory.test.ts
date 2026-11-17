@@ -319,6 +319,9 @@ describe('initializeHistory server core / real Firestore Emulator', () => {
     expect(await dump()).toEqual(before);
   });
 
+  // Two real concurrent Firestore transactions on the same document can retry through the
+  // Admin SDK's ABORTED/code10 backoff beyond Jest's default 5000ms. Measured a direct
+  // timeout at 5014ms in one of 8 local runs of this exact test (P-176).
   test('同時初期化は一方だけ作成し他方は再読取して冪等終了', async () => {
     const results = await Promise.all([run(), run()]);
     expect(results.map((result) => result.status).sort())
@@ -327,7 +330,7 @@ describe('initializeHistory server core / real Firestore Emulator', () => {
     expect(state.root!.judgementRevisions).toEqual(counters());
     expect(state.streams.map((docs) => docs.map((doc) => doc.id)))
       .toEqual([['1'], ['1'], ['1'], ['1']]);
-  });
+  }, 30_000);
 
   test('SDKのABORTED再試行でuser/実goalを再読取し後日の変更をbaselineへ反映する', async () => {
     let attempts = 0;

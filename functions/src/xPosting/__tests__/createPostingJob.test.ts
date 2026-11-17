@@ -192,13 +192,16 @@ describe('ensurePostingJob local Firestore', () => {
     });
   });
 
+  // Two real concurrent Firestore transactions on the same document can retry through the
+  // Admin SDK's ABORTED/code10 backoff beyond Jest's default 5000ms. Measured a direct
+  // timeout at 5002ms in one of 8 local runs of this exact test (P-176).
   test('concurrent requests produce one created and one existing', async () => {
     await fixture(async (ref) => {
       const results = await Promise.all([run(ref), run(ref)]);
       expect(results.map((result) => result.status).sort()).toEqual(['created', 'existing']);
       expect((await ref.collection('postJobs').get()).size).toBe(1);
     });
-  });
+  }, 30_000);
 
   test('existing job is opaque, never rebuilt, returned, or overwritten', async () => {
     await fixture(async (ref) => {

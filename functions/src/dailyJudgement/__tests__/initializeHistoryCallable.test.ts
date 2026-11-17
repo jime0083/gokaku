@@ -205,12 +205,15 @@ describe('history initialization production factory / real Firestore Emulator', 
     expect(await dump(ref)).toEqual(saved);
     expect((await db().doc(rateLimitDocPath(ref.id, 'history-initialize', NOW)).get()).get('count')).toBe(2);
   });
+  // Two real concurrent Firestore transactions on the same document can retry through the
+  // Admin SDK's ABORTED/code10 backoff beyond Jest's default 5000ms (observed up to ~3.4s
+  // locally; measured timeouts for the structurally identical pattern elsewhere; P-176).
   test('simultaneous requests create one baseline and return initialized/alreadyInitialized', async () => {
     const ref = await user();
     const results = await Promise.all([run(ref.id), run(ref.id)]);
     expect(results.map((result) => result.status).sort()).toEqual(['alreadyInitialized', 'initialized']);
     expect((await dump(ref)).streams.map((entries) => entries.length)).toEqual([1, 1, 1, 1]);
-  });
+  }, 30_000);
   test('UID forgery leaves caller and victim unchanged', async () => {
     const ref = await user();
     const victim = await user({ privateExtra: 'fixture-victim' });
