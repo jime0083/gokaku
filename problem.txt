@@ -2416,3 +2416,4 @@
   - 条件付きで起きる(重大): UID のない(legacy)「計測中」セッションは assertTimerOwner(useTimerSession.ts:125-129)をすり抜け、ログイン中のアカウントが自分の計測として引き継ぐ(既存テスト useTimerSession.test.ts:383-421 で容認)。その停止・確認は uid なしで溜められ、drainStudyEventQueue(studyEventSender.ts:86-88, 163-167)が今のアカウントの記録として送るため、サーバーの判定の元データに混ざる
   - 端末に残る経路: (1) legacy 記録 = uid 欄の追加(f2ed71a、Phase 6)より前のビルドで作られた記録。計測中なら pruneOldSessions(storage.ts:57-60)でも消えない。リリース前のため実在するのは開発用の端末だけ (2) 他アカウントの記録 = ログアウト・削除は accountActionFlow で端末消去 → signOut の順・失敗時は操作を止めるため通常は残らない。ただし legacy 記録が1件でもあると localAccountData の analyze が owner unknown とし、ログアウト・削除の端末消去が止まる(localAccountData.ts:104-118、意図された fail-closed)
   - 修正案: (A) 今日の勉強時間の集計をログイン中の UID の記録だけに絞る (B) legacy の計測中セッションの扱い(誰の記録として扱うか・サーバーに送るか)はユーザー確認
+- 仕様決定(2026-11-17 ユーザー): ログイン中の UID の記録だけを使い、legacy・他アカウントの記録は誰の記録でもないとして使わない(計測中の legacy も計測中にせず送らない。端末からは消さない)。legacy で端末消去が止まる動きは今のまま。requirements 3-2 に追記。修正タスク 8-6i-2(8-6i の調査レビュー PASS 後に着手)
