@@ -96,7 +96,11 @@ Work 7: X 開発者アカウントと API クレジットの用意
     作成時の API Key / Secret / Bearer Token はチャットに共有されたが、ユーザー判断で再生成しない。
     これらはこのアプリでは使わず、リポジトリ・Functions のシークレットにも登録しない。
     手順3: ユーザーが過去に同様のアプリ(代理の自動投稿)を作成した経験から問題なしと判断(2026-10-07。Claude による規約文面の確認はしていない)。
-    残り: 手順4・5(Phase 7-1 で Claude が案内)、手順6(Phase 8-2 開始前))
+    手順4・5 完了(2026-11-17。ユーザー報告): OAuth 2.0 設定を保存(権限=読み取りと書き込み、種類=ウェブアプリ・自動化アプリまたはボット(機密クライアント)、
+      コールバック gokaku://x-auth/callback、ウェブサイト https://jime0083.github.io/okiroya-support/(暫定。8-1 後に差し替え)。requirements 6 に記録)。
+      Client ID: RGh0Tl9rS2R0V2d3RURoSVhER2M6MTpjaQ(秘密情報ではない。8-2 で Functions のシークレット X_OAUTH_CLIENT_ID に登録)。
+      Client Secret はユーザーのパスワード管理ツールに保管(チャット・リポジトリに置かない。8-2 で X_OAUTH_CLIENT_SECRET に登録)。
+    残り: 手順6(Phase 8-2 開始前)、8-1 後のウェブサイト URL の差し替え)
 内容:
   1. https://console.x.com に X アカウントでサインインし、Developer Agreement(開発者規約)に同意する
   2. 「New App」でアプリを作成する(名前と説明を入力)。作成時に表示される API Key / API Secret / Access Token は一度しか表示されないので、
