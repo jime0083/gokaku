@@ -1373,6 +1373,8 @@
 - 原因: goalReplacementFlowの旧ID収集とstorage cleanupに所有UID条件がない。今回のgate追加は待機・認証拘束のみでこの既存削除条件を変更していない。6-4本人cleanup helperは別処理でUID検査あり。
 - 対応境界: ユーザーの既存タスク/過去problemを勝手に修正しない指示に従い、6-3a task状態/既存history/source削除条件は変更していない。対象UIDの既知記録だけを扱う修正と、所有不明記録があるときの目標変更仕様の確認が必要。Phase6終了報告で未修正を明示する。
 - 2026-11-17 監査追記: 修正タスクがなかったため 8-6b を切り出した。UIDのない(legacy)記録は消さずに残す(2026-11-17 ユーザー決定)。
+- 解決(2026-11-17): 8-6b で修正。goalReplacementFlow.ts の旧ID収集と storage.ts の removeReplacedLocalSessions の両方を UID 一致に絞り、他アカウント・legacy の記録は残す(ユーザー決定)。review・security PASS。状態: 解決済み
+
 
 ## P-082 generic iOS Simulatorビルドのx86_64依存module不一致
 - 発見日: 2026-10-20(6-4統合native build)
@@ -1656,6 +1658,12 @@
 - 新旧: 設定/解除条件とeffect依存はHEADにも存在。今回B2の復帰先filterが適用される前の経路であり、新規回帰を示す証拠はない。HEADの動的再実行・通常ユーザー操作での再現は未実施。
 - 対応境界: 過去タスク/問題を勝手に修正しないユーザー指示に従い、既存製品sourceと過去記録は変更しない。P-115の追加テスト手順修正を本件の解決証拠にしない。通常操作での到達性と期待挙動を確認して別途判断する。
 - 2026-11-17 監査追記: 通常操作で到達するかの調査タスク 8-6c を切り出した。
+- 8-6c 調査結果(2026-11-17、コード変更なし。レビュー待ち):
+  - 仕組み: waitForLaunch は SubscriptionBoundary.tsx:187-207 の readDecision() で startup かつ path='/' のときだけ立つ。下ろす経路は (a) 同じ check() 内の2回目の readDecision()(:238-242。path が '/' でなければ自動で false)と (b) LaunchScreen の reportLaunchInspection(index.tsx:44-68。Launch がアンマウント済みだと呼ばれない)。P-116 の「残り続ける」はテストが読込の Promise を解決させずに止めたため (a) が起きなかった条件。実運用では読込が終わった時点で解消し、「読込が終わるまで別の画面の上に確認中のガードが出る」時間差の症状になる
+  - 通常操作での到達: 通知タップ・ロック画面/ライブアクティビティ・タブ・X 連携の戻り・課金画面の戻りは到達しない(router を呼ばない/ガード中はタブが存在しない/mode が purchase で waitForLaunch に触れない。根拠はファイル:行付きで調査報告)。到達しうるのは、外部から gokaku://… のリンクを、起動直後の読込中という短い時間に開いた場合のみ(アプリ自身はこの形のリンクを作っていない)
+  - 症状: リンク先の画面の上に「契約状態を確認中」の全面ガードが、起動時の読込が終わるまで出る(永続ではない。最大の待ち時間は未計測)
+  - 対応案: (A) ガード中はリンクによる遷移を保留し読込後に適用 (B) pathname の変化で check() を再実行。どちらにするか、直すかどうかはユーザー確認
+
 
 ## P-117 問題追記スクリプトが追記後に旧文字列を書き戻す
 - 発見日: 2026-10-22(P-115原因記録時)
@@ -2388,3 +2396,14 @@
 - 8-6a-3 全体実行結果: npm run test:functions を3回連続実行し、3回とも49 suite/1764件 全件PASS(67.4s/72.5s/65.6s)。P-177・P-178 で報告されていた afterAll timeout・`INVALID_ARGUMENT: Transaction is invalid or closed` は3回とも再発しなかった。関連する既存テスト(initializeHistory/initializeHistoryCallable/postingConsentReader/createPostingJob/postingFlow.integration/runPendingPostings/historyReader/judgeUserDay/runDailyJudgements、計9 suite/352件)も個別にPASS。typecheck(ルート・functions)・lint(リポジトリ全体)もPASS。
 - 8-6a-3 原因の確定状況: 「トランザクション内の並行読み取りでPromise.allを使うと、1件の失敗時に残りの読み取りの完了を待たずに例外が伝わる(早期エラー伝播)」ことは、5か所すべてで制御テストにより再現し確定した。この早期伝播を直したことで、3回の全体実行でP-177のafterAll timeoutとP-178のINVALID_ARGUMENTがいずれも再発しなかったことから、これらの実測failureの原因として早期エラー伝播は強く支持される。ただし3回の再実行で再発しなかったことは原因が無くなったことの証明ではなく(再発頻度はP-177で4回中1回、P-178で3回中2回程度だった)、過去の未解放3件(P-159)のRPC種別との1対1の対応は引き続き未確定。
 - 8-6a-3 追記(恒久回帰テスト追加・2026-11-17): `functions/src/__tests__/firestoreTransactionReads.test.ts` を追加し、waitForReadsが早期エラー伝播に戻るとREDになることを確認済み(実装を一時的にPromise.allへ差し戻して確認し、バックアップから復元。gitの戻し操作は不使用)。historyReader.ts も独自実装を廃し共通の`waitForReads`を使うよう寄せた(挙動は同一。既存のhistoryReader.test.tsがPASSのまま)。npm run test:functions は1回全件(50 suite/1767件)PASS、typecheck・lintもPASS。
+
+## P-179: 「今日の勉強時間」の計算に、同じ端末にある他アカウント・legacy の記録が混ざる可能性
+- 記録日: 2026-11-17
+- 状態: 調査中
+- 発生箇所: src/features/timer/useTimerSession.ts:149-157 の loadOwnedTimerSessions(8-6b の実装中に発見)
+- 問題内容:
+  想定した動き: 今日の勉強時間・ホームの表示は、ログイン中のアカウントの記録だけで計算する
+  実際の動き(コード上の疑い): loadOwnedTimerSessions は計測中のセッションの持ち主だけを確かめ、読み込んだ全セッションを UID で絞らずに返している。P-081 と同じく、同じ端末に別アカウントや UID のない古い記録が残っていると、合算される可能性がある
+- 原因調査: (未着手)ログアウト・アカウント削除で端末の記録を消す処理(requirements 4-7)があるため、どの経路で他アカウントの記録が端末に残るか(legacy 記録・ログアウトの途中失敗など)と、合算が実際に起きるかを確かめる
+- 特定した原因: (調査中)
+- 切り出したタスク: 8-6i

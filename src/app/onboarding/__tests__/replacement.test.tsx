@@ -115,7 +115,7 @@ it('別UIDはreplacementを再開せず初回登録のno-opを維持', async () 
 it('空欄の資格入力を最後まで登録し旧cacheを0にしてHomeへ', async () => {
   await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([{
     sessionId: 'old-session', startAt: Date.now() - 120000,
-    stopAt: Date.now() - 60000, checkEnabled: false, confirmations: [],
+    stopAt: Date.now() - 60000, checkEnabled: false, confirmations: [], uid: 'router-user',
   }]));
   await open('/home');
   await waitFor(() => expect(screen.getByTestId('home-edit-button')).toBeEnabled());
@@ -242,7 +242,7 @@ it('committedIDの再起動後は後処理だけ再開し新しい停止済みca
   jest.mocked(fetchActiveGoalId).mockResolvedValue('new');
   const oldSession = {
     sessionId: 'old-session', startAt: 1, stopAt: 2,
-    checkEnabled: false, confirmations: [],
+    checkEnabled: false, confirmations: [], uid: 'router-user',
   };
   const newSession = { ...oldSession, sessionId: 'new-session' };
   await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([oldSession, newSession]));

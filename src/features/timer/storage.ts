@@ -201,8 +201,13 @@ function mutateSessions<T>(task: () => Promise<T>): Promise<T> {
   return result;
 }
 
-/** 置換前に保存したIDsのみ除去。読込await後にも認証・有効目標・停止状態を確認する。 */
+/**
+ * 置換前に保存したIDsのうち、本人(uid)の記録だけを除去する(P-081)。
+ * 他UIDの記録・UIDのない(legacy)記録はIDが一致しても消さない。
+ * 読込await後にも認証・有効目標・停止状態を確認する。
+ */
 export function removeReplacedLocalSessions(
+  uid: string,
   oldSessionIds: readonly string[],
   guard: () => Promise<void>,
 ): Promise<void> {
@@ -211,7 +216,7 @@ export function removeReplacedLocalSessions(
     const sessions = await loadLocalSessions();
     await guard();
     const old = new Set(oldSessionIds);
-    const kept = sessions.filter((session) => !old.has(session.sessionId));
+    const kept = sessions.filter((session) => !(old.has(session.sessionId) && session.uid === uid));
     if (kept.length !== sessions.length) await saveLocalSessions(kept);
   });
 }

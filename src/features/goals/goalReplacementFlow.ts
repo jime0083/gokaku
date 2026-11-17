@@ -63,7 +63,10 @@ export async function submitGoalReplacement(record: GoalReplacementDraft, now: n
       await assertGoal(record, lease); assertUid(record.uid, lease);
       const oldSessions = await loadLocalSessions(); assertUid(record.uid, lease);
       if (findActiveSession(oldSessions) || native().getActiveSession()) throw new ReplacementMeasuringError();
-      record.oldSessionIds = oldSessions.map((session) => session.sessionId);
+      // 他UID・UIDのない(legacy)記録を巻き込まないよう、本人(record.uid)の記録だけを集める(P-081)。
+      record.oldSessionIds = oldSessions
+        .filter((session) => session.uid === record.uid)
+        .map((session) => session.sessionId);
       await saveGoalReplacement(record, lease); assertUid(record.uid, lease);
       await assertReplacementStopped(lease); lease.assertCurrentUid();
       await assertGoal(record, lease); assertUid(record.uid, lease);
@@ -81,7 +84,7 @@ export async function submitGoalReplacement(record: GoalReplacementDraft, now: n
     await guardCleanup();
     assertUid(record.uid, lease);
     native().setCurrentGoalIdForAccount(record.uid, record.committedGoalId);
-    await removeReplacedLocalSessions(record.oldSessionIds ?? [], guardCleanup); assertUid(record.uid, lease);
+    await removeReplacedLocalSessions(record.uid, record.oldSessionIds ?? [], guardCleanup); assertUid(record.uid, lease);
     await guardCleanup();
     const lastStop = native().getLastLockscreenStop();
     if (lastStop && record.oldSessionIds?.includes(lastStop.sessionId)) {

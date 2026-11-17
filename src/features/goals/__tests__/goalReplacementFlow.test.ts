@@ -113,19 +113,21 @@ it('再起動後のcommitted記録もAPIを繰り返さない', async () => {
 });
 
 const local = (sessionId: string, stopAt: number | null = 2) => ({ sessionId, startAt: 1, stopAt, checkEnabled: false, confirmations: [] });
+// 実際のタイマー開始は必ずownerUidを付けて保存する(useTimerSession)ため、「自分の記録」のfixtureもuidを付ける。
+const mine = (sessionId: string, stopAt: number | null = 2) => ({ ...local(sessionId, stopAt), uid: 'flow-user' });
 it('commit前の旧IDsを保存し、後処理再開時に新goalの停止済み記録を保持', async () => {
-  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([local('old-session')]));
+  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([mine('old-session')]));
   const record = await beginGoalReplacement('old'); record.draft = draft;
   jest.mocked(StudySync.setCurrentGoalIdForAccount).mockImplementationOnce(() => { throw new Error('native'); });
   api.mockImplementationOnce(async () => { active.mockResolvedValue('new'); return { goalId: 'new', goal }; });
   await expect(submitGoalReplacement(record, 1)).rejects.toThrow('native');
   const saved = (await loadGoalReplacement('flow-user'))!;
   expect(saved.oldSessionIds).toEqual(['old-session']);
-  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([local('old-session'), local('new-session')]));
+  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([mine('old-session'), mine('new-session')]));
   jest.mocked(StudySync.getLastLockscreenStop).mockReturnValue({ sessionId: 'new-session', stopAt: 2 });
   await submitGoalReplacement(saved, 1);
   expect(api).toHaveBeenCalledTimes(1);
-  expect(JSON.parse((await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY))!)).toEqual([local('new-session')]);
+  expect(JSON.parse((await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY))!)).toEqual([mine('new-session')]);
   expect(StudySync.clearLastLockscreenStop).not.toHaveBeenCalled();
 });
 it('commit中に新native計測が始まったらcommittedID保存後cleanupを拒否', async () => {
@@ -161,6 +163,39 @@ it('旧native停止IDのみ消し、sessionIDのないautoStopNoticeは保持', 
   expect(StudySync.clearLastLockscreenStop).toHaveBeenCalledTimes(1);
   expect(await AsyncStorage.getItem('timer:autoStopNotice:v1')).not.toBeNull();
 });
+describe('旧ID収集と削除のUID絞り込み(P-081)', () => {
+  const otherAccount = (sessionId: string) => ({ ...local(sessionId), uid: 'other-user' });
+
+  it('Aの目標変更でBの停止済み記録は残る', async () => {
+    await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+      mine('mine-session'), otherAccount('other-session'),
+    ]));
+    const record = await beginGoalReplacement('old'); record.draft = draft;
+    await submitGoalReplacement(record, 1);
+    const sessions = JSON.parse((await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY))!);
+    expect(sessions).toEqual([otherAccount('other-session')]);
+  });
+
+  it('UIDのないlegacyの停止済み記録は残る', async () => {
+    await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+      mine('mine-session'), local('legacy-session'),
+    ]));
+    const record = await beginGoalReplacement('old'); record.draft = draft;
+    await submitGoalReplacement(record, 1);
+    const sessions = JSON.parse((await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY))!);
+    expect(sessions).toEqual([local('legacy-session')]);
+  });
+
+  it('Aの旧記録は今までどおり消える', async () => {
+    await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+      mine('mine-session'),
+    ]));
+    const record = await beginGoalReplacement('old'); record.draft = draft;
+    await submitGoalReplacement(record, 1);
+    expect(JSON.parse((await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY))!)).toEqual([]);
+  });
+});
+
 it('遅延保存を直列化し、最後の最新draft保存完了までAPIを呼ばない', async () => {
   const record = await beginGoalReplacement('old');
   const original = storageBase.setItem;
