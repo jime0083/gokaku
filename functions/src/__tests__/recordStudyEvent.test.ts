@@ -121,7 +121,7 @@ describe('recordStudySessionEvent', () => {
     expect(session?.stopAt).toBe(stopAtMs);
     expect(session?.goalId).toBe(goalId);
     expect(session?.source).toBe('app');
-    expect(session?.endReason).toBe('manual');
+    expect(session).not.toHaveProperty('endReason');
   });
 
   it('同じ idempotencyKey を再送しても二重に記録されない(2回目は no-op)', async () => {
@@ -585,6 +585,109 @@ describe('recordStudySessionEvent', () => {
 
       const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
       expect(session?.stopAt).toBe(serverNowMs);
+    });
+  });
+
+  describe('sessionEvents の clientTimeMs・processedAt(8-6d。requirements 3-2・5。problem P-041)', () => {
+    it('sessionEvents に補正前の端末時刻(clientTimeMs)とサーバー受信時刻(processedAt)が保存される', async () => {
+      const uid = uniqueId('uid-event-fields');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+
+      const serverNowMs = Date.now();
+      const clientTimeMs = serverNowMs - 60_000;
+      const idempotencyKey = uniqueId('evt');
+      const deps = buildDeps(serverNowMs);
+
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs, idempotencyKey }),
+        deps,
+      );
+
+      const event = await getFirestoreDoc(`users/${uid}/sessionEvents/${idempotencyKey}`);
+      expect(event?.clientTimeMs).toBe(clientTimeMs);
+      expect(typeof event?.processedAt).toBe('string');
+    });
+
+    it('端末時刻が未来で補正されても、sessionEvents には補正前の端末時刻が残る', async () => {
+      const uid = uniqueId('uid-event-future');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+
+      const serverNowMs = Date.now();
+      const futureClientTimeMs = serverNowMs + 10 * 60 * 1000;
+      const idempotencyKey = uniqueId('evt');
+      const deps = buildDeps(serverNowMs);
+
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs: futureClientTimeMs, idempotencyKey }),
+        deps,
+      );
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session?.startAt).toBe(serverNowMs);
+
+      const event = await getFirestoreDoc(`users/${uid}/sessionEvents/${idempotencyKey}`);
+      expect(event?.clientTimeMs).toBe(futureClientTimeMs);
+    });
+
+    it('判定確定済みの日付で補正されても、sessionEvents には補正前の端末時刻が残る', async () => {
+      const uid = uniqueId('uid-event-judged');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+
+      const serverNowMs = Date.now();
+      const pastClientTimeMs = serverNowMs - 3 * 24 * 60 * 60 * 1000;
+      const dateKey = toJstDateKey(pastClientTimeMs);
+      await createDailyResult(uid, dateKey);
+      const idempotencyKey = uniqueId('evt');
+      const deps = buildDeps(serverNowMs);
+
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'stop', clientTimeMs: pastClientTimeMs, idempotencyKey }),
+        deps,
+      );
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session?.stopAt).toBe(serverNowMs);
+
+      const event = await getFirestoreDoc(`users/${uid}/sessionEvents/${idempotencyKey}`);
+      expect(event?.clientTimeMs).toBe(pastClientTimeMs);
+    });
+  });
+
+  describe('sessions.endReason を保存しない(8-6d。problem P-041)', () => {
+    it('新規の sessions に endReason フィールドが書かれない', async () => {
+      const uid = uniqueId('uid-no-end-reason');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const deps = buildDeps(Date.now() + 1000);
+
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start' }),
+        deps,
+      );
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'stop', clientTimeMs: Date.now() }),
+        deps,
+      );
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'confirm', clientTimeMs: Date.now() }),
+        deps,
+      );
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session).not.toHaveProperty('endReason');
     });
   });
 });

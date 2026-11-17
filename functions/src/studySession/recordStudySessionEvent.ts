@@ -18,8 +18,10 @@ import { ensureAdminApp } from '../firebaseAdmin';
  *
  * 二重記録の防止: 同じ idempotencyKey を2回処理しない(users/{uid}/sessionEvents/{idempotencyKey} に
  * 処理済みの印を残し、2回目以降は何もせず 'duplicate' を返す)。
+ * この処理済みの印には、補正前の端末時刻(clientTimeMs)とサーバー受信時刻(processedAt)の両方を保存する
+ * (requirements 3-2「端末時刻とサーバー受信時刻の両方を記録する」。2026-11-17 決定。problem P-041)。
  *
- * 1つの sessionId に、すでに値がある startAt/stopAt・goalId/source/endReason・checkEnabled を別の値で
+ * 1つの sessionId に、すでに値がある startAt/stopAt・goalId/source・checkEnabled を別の値で
  * 上書きしようとした場合は、最初に書き込まれた値を残して無視する(開始より先に停止や確認応答が届いても、
  * 後から届いた開始と揃って正しいセッションになる)。
  *
@@ -35,7 +37,9 @@ import { ensureAdminApp } from '../firebaseAdmin';
  * - action が 'start' のときだけ受け取り、保存する(必須。既にある場合は最初の値を残す)
  * - start 以外の操作で checkEnabled が送られてきても無視する(読み取らない)
  *
- * endReason の check_timeout(無応答による自動停止の反映)は 5-2b で扱う。このタスクでは endReason は常に 'manual'
+ * sessions.endReason は保存しない(2026-11-17 決定。problem P-041)。停止理由(手動 / 無応答の自動停止)は
+ * 判定・表示のどこからも使われていないため、sessions ドキュメントの形から外した。判定・表示に必要な値は
+ * confirmations[] から shared/studyCheck.ts で毎回計算する
  */
 
 export const RECORD_STUDY_EVENT_ACTIONS = ['start', 'stop', 'confirm'] as const;
@@ -136,7 +140,6 @@ export async function recordStudySessionEvent(
     const update: Record<string, unknown> = {};
     if (!('goalId' in existing)) update.goalId = input.goalId;
     if (!('source' in existing)) update.source = input.source;
-    if (!('endReason' in existing)) update.endReason = 'manual';
 
     if (input.action === 'start') {
       if (!('startAt' in existing)) update.startAt = correctedTimeMs;
@@ -163,6 +166,9 @@ export async function recordStudySessionEvent(
     tx.set(eventRef, {
       sessionId: input.sessionId,
       action: input.action,
+      // 補正前の端末時刻(requirements 3-2・5。2026-11-17 決定。problem P-041)。
+      // sessions に保存する startAt/stopAt/confirmations は補正後の値のため、補正前の値はここに残す
+      clientTimeMs: input.clientTimeMs,
       processedAt: FieldValue.serverTimestamp(),
     });
 
