@@ -391,6 +391,52 @@ it('起動購入確認を待たずcanonicalを表示し、完了後はcanonical�
   expect(loadSubscriptionSession).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  { access: 'allowed' as const, destination: '/timer' },
+  { access: 'locked' as const, destination: '/paywall' },
+])(
+  'P116 起動確認の途中で外部リンクがrootから別画面へ移したら、復元(recoverStartupPurchases)完了を待たずその画面の通常確認に切り替わる($access)',
+  async ({ access, destination }) => {
+    const inspectionPending = deferred<Awaited<ReturnType<typeof loadGoalReplacement>>>();
+    const recoveryPending = deferred<void>();
+    jest.mocked(loadGoalReplacement).mockReturnValueOnce(inspectionPending.promise);
+    jest.mocked(recoverStartupPurchases).mockReturnValue(recoveryPending.promise);
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(session({ access }));
+    await open('/');
+    await waitFor(() => expect(loadSubscriptionSession).toHaveBeenCalledTimes(1));
+    // Launchのinspectionは保留中(=waitForLaunch=true)のまま、外部リンクでtimerへ強制遷移する。
+    expect(screen.getByTestId('subscription-guard')).toBeTruthy();
+    await act(async () => { router.replace('/timer'); });
+    // 復元(recoverStartupPurchases)はまだ未完了。root向けのwaitForLaunchに引きずられず、
+    // 移動先画面の通常確認(読込済みsessionの反映)としてguardが消えるべき。
+    await waitFor(() => expect(result?.getPathname()).toBe(destination));
+    await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
+    if (destination === '/timer') expect(screen.getByTestId('timer-input')).toBeTruthy();
+    expect(recoverStartupPurchases).toHaveBeenCalledTimes(1);
+    // Launchはアンマウント済みのため、遅れて解決してもreportLaunchInspectionは状態に反映されない。
+    await act(async () => { inspectionPending.resolve(null); });
+    await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
+  },
+);
+
+it('P116 起動確認の途中で別画面へ移った直後の再確認が失敗したら、復元を待たず通信エラーを表示する', async () => {
+  const inspectionPending = deferred<Awaited<ReturnType<typeof loadGoalReplacement>>>();
+  const recoveryPending = deferred<void>();
+  jest.mocked(loadGoalReplacement).mockReturnValueOnce(inspectionPending.promise);
+  jest.mocked(recoverStartupPurchases).mockReturnValue(recoveryPending.promise);
+  jest.mocked(loadSubscriptionSession)
+    .mockResolvedValueOnce(session())
+    .mockRejectedValueOnce(new Error('network down'));
+  await open('/');
+  await waitFor(() => expect(loadSubscriptionSession).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('subscription-guard')).toBeTruthy();
+  await act(async () => { router.replace('/timer'); });
+  await waitFor(() => expect(loadSubscriptionSession).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByText('通信できませんでした。電波の良い場所で再度お試しください')).toBeTruthy());
+  expect(screen.getByTestId('subscription-retry')).toBeTruthy();
+  expect(recoverStartupPurchases).toHaveBeenCalledTimes(1);
+});
+
 it('復帰確認は古い起動購入確認を無効化し、復帰で購入確認を再実行しない', async () => {
   const recovery = deferred<void>();
   jest.mocked(recoverStartupPurchases).mockReturnValue(recovery.promise);

@@ -279,6 +279,13 @@ export function SubscriptionBoundary({
     };
   }, [accountActions, navigationKey, check, publish, invalidateGeneration]);
 
+  // 起動時の確認(waitForLaunch)はrootの再開読込待ちだけが目的。
+  // その途中でrootから別画面へ移ったら、Launchの再開報告を待たずその画面の通常確認に切り替える(P-116)。
+  useEffect(() => {
+    if (pathname === '/' || !state.waitForLaunch) return;
+    void check();
+  }, [pathname, state.waitForLaunch, check]);
+
   const destination = state.session?.registered && state.session.access === 'locked'
     ? '/paywall'
     : state.target;
