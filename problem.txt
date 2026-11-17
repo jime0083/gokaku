@@ -2336,7 +2336,7 @@
 
 ## P-177: postingConsentReader のテストの終了処理(afterAll)がときどき5秒でtimeoutする
 - 記録日: 2026-11-17
-- 状態: 調査中
+- 状態: 解決済み(2026-11-17。8-6a-3 レビュー PASS。トランザクション内の早期エラー伝播を制御テストで確定し修正。全体3回で再発なし。P-159 の過去の未解放3件との1対1の対応は未確定のまま)
 - 発生箇所: functions/src/xPosting/__tests__/postingConsentReader.test.ts の afterAll(db.terminate() の待ち)(8-6a-2 の検証で発見)
 - 問題内容:
   想定した動き: npm run test:functions が毎回全件 PASS する
@@ -2347,10 +2347,19 @@
 - 原因調査: (未着手)症状は P-159(historyReader の終了hookが timeout。終了時にプールの未解放の操作3件。RPC種別・因果は未確定)と同じ。P-159 は「早期エラー伝播」を直したが、根本原因は未確定のまま。別のファイルで同じ症状が出たため、P-159 の未確定部分と同じ原因の可能性がある
 - 特定した原因: (調査中)
 - 切り出したタスク: 8-6a-3(P-178 と統合。原因の仮説は P-178 を参照)
+- 状態(8-6a-3・2026-11-17): 修正中(レビュー待ち)
+- 8-6a-3 制御テスト(P-159-B0と同じ方式。制御Promiseでtx.getの応答順序を直接操作。一時ファイルはscratchpadのみ・リポジトリ外・終了後削除):
+  - postingConsentReader.ts:201(settings点とxLink点の2並行読み取り)を対象に、tx.getを差し替えた`readPostingConsent(tx, userRef, cutoff)`直接呼び出しで検証。settings側の内側読み取り(beforeQuery)を即時reject、xLink側の内側読み取り2件(beforeQuery/afterQuery)を制御Promiseで未解決のまま保持。
+  - 修正前(RED): `readPostingConsent`の返り値が、xLink側2件が未解決のまま(30ms待っても未解決)で既に例外をもって解決した(early propagation=true)。最終的に伝わる例外は注入した元の例外と同一(既存のエラー種別・メッセージは不変)。
+  - 修正後(GREEN): xLink側2件を解決させるまで`readPostingConsent`の返り値は解決しなかった(waitedForSiblingsBeforeSettling=true)。解決後に伝わる例外は注入した元の例外と同一。
+- 8-6a-3 修正内容: functions/src/firestoreTransactionReads.ts に共通関数`waitForReads`を新設(historyReader.ts の既存のwaitForReads(46-47行)と同じ実装。historyReader.ts 自体は変更していない)。postingConsentReader.ts:201・209 の2箇所の`Promise.all`を`waitForReads`に置き換えた(例外の種類・メッセージ・戻り値・読み取る内容は変更なし)。
+- 8-6a-3 全体実行結果: npm run test:functions を3回連続実行し、3回とも49 suite/1764件 全件PASS(67.4s/72.5s/65.6s)。afterAll timeout・INVALID_ARGUMENTは1回も発生しなかった。typecheck(ルート・functions)・lint(リポジトリ全体)もPASS。
+- 8-6a-3 原因の確定状況: 「トランザクション内の並行読み取りでPromise.allを使うと、1件の失敗時に残りの読み取りの完了を待たずに例外が伝わる(早期エラー伝播)」ことは、本問題のpostingConsentReader.ts:201箇所について制御テストで再現し確定した。この早期伝播を直したことでafterAll timeoutが3回の全体実行で再発しなかったことから、過去に観測されたafterAll timeout(P-159の未解放3件・本件)との一致は強く示唆されるが、過去の未解放3件のRPC種別との1対1の対応は引き続き未確定(P-159と同様の留保)。
+- 8-6a-3 追記(恒久回帰テスト追加・2026-11-17): `functions/src/__tests__/firestoreTransactionReads.test.ts` を追加し、waitForReadsの「兄弟の読み取りが解決するまで結果が確定しない」「最終例外は元の例外と参照一致」「全件成功時はPromise.allと同じ順序」をEmulator不要の制御Promiseで固定した。実装を一時的にPromise.allへ差し戻すと1件目のテストがRED(バックアップから復元。gitの戻し操作は不使用)になることを確認済み。historyReader.ts も独自実装を廃し共通の`waitForReads`を使うよう寄せた(挙動は同一。既存のhistoryReader.test.tsがPASSのまま)。
 
 ## P-178: トランザクション内の並行読み取りで、競合の再試行時に「Transaction is invalid or closed」が出る
 - 記録日: 2026-11-17
-- 状態: 調査中(原因の有力な仮説あり)
+- 状態: 解決済み(2026-11-17。8-6a-3 レビュー PASS。トランザクション内の早期エラー伝播を制御テストで確定し修正。全体3回で再発なし。P-159 の過去の未解放3件との1対1の対応は未確定のまま)
 - 発生箇所: functions/src/dailyJudgement/initializeHistory.ts:188(8-6a-2 の差し戻し対応の実測中に発見)
 - 問題内容:
   想定した動き: 同時に2件の初期化が走っても、片方が作成し、もう片方は再読取して冪等に終わる(ABORTED なら SDK が再試行する)
@@ -2364,3 +2373,18 @@
   - 仮説: 早期エラー伝播で閉じたトランザクションの読み取りが残り、(a) INVALID_ARGUMENT で失敗する、(b) 終了時に未解放の操作として残り afterAll が timeout する(P-177・P-159 の未確定部分)。本番でも同時実行の競合時に、再試行されずにエラーで終わる可能性がある
 - 特定した原因: (仮説の確認待ち。P-159-B0 と同じく制御テストで再現してから確定する)
 - 切り出したタスク: 8-6a-3(P-177 と統合)
+- 状態(8-6a-3・2026-11-17): 修正中(レビュー待ち)。仮説は5か所すべてで確定(下記)。「過去の未解放3件(P-159)との因果」「本番の INVALID_ARGUMENT 再発の有無」は未確定のまま保持する
+- 8-6a-3 制御テスト(P-159-B0と同じ方式。制御Promiseでtx.getの応答順序を直接操作。一時ファイルはscratchpadのみ・リポジトリ外・終了後削除。各箇所で「兄弟読み取りが未解決のまま結果が解決するか」を確認):
+  1. initializeHistory.ts:164(metadata!==null、4stream検証のPromise.all): `initializeHistory(fakeDb, uid)`を、`db.runTransaction`を差し替えたfakeDb経由で直接呼び出し。4件中1件(goal)を即時reject、残り3件(settings/xLink/subscription)を制御Promiseで保持。
+     RED: 3件が未解決のまま(30ms待っても未解決)で結果が例外をもって解決(early propagation=true)。GREEN: 3件を解決させるまで結果は解決しなかった(waitedForSiblingsBeforeSettling=true)。どちらも最終的に伝わる例外は注入した元の例外と同一。
+  2. initializeHistory.ts:188(metadata===null、孤立履歴の空チェックのPromise.all): 同様にfakeDb経由で直接呼び出し。4件中1件を即時reject、残り3件を制御Promiseで保持。
+     RED: early propagation=true。GREEN: waitedForSiblingsBeforeSettling=true。最終例外は元の例外と同一。
+  3. postingConsentReader.ts:201: P-177に記録(本問題と統合対応)。
+  4. postingConsentReader.ts:209(postingDisabled判定とxLink現在値判定の2並行読み取り): revision差分がある履歴(baseline revision1→successor revision2)を settings/xLink 双方に用意し、line201を正常に通過させた上でline209に到達させた。settings側の差分suffixクエリを即時reject、xLink側の現在revision doc取得を制御Promiseで保持。
+     RED: xLink側が未解決のまま結果が例外をもって解決(early propagation=true)。GREEN: xLink側を解決させるまで結果は解決しなかった。最終例外は元の例外と同一。
+  5. createPostingJob.ts:195(goalResultsクエリとmonthlyResultsクエリの2並行読み取り): `ensurePostingJob(uid, date, { db: fakeDb, now })`を、getWritableAccount→既存job無し→保留中のdailyResult→readPostingConsent「allowed」まで正常に通過させた上でline195に到達させた。goalResultsクエリを即時reject、monthlyResultsクエリを制御Promiseで保持。
+     RED: monthlyResults側が未解決のまま結果が例外をもって解決(early propagation=true)。GREEN: monthlyResults側を解決させるまで結果は解決しなかった。最終例外は元の例外と同一。
+- 8-6a-3 修正内容: functions/src/firestoreTransactionReads.ts に共通関数`waitForReads`を新設(historyReader.ts の既存のwaitForReads(46-47行)と同じ実装。historyReader.ts 自体は変更していない)。initializeHistory.ts:164・188、postingConsentReader.ts:201・209、createPostingJob.ts:195 の5箇所の`Promise.all`を`waitForReads`に置き換えた(例外の種類・メッセージ・戻り値・読み取る内容は変更なし。読み取りの直列化は行っていない)。
+- 8-6a-3 全体実行結果: npm run test:functions を3回連続実行し、3回とも49 suite/1764件 全件PASS(67.4s/72.5s/65.6s)。P-177・P-178 で報告されていた afterAll timeout・`INVALID_ARGUMENT: Transaction is invalid or closed` は3回とも再発しなかった。関連する既存テスト(initializeHistory/initializeHistoryCallable/postingConsentReader/createPostingJob/postingFlow.integration/runPendingPostings/historyReader/judgeUserDay/runDailyJudgements、計9 suite/352件)も個別にPASS。typecheck(ルート・functions)・lint(リポジトリ全体)もPASS。
+- 8-6a-3 原因の確定状況: 「トランザクション内の並行読み取りでPromise.allを使うと、1件の失敗時に残りの読み取りの完了を待たずに例外が伝わる(早期エラー伝播)」ことは、5か所すべてで制御テストにより再現し確定した。この早期伝播を直したことで、3回の全体実行でP-177のafterAll timeoutとP-178のINVALID_ARGUMENTがいずれも再発しなかったことから、これらの実測failureの原因として早期エラー伝播は強く支持される。ただし3回の再実行で再発しなかったことは原因が無くなったことの証明ではなく(再発頻度はP-177で4回中1回、P-178で3回中2回程度だった)、過去の未解放3件(P-159)のRPC種別との1対1の対応は引き続き未確定。
+- 8-6a-3 追記(恒久回帰テスト追加・2026-11-17): `functions/src/__tests__/firestoreTransactionReads.test.ts` を追加し、waitForReadsが早期エラー伝播に戻るとREDになることを確認済み(実装を一時的にPromise.allへ差し戻して確認し、バックアップから復元。gitの戻し操作は不使用)。historyReader.ts も独自実装を廃し共通の`waitForReads`を使うよう寄せた(挙動は同一。既存のhistoryReader.test.tsがPASSのまま)。npm run test:functions は1回全件(50 suite/1767件)PASS、typecheck・lintもPASS。

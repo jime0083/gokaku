@@ -15,6 +15,7 @@ import {
   AccountWriteBlockedError,
   getWritableAccount,
 } from '../account/accountWriteGuard';
+import { waitForReads } from '../firestoreTransactionReads';
 import {
   readPostingConsent,
   type PostingConsentReadResult,
@@ -192,12 +193,12 @@ export async function ensurePostingJob(
     if (consent.status !== 'allowed') return consent;
 
     // Built-in single-field/name indexes suffice; no goalId/date composite query.
-    const [goalResults, monthlyResults] = await Promise.all([
+    const [goalResults, monthlyResults] = await waitForReads([
       tx.get(dailyResults.where('goalId', '==', target.result.goalId)),
       tx.get(dailyResults
         .where(FieldPath.documentId(), '>=', monthStart)
         .where(FieldPath.documentId(), '<=', date)),
-    ]);
+    ] as const);
 
     const countResults: MissedStudyDailyResult[] = [target.result];
     for (const doc of goalResults.docs) {

@@ -15,6 +15,7 @@ import {
   type JudgementStream,
 } from '../../../shared/judgementHistory';
 import { getWritableAccount } from '../account/accountWriteGuard';
+import { waitForReads } from '../firestoreTransactionReads';
 
 export type InitializeHistoryResult = {
   status: 'initialized' | 'alreadyInitialized';
@@ -161,7 +162,7 @@ export async function initializeHistory(db: Firestore, uid: string): Promise<Ini
 
     if (metadata !== null) {
       // baselineだけでなく現在counterの4entryを検証する。無変更でもwriteを登録しない。
-      await Promise.all(STREAMS.map(async (stream) => {
+      await waitForReads(STREAMS.map(async (stream) => {
         const revision = metadata.revisions[stream];
         const entryDoc = await tx.get(entries(userRef, stream).doc(String(revision)));
         const entry: unknown = entryDoc.data();
@@ -185,7 +186,7 @@ export async function initializeHistory(db: Firestore, uid: string): Promise<Ini
     }
 
     // metadata両absentでも任意ID/不正entryの孤立履歴を見逃さない。
-    const history = await Promise.all(STREAMS.map((stream) =>
+    const history = await waitForReads(STREAMS.map((stream) =>
       tx.get(entries(userRef, stream).limit(1)),
     ));
     if (history.some((result) => !result.empty)) throw new InitializeHistoryError();

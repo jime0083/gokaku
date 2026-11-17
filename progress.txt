@@ -1119,9 +1119,10 @@ Phase 8: リリース準備
     完了条件: (1) 洗い出したテストの一覧と所要時間の実測を problem.txt に記録 (2) 原因を根拠付きで記録 (3) 修正後、npm run test:functions を3回続けて実行し3回とも全件 PASS(2026-11-17: P-177・P-178 は 8-6a-3 で扱う。それ以外の失敗がないこと) (4) typecheck・lint が通る
     ※完了(2026-11-17): 8-6a は3回目、8-6a-2 は2回目のレビューで PASS。全体3回で 1764/1764 件 PASS(1回だけ P-177 の afterAll timeout)。2000ms 超の個別 timeout なしのテストは0件。typecheck・lint PASS
 
-[ ] 8-6a-3 トランザクション内の並行読み取りの早期エラー伝播を直す(problem P-178・P-177・P-159)
+[x] 8-6a-3 トランザクション内の並行読み取りの早期エラー伝播を直す(problem P-178・P-177・P-159)
     内容: P-159 で historyReader に入れた修正(開始済みの読み取りが終わってから元の例外を伝える)と同じ形を、まだ残っている initializeHistory.ts(164・188)・postingConsentReader.ts(201・209)・createPostingJob.ts(195)に入れる。先に制御テストで「1件の失敗が兄弟の読み取りより先に伝わる」ことを RED で確かめてから直す
     完了条件: (1) 5箇所それぞれの制御テストが RED→GREEN (2) 既存の判定・投稿のテストが PASS (3) npm run test:functions を3回続けて実行し、3回とも全件 PASS(afterAll の timeout・INVALID_ARGUMENT が出ないこと) (4) typecheck・lint が通る (5) 原因の確定・未確定を problem.txt の P-177・P-178 に記録
+    ※完了(2026-11-17): レビュー PASS。5か所を共通関数 waitForReads に置換し historyReader も寄せた。恒久テスト3件(Promise.all への退行で RED を確認)。全体3回 50 suite/1767件 全 PASS、afterAll timeout・INVALID_ARGUMENT なし
 
 [ ] 8-6b 目標変更時の掃除で、他アカウントの記録を消さない(problem P-081)  【セキュリティ確認】
     ※2026-11-17 ユーザー決定: UID のない(legacy)停止済み記録は消さずに残す

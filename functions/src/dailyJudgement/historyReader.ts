@@ -16,6 +16,7 @@ import {
   type JudgementSnapshots,
   type JudgementStream,
 } from '../../../shared/judgementHistory';
+import { waitForReads } from '../firestoreTransactionReads';
 
 export type JudgementHistoryReadResult =
   | {
@@ -38,16 +39,6 @@ export class JudgementHistoryReadError extends Error {
 }
 
 const STREAMS = ['goal', 'settings', 'xLink', 'subscription'] as const;
-
-// Keep the original rejection for transaction retry after all reads finish.
-function waitForReads<T extends readonly unknown[]>(reads: T): Promise<{
-  -readonly [K in keyof T]: Awaited<T[K]>;
-}> {
-  return Promise.all(reads).catch(async (error: unknown) => {
-    await Promise.allSettled(reads);
-    throw error;
-  });
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

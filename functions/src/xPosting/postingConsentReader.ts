@@ -19,6 +19,7 @@ import {
   readJudgementStreamPoint,
   type JudgementStreamPoint,
 } from '../dailyJudgement/historyReader';
+import { waitForReads } from '../firestoreTransactionReads';
 
 export type PostingConsentReadResult =
   | { status: 'allowed'; linkRevision: number }
@@ -198,20 +199,20 @@ export async function readPostingConsent(
     throw new JudgementHistoryReadError();
   }
 
-  const [settings, xLink] = await Promise.all([
+  const [settings, xLink] = await waitForReads([
     readJudgementStreamPoint(
       tx, userRef, 'settings', revisions.settings, startedAt, cutoff,
     ),
     readJudgementStreamPoint(
       tx, userRef, 'xLink', revisions.xLink, startedAt, cutoff,
     ),
-  ]);
-  const [postingDisabled, currentLinked] = await Promise.all([
+  ] as const);
+  const [postingDisabled, currentLinked] = await waitForReads([
     readPostingDisabledSinceCutoff(
       tx, userRef, settings, revisions.settings, data.xPostEnabled, cutoff,
     ),
     readCurrentLink(tx, userRef, xLink, revisions.xLink, cutoff),
-  ]);
+  ] as const);
   if (currentLinked !== data.xLinked) throw new JudgementHistoryReadError();
 
   if (!settings.snapshot.xPostEnabled || !xLink.snapshot.xLinked) {
