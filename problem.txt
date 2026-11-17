@@ -2410,7 +2410,7 @@
 - 原因調査: (未着手)ログアウト・アカウント削除で端末の記録を消す処理(requirements 4-7)があるため、どの経路で他アカウントの記録が端末に残るか(legacy 記録・ログアウトの途中失敗など)と、合算が実際に起きるかを確かめる
 - 特定した原因: (調査中)
 - 切り出したタスク: 8-6i
-- 8-6i 調査結果(2026-11-17、コード変更なし。レビュー待ち):
+- 8-6i 調査結果(2026-11-17、コード変更なし。調査レビュー PASS):
   - 起きる: タイマー画面の「今日の勉強時間」。useTimerSession.ts:453-455 が loadOwnedTimerSessions(149-157。計測中の持ち主だけ確認)の全件を aggregateEffectiveDailyStudyMinutes(shared/studyCheck.ts:216-224。UID を見ない)に渡す。一時テストで A=30分・別UID B=45分・legacy=15分 → 90分と表示されることを確認
   - 起きない: ホームの積み上げ・0:00 判定(Firestore の users/{uid} 配下だけを読む)
   - 条件付きで起きる(重大): UID のない(legacy)「計測中」セッションは assertTimerOwner(useTimerSession.ts:125-129)をすり抜け、ログイン中のアカウントが自分の計測として引き継ぐ(既存テスト useTimerSession.test.ts:383-421 で容認)。その停止・確認は uid なしで溜められ、drainStudyEventQueue(studyEventSender.ts:86-88, 163-167)が今のアカウントの記録として送るため、サーバーの判定の元データに混ざる
