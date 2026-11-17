@@ -420,6 +420,12 @@ X連携画面の状態と再開(2026-10-20 ユーザー決定):
 | Sign in with Apple | ログイン | 無料(Apple Developer Program 年会費に含む) | — | — |
 | Firebase(Auth / Firestore / Cloud Functions / Hosting) | 認証・データ・0:00判定・規約ページ | Blaze(従量課金)。定期実行に必要 | — | サービスアカウントキーはリポジトリに置かない |
 
+X 開発者ポータルの OAuth 2.0 設定(2026-11-17 ユーザー入力・確認。manual-work W7 手順4):
+- アプリの権限: 読み取りと書き込み(ダイレクトメッセージなし)。ユーザーのメールアドレスは求めない
+- アプリの種類: ウェブアプリ、自動化アプリまたはボット(機密クライアント)。トークンの交換はサーバーが Client ID と Client Secret の Basic 認証で行うため(functions/src/xAuth/tokenTransport.ts)
+- コールバック URI: gokaku://x-auth/callback(アプリの X 連携画面が受け取る URL)
+- ウェブサイト URL: https://jime0083.github.io/okiroya-support/(暫定。8-1 で合格ウォッチ専用のページを公開したら差し替える)
+
 外部サービス停止時: X 障害は 3-3 の再試行ルール。App Store の確認に失敗した場合は、直前に記録した契約状態で動作を続ける。
 
 ## 7. 技術スタック
