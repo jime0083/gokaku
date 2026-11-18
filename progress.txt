@@ -1164,11 +1164,16 @@ Phase 8: リリース準備
     完了条件: (1) npm run test:swift が1コマンドで動き、ios/ や prebuild の影響を受けない (2) StudySyncAccountGate の開始・終了・再開・取り消し・不正な入力の正常系と異常系のテスト (3) 既存の npm test・typecheck・lint に影響しない(Swift のファイルが Jest・ESLint の対象に入らない) (4) CLAUDE.md のコマンド表に test:swift を追記する案を報告(CLAUDE.md は main が更新)
     ※完了(2026-11-18): 2回目のレビューで PASS(1回目 FAIL: 非同期版 withAccountOperation と busy のテストなし)。native-tests/gokaku-shared-tests(シンボリックリンクで取り込み)、npm run test:swift、XCTest 34件。unavailable は macOS で本物の場所を返すため入れない
 
-[ ] 8-6e-2 送信待ちの溜め場所と Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
-    ※開始前確認: 8-6e-1 完了(2026-11-18 済み)。渡す前に大きさを確認する(溜め場所と Keychain で分ける可能性)
-    ※注意(8-6e-1 で判明): macOS では containerURL(forSecurityApplicationGroupIdentifier:) がエンタイトルメントなしでも ~/Library/Group Containers/... を返す。テストでは必ず一時の場所を注入し、既定値(本番の App Group・accessGroup)のまま動かさない
-    内容: StudySyncQueue・StudySyncKeychain に、保管場所(App Group の設定領域・accessGroup)を外から渡せる注入口を足す(省略時は今と同じ本番の場所)。テストでは一時の場所を使い、再送のルール(500・通信エラー・429 rate_limited は残す、400・413・429 confirmation_limit_exceeded は捨てる、401 はトークン待ち、上限200件)と Keychain の保存・期限・作り直し・失効を XCTest で確かめる。classifyFailureResponse など private の判定はテストできる形にする
-    完了条件: (1) 本番の呼び出しが今と同じ保管場所を使うことの確認(差分と iOS のビルドが通ること) (2) 再送のルールのテスト (3) Keychain の保存・読み出し・削除のテスト(一時の accessGroup・本物の Keychain を汚さない) (4) npm run test:swift・npm test・typecheck・lint が通る (5) iOS のビルド(xcodebuild または npx expo run:ios)が通る
+[ ] 8-6e-2a 送信待ちの溜め場所をテストできるようにする(problem P-170)  【セキュリティ確認】
+    ※2026-11-18 大きさの確認で 8-6e-2 を溜め場所(a)と Keychain(b)に分割
+    ※注意(8-6e-1 で判明): macOS では containerURL(forSecurityApplicationGroupIdentifier:) がエンタイトルメントなしでも ~/Library/Group Containers/... を返す。テストでは必ず一時の場所を注入し、既定値(本番の App Group)のまま動かさない
+    内容: StudySyncQueue に保管場所(CFPreferences の App Group の識別子)を外から渡せる注入口を足す(省略時は今と同じ本番の場所)。classifyFailureResponse など private の判定をテストできる形にする(公開範囲を internal にする等、最小の変更)。テストでは一時の識別子を使い、再送のルール(500・通信エラー・429 rate_limited は残す、400・413・429 confirmation_limit_exceeded は捨てる、401 はトークン待ち、上限200件)を XCTest で確かめる
+    完了条件: (1) 本番の呼び出しが今と同じ保管場所を使うこと(差分で確認) (2) 再送のルールと上限200件のテスト(テスト後に一時の保管場所を消す。本物の App Group の設定に書かない) (3) npm run test:swift・npm test・typecheck・lint が通る (4) iOS のビルド(既存の ios/ に対する xcodebuild のシミュレータ向けビルド。prebuild はしない)が通る
+
+[ ] 8-6e-2b 端末トークンの Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
+    ※開始前確認: 8-6e-2a 完了
+    内容: StudySyncKeychain に accessGroup・サービス名を外から渡せる注入口を足す(省略時は今と同じ本番の値)。テストでは一時の値を使い、保存・読み出し・期限・作り直し・削除(失効)を XCTest で確かめる。本物の Keychain の本番の項目を作らない・消さない
+    完了条件: (1) 本番の呼び出しが今と同じ値を使うこと(差分で確認) (2) 保存・読み出し・削除のテスト (3) 期限・作り直しの判定のテスト (4) テスト後に一時の項目が残らないこと (5) npm run test:swift・npm test・typecheck・lint と iOS のビルドが通る
 
 [ ] 8-6f Phase 5・6 の E2E(problem P-170)
     ※開始前確認: P-151(Phase 7 の E2E が起動しない)の原因が分かっていること
