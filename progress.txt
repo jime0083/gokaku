@@ -1153,12 +1153,13 @@ Phase 8: リリース準備
     完了条件: (1) clientTimeMs(補正前)と processedAt が保存されるテスト(未来の時刻・確定済みの日の補正時も補正前の値が残る) (2) 新しい sessions に endReason が書かれないテスト (3) 既存の記録・同期(recordStudyEvent・nativeSync)のテストが PASS (4) npm run test:functions・test:rules・typecheck・lint が通る
     ※完了(2026-11-17): レビュー PASS。sessionEvents に補正前 clientTimeMs を保存、sessions に endReason を書かない(既存値は読まない・消さない)。新テスト4件+既存1件が修正前に RED。test:functions 1771件・test:rules 612件・npm test・typecheck・lint PASS
 
-[ ] 8-6e Swift のテストの導入方法の検証(problem P-170)  ※調査・検証タスク・30分以内
+[x] 8-6e Swift のテストの導入方法の検証(problem P-170)  ※調査・検証タスク・30分以内
     内容: targets/_shared の Swift(StudySyncCore など)を XCTest で動かす方法を小さく試す(置き場所・prebuild で消えないか・コマンド1つで実行できるか)
     完了条件: (1) 1件のテストが実行できたか、できない理由を記録 (2) 分かった制約をユーザーに確認してから、テスト追加のタスクを切り出す
+    ※完了(2026-11-18): 検証レビュー PASS(Swift Package + swift test で StudySyncAccountGate の XCTest を再現、ActivityKit 依存3ファイルは macOS でビルド不可、Queue・Keychain は注入口なし)。方針決定と 8-6e-1・8-6e-2 を切り出し
 
 [ ] 8-6e-1 Swift のテストの置き場所と最初のテスト(problem P-170)
-    ※開始前確認: 8-6e の検証レビュー PASS
+    ※開始前確認: 8-6e の検証レビュー PASS(2026-11-18 済み)
     内容: リポジトリに native-tests/gokaku-shared-tests/(Package.swift・macOS)を作り、targets/_shared の StudySyncAccountGate.swift・StudySyncConstants.swift(と必要なら StudySyncAccountData.swift)をシンボリックリンクで取り込む。npm run test:swift(swift test --package-path …)を追加し、StudySyncAccountGate の XCTest を書く。製品コードは変えない
     完了条件: (1) npm run test:swift が1コマンドで動き、ios/ や prebuild の影響を受けない (2) StudySyncAccountGate の開始・終了・再開・取り消し・不正な入力の正常系と異常系のテスト (3) 既存の npm test・typecheck・lint に影響しない(Swift のファイルが Jest・ESLint の対象に入らない) (4) CLAUDE.md のコマンド表に test:swift を追記する案を報告(CLAUDE.md は main が更新)
 

@@ -2247,7 +2247,7 @@
 - 原因調査: find で *Tests*.swift・XCTest の参照なしを確認。progress.txt の Phase 5・6 に E2E タスクなし。
 - 特定した原因: (調査中)Swift のテストの置き場所と実行方法が決まっていないまま、Swift の処理が増えた。
 - 切り出したタスク: 8-6e(Swift テストの導入方法の検証)、8-6f(Phase 5・6 の E2E)
-- 8-6e 検証結果(2026-11-18、リポジトリ変更なし。レビュー待ち):
+- 8-6e 検証結果(2026-11-18、リポジトリ変更なし。検証レビュー PASS):
   - Swift Package(Package.swift、macOS 13)をリポジトリ外に作り、targets/_shared の StudySyncAccountGate.swift・StudySyncConstants.swift をシンボリックリンクで取り込み、swift test で XCTest 3件が PASS(初回ビルド込み約7〜8秒、2回目以降約1.4秒)。リポジトリのカレントから swift test --package-path でも動く(npm script 化できる)。Xcode 26.5 / Swift 6.3.2
   - macOS でビルドできる: StudySyncAccountGate(containerURL の注入口あり)・StudySyncConstants・StudySyncAccountData・StudySyncCore
   - ビルドできない(ActivityKit が macOS で使えない): StudyAttributes・StudyLiveActivityIntent・StudySyncAccountOperations
