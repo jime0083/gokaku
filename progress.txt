@@ -1157,10 +1157,21 @@ Phase 8: リリース準備
     内容: targets/_shared の Swift(StudySyncCore など)を XCTest で動かす方法を小さく試す(置き場所・prebuild で消えないか・コマンド1つで実行できるか)
     完了条件: (1) 1件のテストが実行できたか、できない理由を記録 (2) 分かった制約をユーザーに確認してから、テスト追加のタスクを切り出す
 
+[ ] 8-6e-1 Swift のテストの置き場所と最初のテスト(problem P-170)
+    ※開始前確認: 8-6e の検証レビュー PASS
+    内容: リポジトリに native-tests/gokaku-shared-tests/(Package.swift・macOS)を作り、targets/_shared の StudySyncAccountGate.swift・StudySyncConstants.swift(と必要なら StudySyncAccountData.swift)をシンボリックリンクで取り込む。npm run test:swift(swift test --package-path …)を追加し、StudySyncAccountGate の XCTest を書く。製品コードは変えない
+    完了条件: (1) npm run test:swift が1コマンドで動き、ios/ や prebuild の影響を受けない (2) StudySyncAccountGate の開始・終了・再開・取り消し・不正な入力の正常系と異常系のテスト (3) 既存の npm test・typecheck・lint に影響しない(Swift のファイルが Jest・ESLint の対象に入らない) (4) CLAUDE.md のコマンド表に test:swift を追記する案を報告(CLAUDE.md は main が更新)
+
+[ ] 8-6e-2 送信待ちの溜め場所と Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
+    ※開始前確認: 8-6e-1 完了。渡す前に大きさを確認する(溜め場所と Keychain で分ける可能性)
+    内容: StudySyncQueue・StudySyncKeychain に、保管場所(App Group の設定領域・accessGroup)を外から渡せる注入口を足す(省略時は今と同じ本番の場所)。テストでは一時の場所を使い、再送のルール(500・通信エラー・429 rate_limited は残す、400・413・429 confirmation_limit_exceeded は捨てる、401 はトークン待ち、上限200件)と Keychain の保存・期限・作り直し・失効を XCTest で確かめる。classifyFailureResponse など private の判定はテストできる形にする
+    完了条件: (1) 本番の呼び出しが今と同じ保管場所を使うことの確認(差分と iOS のビルドが通ること) (2) 再送のルールのテスト (3) Keychain の保存・読み出し・削除のテスト(一時の accessGroup・本物の Keychain を汚さない) (4) npm run test:swift・npm test・typecheck・lint が通る (5) iOS のビルド(xcodebuild または npx expo run:ios)が通る
+
 [ ] 8-6f Phase 5・6 の E2E(problem P-170)
     ※開始前確認: P-151(Phase 7 の E2E が起動しない)の原因が分かっていること
     内容: タイマーの開始・停止、ホーム・目標編集・アカウント管理の正常系を Maestro で流す(正常系は2機種、エラー系は iPhone SE)。ロック画面の操作で Maestro から動かせないものは、手動確認の手順として残す
     完了条件: (1) 正常系が2機種で PASS (2) エラー系が iPhone SE で PASS (3) 自動化できなかった項目と理由を記録
+    ※2026-11-18 追記(ユーザー決定。P-170): ActivityKit を使う部品(ライブアクティビティ・ロック画面の開始/停止・StudySyncAccountOperations)のうちシミュレータで動かせる部分もこの E2E で確かめる。画面ロック中の操作は W12 の実機確認に回し、その手順を文書に残す
 
 [x] 8-6g-1 0:00 判定の失敗一覧を残す(problem P-173・requirements 3-3)  【セキュリティ確認】
     内容: runDailyJudgements でユーザーの判定に失敗したら、judgementFailures/{uid}_{date} に uid・date・reason(固定の種類。本文・個人情報を含めない)・attempts・lastFailedAt・status=pending を保存する(同じ日の再失敗は attempts を増やす)。Firestore ルールでアプリからの読み書きを一切拒否する。既存の判定・件数の集計は変えない
