@@ -24,6 +24,10 @@ build/
 DerivedData/
 xcuserdata/
 
+# Swift Package (native-tests/) のビルド生成物
+.build/
+.swiftpm/
+
 # Secrets (絶対にコミットしない)
 .env
 .env.*

@@ -1158,13 +1158,15 @@ Phase 8: リリース準備
     完了条件: (1) 1件のテストが実行できたか、できない理由を記録 (2) 分かった制約をユーザーに確認してから、テスト追加のタスクを切り出す
     ※完了(2026-11-18): 検証レビュー PASS(Swift Package + swift test で StudySyncAccountGate の XCTest を再現、ActivityKit 依存3ファイルは macOS でビルド不可、Queue・Keychain は注入口なし)。方針決定と 8-6e-1・8-6e-2 を切り出し
 
-[ ] 8-6e-1 Swift のテストの置き場所と最初のテスト(problem P-170)
+[x] 8-6e-1 Swift のテストの置き場所と最初のテスト(problem P-170)
     ※開始前確認: 8-6e の検証レビュー PASS(2026-11-18 済み)
     内容: リポジトリに native-tests/gokaku-shared-tests/(Package.swift・macOS)を作り、targets/_shared の StudySyncAccountGate.swift・StudySyncConstants.swift(と必要なら StudySyncAccountData.swift)をシンボリックリンクで取り込む。npm run test:swift(swift test --package-path …)を追加し、StudySyncAccountGate の XCTest を書く。製品コードは変えない
     完了条件: (1) npm run test:swift が1コマンドで動き、ios/ や prebuild の影響を受けない (2) StudySyncAccountGate の開始・終了・再開・取り消し・不正な入力の正常系と異常系のテスト (3) 既存の npm test・typecheck・lint に影響しない(Swift のファイルが Jest・ESLint の対象に入らない) (4) CLAUDE.md のコマンド表に test:swift を追記する案を報告(CLAUDE.md は main が更新)
+    ※完了(2026-11-18): 2回目のレビューで PASS(1回目 FAIL: 非同期版 withAccountOperation と busy のテストなし)。native-tests/gokaku-shared-tests(シンボリックリンクで取り込み)、npm run test:swift、XCTest 34件。unavailable は macOS で本物の場所を返すため入れない
 
 [ ] 8-6e-2 送信待ちの溜め場所と Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
-    ※開始前確認: 8-6e-1 完了。渡す前に大きさを確認する(溜め場所と Keychain で分ける可能性)
+    ※開始前確認: 8-6e-1 完了(2026-11-18 済み)。渡す前に大きさを確認する(溜め場所と Keychain で分ける可能性)
+    ※注意(8-6e-1 で判明): macOS では containerURL(forSecurityApplicationGroupIdentifier:) がエンタイトルメントなしでも ~/Library/Group Containers/... を返す。テストでは必ず一時の場所を注入し、既定値(本番の App Group・accessGroup)のまま動かさない
     内容: StudySyncQueue・StudySyncKeychain に、保管場所(App Group の設定領域・accessGroup)を外から渡せる注入口を足す(省略時は今と同じ本番の場所)。テストでは一時の場所を使い、再送のルール(500・通信エラー・429 rate_limited は残す、400・413・429 confirmation_limit_exceeded は捨てる、401 はトークン待ち、上限200件)と Keychain の保存・期限・作り直し・失効を XCTest で確かめる。classifyFailureResponse など private の判定はテストできる形にする
     完了条件: (1) 本番の呼び出しが今と同じ保管場所を使うことの確認(差分と iOS のビルドが通ること) (2) 再送のルールのテスト (3) Keychain の保存・読み出し・削除のテスト(一時の accessGroup・本物の Keychain を汚さない) (4) npm run test:swift・npm test・typecheck・lint が通る (5) iOS のビルド(xcodebuild または npx expo run:ios)が通る
 
