@@ -2474,3 +2474,12 @@
 - 切り出したタスク: 8-6a-4(単独で5回続けて流して再発の有無を確かめる)。運用: Emulator を使う担当を同時に2つ動かさない(main が守る)
 - 8-6a-4 検証(2026-11-18): 着手前に lsof で 8080/5001/9099/4000/4400/4500/9150 の使用中プロセスなし(他担当との並行実行なし)を確認。npm run test:functions(内部で --runInBand 済みの test:functions スクリプトをそのまま使用)を単独で5回連続実行し、全5回とも 53 suite/1814件 全件PASS(所要 64.474s/62.743s/68.58s/62.279s/71.816s)。runDailyJudgements の件数不一致・その他の失敗は1回も発生しなかった。実行後に lsof・ps で java/firebase のプロセス・ポート残留なしを確認。
 - 結論: 5回とも失敗0件だったため、P-182 の件数不一致は「担当の並行実行(レビューとセキュリティを同時実行)で同じ Emulator(demo-gokaku)のデータが混ざった」という main の仮説を支持する。単独実行(他プロセスが Emulator を使っていない状態)では再発しなかった。
+
+## P-183: Swift の溜め場所のテストを流すたびに ~/Library/Preferences に空の設定ファイルが残る
+- 記録日: 2026-11-18
+- 状態: 調査中(8-6e-2a の実装中に発見。low)
+- 発生箇所: native-tests/gokaku-shared-tests の StudySyncQueueTests(CFPreferences にテスト専用の一時識別子で書く)
+- 問題内容: テストの後片付け(値を nil にして同期・ファイル削除)の後も、macOS の cfprefsd がプロセス終了後に非同期で書き戻すため、~/Library/Preferences に中身が空(42バイト)の gokaku-shared-tests.StudySyncQueue.<UUID>.plist が実行ごとに残る。本番の識別子のファイルは作られない。同じ性質の古い残骸(test.gokaku.*・gokaku.c1.test.*・com.gokaku.p060.*。2026-10-16〜19 付)も既にある
+- 影響: 害はないが、開発者の Mac にファイルが増え続ける
+- 対応方針: (未定)8-6e-2a のレビューで扱いを判断する
+- 切り出したタスク: (未定)
