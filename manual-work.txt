@@ -74,9 +74,10 @@ Work 6: App Store Connect の設定(アプリ登録・サブスクリプショ�
 =====================================
 [ ] 状態: 一部完了(2026-11-17。Developer Program 更新・有料アプリ契約の再同意も済み(ユーザー報告))
     [x] 手順1 完了(2026-11-17): アプリ登録(合格ウォッチ・バンドルID com.jime0083.gokakuwatch・SKU gokakuwatch・Apple ID 6835747664)
-        ※Identifiers での Sign in with Apple の有効化は未確認(3-5b の開始前に確認する)
+        ※Identifiers の Sign in with Apple は有効(2026-11-18 ユーザー確認。Enable as a primary App ID)
     [x] 手順2 完了(2026-11-17): グループ Premium と製品 com.jime0083.gokakuwatch.premium.monthly(1か月)/ .yearly(1年)を作成。製品IDの一致を画面で確認
-        残り(手順2の仕上げ): 製品・グループの表示名と説明(文言はユーザー確認待ち)、配信状況(日本のみ)、価格の確認。
+        2026-11-18: 表示名・説明(日本語)とグループ表示名を入力、価格(月 ¥300・年 ¥3,000)を確認(ユーザー報告・画面で確認。requirements 3-4 に記録)。
+        残り(手順2の仕上げ): 配信状況(配信する国を日本のみ)の確認。
         審査用スクリーンショットは 8-4、「審査用に追加」は W10 でアプリと一緒に行う
     [ ] 手順3 未着手: In-App Purchase キー(.p8)の発行
     [ ] 手順4 未着手: Server Notifications V2 の URL(8-2 で URL が決まってから)

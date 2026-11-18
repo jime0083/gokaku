@@ -177,6 +177,7 @@
 - 購入の復元ボタンを課金画面に置く
 - 製品ID(2026-10-09 決定): サブスクリプショングループ「Premium」に com.jime0083.gokakuwatch.premium.monthly(月額300円)・
   com.jime0083.gokakuwatch.premium.yearly(年額3,000円)。開発中の確認は Xcode の StoreKit 設定ファイル(config/gokaku.storekit)で行う
+- App Store に表示するサブスクリプションの名前(2026-11-18 ユーザー入力・確認。manual-work W6 手順2): 表示名は月額「月額プラン」・年額「年額プラン」、説明は両方「合格ウォッチのすべての機能を利用できます」、グループの表示名「合格ウォッチ プレミアム」(言語は日本語)
 - 課金の確認方法(2026-10-09 ユーザー決定。problem P-022): 各タスクの合否は購入の部品(expo-iap)をモックにした画面テスト・ユニットテストで決める。
   実際の購入シートでの購入・復元は、Phase 4 の終わりにユーザーが Xcode の Run で起動したシミュレータで1回確認する
   (StoreKit 設定ファイルは Xcode の Run でしか有効にならず、npx expo run:ios・Maestro では商品を取得できないため)
