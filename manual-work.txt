@@ -79,7 +79,9 @@ Work 6: App Store Connect の設定(アプリ登録・サブスクリプショ�
         2026-11-18: 表示名・説明(日本語)とグループ表示名を入力、価格(月 ¥300・年 ¥3,000)を確認(ユーザー報告・画面で確認。requirements 3-4 に記録)。
         配信状況: サブスクリプションは全世界のまま(2026-11-18 ユーザー判断。実際に売れる国はアプリ本体の配信国で決まるため)。アプリ本体の配信国は W10 で「日本のみ」(requirements 1「日本国内向け」)に設定する。手順2 完了
         審査用スクリーンショットは 8-4、「審査用に追加」は W10 でアプリと一緒に行う
-    [ ] 手順3 未着手: In-App Purchase キー(.p8)の発行
+    [x] 手順3 完了(2026-11-18): In-App Purchase キーを発行。キー ID 84J4BVAA9V、Issuer ID 4b6aefbb-15fd-4c93-8f46-2534e1aa4874(どちらも秘密ではない)。
+        .p8 ファイルはリポジトリ外の /Users/jime0083/keys/gokaku/SubscriptionKey_84J4BVAA9V.p8 に移動(権限 600)。中身はチャット・リポジトリに置かない。
+        8-2 で Functions のシークレット APPLE_IAP_SIGNING_KEY・APPLE_IAP_KEY_ID・APPLE_IAP_ISSUER_ID に登録する
     [ ] 手順4 未着手: Server Notifications V2 の URL(8-2 で URL が決まってから)
 内容:
   1. App Store Connect に W2 の Bundle ID でアプリを登録する(Sign in with Apple を有効にする)

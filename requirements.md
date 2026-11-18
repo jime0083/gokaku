@@ -123,7 +123,7 @@
 - 履歴開始前・欠損時(2026-10-22 ユーザー承認): 履歴保存の導入前で0:00時点の状態を復元できない過去日は、推測して判定・投稿しない。必要な履歴が揃った日から判定する。導入後の履歴欠損は課金切れ等とみなさず、エラーとして記録し再試行する。
 - 判定失敗の記録(2026-11-17 ユーザー決定。problem P-173): 0:00の判定でユーザーの判定に失敗した場合(履歴欠損を含む)は、ユーザー・対象日・原因の種類(個人情報や本文を含まない固定の種類)をサーバー内の失敗一覧に残し、次の0:00の判定でその日をもう一度判定する。利用者には表示しない。成功した日は失敗一覧から消す。
   - 詳細(2026-11-17 ユーザー決定): やり直しは最大3回(最初の失敗の次の0:00から3日分の0:00。最初の判定と合わせて最大4回判定する。2026-11-18 明確化)。やり直しが3回とも失敗したら(attempts=4)自動のやり直しをやめ、一覧に「要対応」として残す(開発者が調べる)。やり直しで未達成と分かった日は、遅れても X に投稿する(投稿文の日付・回数はその日のもの。投稿の時刻だけが遅れる)
-  - 失敗一覧の形(2026-11-17。main 設計): judgementFailures/{uid}_{YYYY-MM-DD}(トップレベル。サーバーのみ読み書き・アプリからは一切アクセス不可)。uid・date(JST の対象日)・reason(固定の種類)・attempts(失敗した回数。最初の失敗で1)・lastFailedAt(サーバー時刻)・status(pending / needs_attention)
+  - 失敗一覧の形(2026-11-17。main 設計): judgementFailures/{uid}_{YYYY-MM-DD}(トップレベル。サーバーのみ読み書き・アプリからは一切アクセス不可)。uid・date(JST の対象日)・reason(固定の種類)・attempts(失敗した回数。最初の失敗で1)・lastFailedAt(サーバー時刻)・status(pending / needs_attention)・lastRetryRoundId(最後にやり直した回の識別子 = その回の0:00の対象日。2026-11-18 追加)。1回の0:00(Cloud Scheduler の再試行を含む)で、同じ項目の判定・やり直しは1回だけ数える
 - 毎日0:00(日本時間)に前日分を判定する
   - 最低勉強時間達成: その日の勉強時間 ≥ 1日の最低勉強時間
   - 努力目標達成: その日の勉強時間 ≥ 1日の努力目標勉強時間
@@ -385,7 +385,7 @@ X連携画面の状態と再開(2026-10-20 ユーザー決定):
 | `users/{uid}/goals/{goalId}` | type(exam/cert), university, targetDeviation, currentDeviation, subjectCount, certId, certOtherName, estimatedHours, targetHours, examDate(YYYY-MM-DD), minDailyMinutes, goalDailyMinutes, startDate, status(active/finished/replaced), createdAt | 目標。数値変更時は上書き、目標変更時は新規作成し旧目標を replaced にする |
 | `users/{uid}/sessions/{sessionId}` | goalId, startAt, stopAt, source(app/lockscreen), checkEnabled, confirmations[] | 計測セッション(サーバーのみ書き込み。startAt・stopAt は epoch ミリ秒。2026-10-10 追記)。停止理由(手動 / 無応答の自動停止)は保存しない。判定・表示は confirmations から shared/studyCheck.ts で毎回計算する(2026-11-17 ユーザー決定。problem P-041。旧 endReason 欄を廃止) |
 | `users/{uid}/sessionEvents/{idempotencyKey}` | sessionId, action, processedAt, clientTimeMs | 同じ操作の二重記録を防ぐ処理済みの印(サーバーのみ書き込み。2026-10-10 追加)。アプリ(recordStudyEvent)とロック画面(nativeSync)の両方で使う。clientTimeMs は送られてきた補正前の端末時刻(epoch ミリ秒)、processedAt はサーバー受信時刻で、3-2 の「端末時刻とサーバー受信時刻の両方を記録」はこの2つで満たす(2026-11-17 ユーザー決定。problem P-041) |
-| `judgementFailures/{uid}_{YYYY-MM-DD}` | uid, date, reason(history_error / other_error), attempts, lastFailedAt, status(pending / needs_attention) | 0:00 判定に失敗したユーザー・日の一覧(サーバーのみ読み書き。アプリからは一切アクセス不可。2026-11-18 追加。3-3・problem P-173) |
+| `judgementFailures/{uid}_{YYYY-MM-DD}` | uid, date, reason(history_error / other_error), attempts, lastFailedAt, status(pending / needs_attention), lastRetryRoundId | 0:00 判定に失敗したユーザー・日の一覧(サーバーのみ読み書き。アプリからは一切アクセス不可。2026-11-18 追加。3-3・problem P-173) |
 | `users/{uid}/dailyResults/{YYYY-MM-DD}` | goalId, studiedMinutes, metMin, metGoal, postStatus(none=投稿不要(達成)/pending=投稿待ち/posted/failed/skipped=未達成だが投稿しない), postSkipReasons | 0:00 判定結果(サーバーのみ書き込み) |
 | `users/{uid}/postJobs/{YYYY-MM-DD}` | goalId, date, linkRevision, createdAt, post{text, mediaIds, counts}, attempt, status, nextAt/claim等 | サーバーのみ書込む投稿処理の記録。本文/N・Mを初回作成で固定し、送信準備と送信開始を分離して二重投稿を防ぐ。認証情報や生の外部エラーは保存しない(2026-10-26、7-3bの実装構成) |
 | `deviceTokens/{uid}` | tokenHash, issuedAt, expiresAt | ロック画面からの操作(nativeSync)に使うデバイストークンのハッシュ。有効期限30日、1人1つ(常に上書き)。サーバーのみ読み書き可(2026-10-10 追加) |
