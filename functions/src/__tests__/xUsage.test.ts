@@ -28,7 +28,7 @@ jest.mock('firebase-functions/logger', () => ({ info: jest.fn() }));
  */
 
 const OPERATIONS = [
-  'post_create', 'profile_read', 'token_exchange', 'token_refresh',
+  'post_create', 'profile_read', 'token_exchange', 'token_refresh', 'revoke',
 ] as const satisfies readonly XOperation[];
 
 const PRICING = {
@@ -219,7 +219,7 @@ it('counts each explicitly validated resource once without inventing requests or
   expect(logger.mock.calls).toEqual([[resourceEvent()], [resourceEvent()]]);
 });
 
-it.each(['token_exchange', 'token_refresh'] as const)('marks %s pricing unknown rather than free', async (operation) => {
+it.each(['token_exchange', 'token_refresh', 'revoke'] as const)('marks %s pricing unknown rather than free', async (operation) => {
   const logger = capture();
   await runXRequest(operation, () => Promise.resolve(undefined), logger);
   expect(logger.mock.calls).toEqual([[requestEvent(operation)]]);

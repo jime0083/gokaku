@@ -1124,6 +1124,10 @@ Phase 8: リリース準備
     完了条件: (1) 5箇所それぞれの制御テストが RED→GREEN (2) 既存の判定・投稿のテストが PASS (3) npm run test:functions を3回続けて実行し、3回とも全件 PASS(afterAll の timeout・INVALID_ARGUMENT が出ないこと) (4) typecheck・lint が通る (5) 原因の確定・未確定を problem.txt の P-177・P-178 に記録
     ※完了(2026-11-17): レビュー PASS。5か所を共通関数 waitForReads に置換し historyReader も寄せた。恒久テスト3件(Promise.all への退行で RED を確認)。全体3回 50 suite/1767件 全 PASS、afterAll timeout・INVALID_ARGUMENT なし
 
+[ ] 8-6a-4 Functions のテストを単独で5回続けて流し、件数不一致の再発がないか確かめる(problem P-182)  ※調査・検証タスク・30分以内
+    内容: ほかの担当が Emulator を使っていないことを確かめてから、npm run test:functions を5回続けて実行する。コードは変えない
+    完了条件: (1) 5回の結果(件数・時間・失敗の内容)を problem.txt の P-182 に記録 (2) 失敗が出た場合は再現条件と原因の仮説、出なければ「並行実行による共有」の仮説を支持する旨を記録
+
 [x] 8-6b 目標変更時の掃除で、他アカウントの記録を消さない(problem P-081)  【セキュリティ確認】
     ※2026-11-17 ユーザー決定: UID のない(legacy)停止済み記録は消さずに残す
     内容: goalReplacementFlow の旧ID収集と removeReplacedLocalSessions を、変更したアカウントの記録だけに絞る
@@ -1166,9 +1170,10 @@ Phase 8: リリース準備
     内容: 毎日0:00の判定のあと、judgementFailures の pending を古い順に判定し直す。成功したら一覧から消し、未達成なら通常と同じ投稿の予約を作る(投稿文の日付・回数はその日のもの)。失敗したら attempts を増やし、3回目の失敗で status=needs_attention にしてやり直しをやめる
     完了条件: (1) やり直しが成功すると一覧から消え、判定結果が保存されるテスト (2) やり直しで未達成なら、その日の内容で投稿の予約が1件だけ作られるテスト(二重投稿・二重カウントなし) (3) 3回目の失敗で needs_attention になり、以後やり直さないテスト (4) 既存の判定・投稿のテストが PASS (5) npm run test:functions・typecheck・lint が通る
 
-[ ] 8-6h X 側のトークン失効(problem P-174・requirements 4)  【セキュリティ確認】
+[x] 8-6h X 側のトークン失効(problem P-174・requirements 4)  【セキュリティ確認】
     内容: アカウント削除・X 再連携で旧連携を置き換えるときに X の POST /2/oauth2/revoke を呼ぶ。失敗しても処理は止めず、サーバーのトークンは削除する。X API はモックで検証する
     完了条件: (1) 削除で revoke が呼ばれるテスト (2) 再連携で旧トークンの revoke が呼ばれるテスト (3) revoke が失敗しても削除・再連携が完了するテスト (4) トークンがログに出ないテスト
+    ※完了(2026-11-18): review・security とも PASS。revokeTransport/revokeCredential/revokeXTokens を新設。削除は revokeDeviceToken→revokeXTokens→deleteRelatedData→deleteAuthUser、再連携は confirm 確定後に置き換えた旧資格情報だけを revoke(access・refresh を個別に。根拠 https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token)。失敗しても止めない。test:functions 1814件・typecheck・lint PASS
 
 [x] 8-6i 「今日の勉強時間」に他アカウントの記録が混ざるかの調査(problem P-179)  ※調査・検証タスク・30分以内
     内容: loadOwnedTimerSessions が UID で絞らずに返す全セッションが、今日の勉強時間・ホーム・同期で合算されるかを確かめる。他アカウント・legacy の記録が端末に残る経路を洗い出す。コードは変えない

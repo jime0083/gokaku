@@ -5,6 +5,7 @@ import { revokeDeviceToken } from '../deviceToken/revokeDeviceToken';
 import { ensureAdminApp } from '../firebaseAdmin';
 import { RATE_LIMITS } from '../rateLimit';
 import { markAccountDeletionStarted } from './accountWriteGuard';
+import { revokeXTokens } from './revokeXTokens';
 
 export type AccountAction = 'logout' | 'delete';
 
@@ -12,6 +13,8 @@ export type AccountActionDeps = {
   now: () => number;
   beginDeletion: (uid: string) => Promise<void>;
   revokeDeviceToken: (uid: string) => Promise<void>;
+  /** Best-effort X-side revoke, before deleteRelatedData deletes xTokens (P-174). */
+  revokeXTokens: (uid: string) => Promise<void>;
   deleteRelatedData: (uid: string) => Promise<void>;
   deleteAuthUser: (uid: string) => Promise<void>;
 };
@@ -68,6 +71,7 @@ export function createProductionAccountActionDeps(): AccountActionDeps {
     now: () => Date.now(),
     beginDeletion: markAccountDeletionStarted,
     revokeDeviceToken,
+    revokeXTokens,
     deleteRelatedData,
     deleteAuthUser,
   };
@@ -84,6 +88,9 @@ export async function performAccountAction(
   }
   await deps.revokeDeviceToken(uid);
   if (action === 'delete') {
+    // Revoke on X's side before the server token is deleted below (P-174).
+    // Best-effort: deps.revokeXTokens must not reject in production.
+    await deps.revokeXTokens(uid);
     await deps.deleteRelatedData(uid);
     await deps.deleteAuthUser(uid);
   }

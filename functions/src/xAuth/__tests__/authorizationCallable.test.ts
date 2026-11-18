@@ -637,7 +637,7 @@ function profileWire() {
       ]);
       current = { ...initial, profile: saved };
     }),
-    confirm: jest.fn().mockResolvedValue(undefined),
+    confirm: jest.fn().mockResolvedValue(null),
     discard: jest.fn().mockResolvedValue(undefined),
   };
   jest.mocked(createCandidateStore).mockReturnValue(store);

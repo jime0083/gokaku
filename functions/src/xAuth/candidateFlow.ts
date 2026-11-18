@@ -2,7 +2,7 @@
  * Server-only orchestration. Caller supplies authenticated UID and dependencies.
  * Expiry and atomic writes remain the store's responsibility.
  */
-import type { CandidateStore } from './candidateStore';
+import type { CandidateStore, ReplacedCredential } from './candidateStore';
 import { decrypt } from './crypto';
 import {
   requestProfile,
@@ -31,6 +31,14 @@ export interface CandidateFlowDeps {
   readonly encryptionKey: string;
   /** Observes one validated HTTP profile, before persistence; receives no data. */
   readonly onProfileResource?: () => void;
+  /**
+   * Best-effort X-side revoke of a credential confirm() just replaced
+   * (problem P-174). Must never reject; a revoke failure must not fail
+   * confirm(). Omitted/undefined means no revoke is attempted.
+   */
+  readonly revokeReplacedCredential?: (
+    uid: string, replaced: ReplacedCredential,
+  ) => Promise<void>;
 }
 
 async function guarded<T>(operation: () => Promise<T>): Promise<T> {
@@ -83,7 +91,12 @@ export function createCandidateFlow(deps: CandidateFlowDeps): CandidateFlow {
       };
     }),
     confirm: (uid, candidateId, postEnabled) => guarded(async () => {
-      await store.confirm(uid, candidateId, postEnabled);
+      const replaced = await store.confirm(uid, candidateId, postEnabled);
+      if (replaced !== null && deps.revokeReplacedCredential !== undefined) {
+        // Best-effort by contract; guard again so a misbehaving dependency
+        // can never turn a successful confirm into a failure.
+        await deps.revokeReplacedCredential(uid, replaced).catch(() => undefined);
+      }
     }),
     discard: (uid, candidateId) => guarded(async () => {
       await store.discard(uid, candidateId);

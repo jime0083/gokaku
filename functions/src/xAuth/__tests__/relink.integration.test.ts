@@ -105,8 +105,12 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
       now: () => NOW,
       stage: (input) => tokenStore.stage(input),
     });
+    const revokeReplacedCredential = jest.fn<
+      Promise<void>, [string, { encryptedAccessToken: string; encryptedRefreshToken: string }]
+    >().mockResolvedValue(undefined);
     const candidate = createCandidateFlow({
       store: createCandidateStore(deps), fetch: profileFetch, encryptionKey: KEY,
+      revokeReplacedCredential,
     });
 
     async function complete(url: string, account: Account) {
@@ -141,7 +145,10 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
       return result.candidateId;
     }
 
-    return { authorization, candidate, tokenFetch, profileFetch, complete, profile, pending };
+    return {
+      authorization, candidate, tokenFetch, profileFetch, revokeReplacedCredential,
+      complete, profile, pending,
+    };
   }
 
   it('keeps the old link through begin, staging, profile failure and discard; confirm atomically replaces it', async () => {
@@ -185,8 +192,16 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
     expect(ready.token.pendingLink.profile).toEqual({
       ...ACCOUNTS.b, profileImageUrl: null,
     });
+    expect(f.revokeReplacedCredential).not.toHaveBeenCalled();
 
     await f.candidate.confirm(uid, replacementId, false);
+    // P-174/8-6h: the replaced (old) credential is revoked exactly once, and
+    // only the old one, never the freshly confirmed fixture-b credential.
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(1);
+    expect(f.revokeReplacedCredential).toHaveBeenCalledWith(uid, {
+      encryptedAccessToken: old.token.encryptedAccessToken,
+      encryptedRefreshToken: old.token.encryptedRefreshToken,
+    });
     const confirmed = await snapshot();
     expect(confirmed.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false });
     expect(confirmed.token).toEqual({
@@ -206,6 +221,10 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
     })).toBe('fixture-b-refresh');
     expect(confirmed.token.encryptedAccessToken).not.toBe(old.token.encryptedAccessToken);
     expect(confirmed.token.encryptedRefreshToken).not.toBe(old.token.encryptedRefreshToken);
+    expect(f.revokeReplacedCredential).not.toHaveBeenCalledWith(uid, {
+      encryptedAccessToken: confirmed.token.encryptedAccessToken,
+      encryptedRefreshToken: confirmed.token.encryptedRefreshToken,
+    });
     // The two real document updates share one server commit time.
     expect(confirmed.userUpdate.isEqual(confirmed.tokenUpdate)).toBe(true);
     expect(confirmed.userUpdate.isEqual(ready.userUpdate)).toBe(false);
@@ -214,8 +233,15 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
 
   it('confirms distinct A then B; A retries preserve B and identical B retries preserve later user settings', async () => {
     const f = fixture();
+    const before = await snapshot();
     const a = await f.pending('a');
     await f.candidate.confirm(uid, a, true);
+    // Replaces the original fixture-old credential seeded in beforeEach.
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(1);
+    expect(f.revokeReplacedCredential).toHaveBeenCalledWith(uid, {
+      encryptedAccessToken: before.token.encryptedAccessToken,
+      encryptedRefreshToken: before.token.encryptedRefreshToken,
+    });
     const activeA = await snapshot();
     expect(activeA.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.a.username });
     expect(activeA.token.xUserId).toBe(ACCOUNTS.a.id);
@@ -230,10 +256,19 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
     expect(pendingB.token.pendingLink.candidateId).toBe(b);
     await f.candidate.confirm(uid, a, true);
     expect(await snapshot()).toEqual(pendingB);
+    // A's lost-response retry must not revoke anything again.
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(1);
     await expect(f.candidate.discard(uid, a)).rejects.toThrow('X candidate flow failed');
     expect(await snapshot()).toEqual(pendingB);
 
     await f.candidate.confirm(uid, b, false);
+    // Replaces A's credential, which confirm() just overwrote; never the
+    // original fixture-old credential revoked on the first confirm above.
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(2);
+    expect(f.revokeReplacedCredential).toHaveBeenNthCalledWith(2, uid, {
+      encryptedAccessToken: activeA.token.encryptedAccessToken,
+      encryptedRefreshToken: activeA.token.encryptedRefreshToken,
+    });
     const activeB = await snapshot();
     expect(activeB.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false });
     expect(activeB.token).toEqual({
@@ -255,5 +290,7 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
     expect(later.user.xPostEnabled).toBe(true);
     expect(f.tokenFetch).toHaveBeenCalledTimes(2);
     expect(f.profileFetch).toHaveBeenCalledTimes(2);
+    // B's final lost-response retry must not revoke B's own active credential.
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(2);
   }, 30_000);
 });

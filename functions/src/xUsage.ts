@@ -4,7 +4,8 @@ export type XOperation =
   | 'post_create'
   | 'profile_read'
   | 'token_exchange'
-  | 'token_refresh';
+  | 'token_refresh'
+  | 'revoke';
 
 export interface XUsageEvent {
   readonly event: 'x_api_usage';
@@ -55,6 +56,7 @@ function requestEvent(operation: XOperation): XUsageEvent | undefined {
     case 'profile_read': safeOperation = 'profile_read'; break;
     case 'token_exchange': safeOperation = 'token_exchange'; break;
     case 'token_refresh': safeOperation = 'token_refresh'; break;
+    case 'revoke': safeOperation = 'revoke'; break;
     default: return undefined;
   }
   const post = safeOperation === 'post_create';

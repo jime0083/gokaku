@@ -34,6 +34,12 @@ export interface PendingCandidate {
   readonly profile?: CandidateProfile;
 }
 
+/** The active credential a confirm() call just overwrote, before re-encryption keys change. */
+export interface ReplacedCredential {
+  readonly encryptedAccessToken: string;
+  readonly encryptedRefreshToken: string;
+}
+
 export interface CandidateStore {
   get(uid: string): Promise<PendingCandidate | null>;
   attachProfile(
@@ -42,7 +48,11 @@ export interface CandidateStore {
     expectedEncryptedAccessToken: string,
     serverProfile: CandidateProfile,
   ): Promise<void>;
-  confirm(uid: string, candidateId: string, postEnabled: boolean): Promise<void>;
+  /**
+   * Resolves the previously active credential this call just replaced, or
+   * null when there was none (first link) or this call was a no-op retry.
+   */
+  confirm(uid: string, candidateId: string, postEnabled: boolean): Promise<ReplacedCredential | null>;
   discard(uid: string, candidateId: string): Promise<void>;
 }
 
@@ -216,7 +226,7 @@ export function createCandidateStore(deps: CandidateStoreDeps): CandidateStore {
       requireValue(typeof postEnabled === 'boolean');
       const userRef = deps.firestore.doc('users/' + uid);
       const tokenRef = deps.firestore.doc('xTokens/' + uid);
-      await deps.firestore.runTransaction(async (tx) => {
+      return deps.firestore.runTransaction(async (tx): Promise<ReplacedCredential | null> => {
         const current = (await getWritableAccount(tx, userRef)).data()!;
         const data = (await tx.get(tokenRef)).data();
         requireValue(data !== undefined);
@@ -228,12 +238,25 @@ export function createCandidateStore(deps: CandidateStoreDeps): CandidateStore {
           if (receipt.candidateId === candidateId) {
             requireValue(receipt.postEnabled === postEnabled);
             // Lost-response retry: preserve later user settings and newer candidates.
-            return;
+            // Any revoke for this replacement was already attempted by the original call.
+            return null;
           }
         }
         // A different receipt is not proof for this request. A matching NEW pending
         // candidate can still be confirmed, replacing the previous small receipt.
         const pending = candidate(data.pendingLink, uid, deps.encryptionKey);
+        // Capture the credential this call is about to overwrite, before the write below.
+        const hadPreviousActive = Object.hasOwn(data, 'encryptedAccessToken') &&
+          Object.hasOwn(data, 'encryptedRefreshToken');
+        let previousActive: ReplacedCredential | null = null;
+        if (hadPreviousActive) {
+          requireText(data.encryptedAccessToken);
+          requireText(data.encryptedRefreshToken);
+          previousActive = {
+            encryptedAccessToken: data.encryptedAccessToken,
+            encryptedRefreshToken: data.encryptedRefreshToken,
+          };
+        }
         // Sample once per callback after reads; receipt replays return above.
         const confirmedAt = currentTime();
         requireValue(
@@ -277,6 +300,7 @@ export function createCandidateStore(deps: CandidateStoreDeps): CandidateStore {
           );
           tx.create(entryRef, entry.data);
         }
+        return previousActive;
       });
     }),
 

@@ -14,6 +14,7 @@ import {
   X_OAUTH_CLIENT_SECRET,
   X_TOKEN_ENCRYPTION_KEY,
 } from './config';
+import { revokeReplacedCredential } from './revokeCredential';
 import { createStateStore } from './stateStore';
 import { createTokenStore } from './tokenStore';
 
@@ -132,6 +133,13 @@ export async function createProductionCandidateFlow(): Promise<CandidateFlow> {
     fetch: (url, init) => runXRequest('profile_read', () => globalThis.fetch(url, init)),
     onProfileResource: () => recordProfileResource(),
     encryptionKey: config.encryptionKey,
+    // 2026-11-17 decision (problem P-174): revoke the credential a re-link
+    // just replaced on X's side too. Best-effort; never fails confirm().
+    revokeReplacedCredential: (uid, replaced) => revokeReplacedCredential(uid, replaced, {
+      fetch: (url, init) => runXRequest('revoke', () => globalThis.fetch(url, init)),
+      credentials: config.credentials,
+      encryptionKey: config.encryptionKey,
+    }),
   });
 }
 

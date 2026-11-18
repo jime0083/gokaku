@@ -1,7 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 
 import { createCandidateFlow } from '../candidateFlow';
-import type { CandidateStore, PendingCandidate } from '../candidateStore';
+import type { CandidateStore, PendingCandidate, ReplacedCredential } from '../candidateStore';
 import { encrypt } from '../crypto';
 import type { ProfileFetch, ProfileResult } from '../profileTransport';
 
@@ -53,7 +53,7 @@ function fixture(onProfileResource?: () => void) {
     }),
     confirm: jest.fn<
       ReturnType<CandidateStore['confirm']>, Parameters<CandidateStore['confirm']>
-    >(async () => undefined),
+    >(async () => null),
     discard: jest.fn<
       ReturnType<CandidateStore['discard']>, Parameters<CandidateStore['discard']>
     >(async () => undefined),
@@ -260,7 +260,7 @@ it('redacts dependency errors from every asynchronous boundary', async () => {
 it('delegates confirm true/false and discard exactly, with no extra reads or HTTP', async () => {
   const f = fixture();
   for (const enabled of [true, false]) {
-    f.store.confirm.mockResolvedValueOnce(PRIVATE as unknown as void);
+    f.store.confirm.mockResolvedValueOnce(null);
     await expect(
       f.flow.confirm(UID, 'exact-candidate', enabled),
     ).resolves.toBeUndefined();
@@ -309,6 +309,63 @@ it.each(['none', 'attach', 'reread'] as const)(
     expect(f.fetch).toHaveBeenCalledTimes(1);
   },
 );
+
+describe('confirm revokes a credential it replaces (P-174, 8-6h)', () => {
+  const REPLACED: ReplacedCredential = {
+    encryptedAccessToken: 'encrypted-old-access', encryptedRefreshToken: 'encrypted-old-refresh',
+  };
+
+  function revokeFixture(confirmResult: ReplacedCredential | null) {
+    const store: jest.Mocked<CandidateStore> = {
+      get: jest.fn(), attachProfile: jest.fn(),
+      confirm: jest.fn<
+        ReturnType<CandidateStore['confirm']>, Parameters<CandidateStore['confirm']>
+      >(async () => confirmResult),
+      discard: jest.fn(),
+    };
+    const revokeReplacedCredential = jest.fn<
+      Promise<void>, [string, ReplacedCredential]
+    >().mockResolvedValue(undefined);
+    const fetch = jest.fn<ReturnType<ProfileFetch>, Parameters<ProfileFetch>>();
+    const flow = createCandidateFlow({
+      store, fetch, encryptionKey: KEY, revokeReplacedCredential,
+    });
+    return { store, flow, revokeReplacedCredential };
+  }
+
+  it('revokes exactly the replaced credential after a successful replace', async () => {
+    const f = revokeFixture(REPLACED);
+    await expect(f.flow.confirm(UID, 'candidate-a', true)).resolves.toBeUndefined();
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(1);
+    expect(f.revokeReplacedCredential).toHaveBeenCalledWith(UID, REPLACED);
+  });
+
+  it('does not revoke on a first-ever link (no previous credential)', async () => {
+    const f = revokeFixture(null);
+    await expect(f.flow.confirm(UID, 'candidate-a', true)).resolves.toBeUndefined();
+    expect(f.revokeReplacedCredential).not.toHaveBeenCalled();
+  });
+
+  it('succeeds confirm even when the injected revoke dependency rejects', async () => {
+    const f = revokeFixture(REPLACED);
+    f.revokeReplacedCredential.mockRejectedValueOnce(new Error('synthetic revoke failure'));
+    await expect(f.flow.confirm(UID, 'candidate-a', true)).resolves.toBeUndefined();
+    expect(f.revokeReplacedCredential).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips revoke entirely when no dependency is configured', async () => {
+    const store: jest.Mocked<CandidateStore> = {
+      get: jest.fn(), attachProfile: jest.fn(),
+      confirm: jest.fn<
+        ReturnType<CandidateStore['confirm']>, Parameters<CandidateStore['confirm']>
+      >(async () => REPLACED),
+      discard: jest.fn(),
+    };
+    const fetch = jest.fn<ReturnType<ProfileFetch>, Parameters<ProfileFetch>>();
+    const flow = createCandidateFlow({ store, fetch, encryptionKey: KEY });
+    await expect(flow.confirm(UID, 'candidate-a', true)).resolves.toBeUndefined();
+  });
+});
 
 it.each(['absent', 'cached', 'decrypt', 'fetch', 'status', 'json', 'invalid', 'confirm', 'discard'] as const)(
   'does not observe a returned HTTP resource for %s', async (step) => {

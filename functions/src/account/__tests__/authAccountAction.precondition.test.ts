@@ -12,6 +12,7 @@ beforeEach(() => {
     now: jest.fn(() => NOW),
     beginDeletion: jest.fn(async () => undefined),
     revokeDeviceToken: jest.fn(async () => undefined),
+    revokeXTokens: jest.fn(async () => undefined),
     deleteRelatedData: jest.fn(async () => undefined),
     deleteAuthUser: jest.fn(async () => undefined),
   };
@@ -30,6 +31,7 @@ function request(data: unknown): Pick<CallableRequest<unknown>, 'auth' | 'data'>
 function expectNoEffects() {
   expect(deps.beginDeletion).not.toHaveBeenCalled();
   expect(deps.revokeDeviceToken).not.toHaveBeenCalled();
+  expect(deps.revokeXTokens).not.toHaveBeenCalled();
   expect(deps.deleteRelatedData).not.toHaveBeenCalled();
   expect(deps.deleteAuthUser).not.toHaveBeenCalled();
 }
@@ -43,12 +45,13 @@ it.each(['logout', 'delete'] as AccountAction[])(
     expect(deps.revokeDeviceToken).toHaveBeenCalledTimes(2);
     expect(deps.revokeDeviceToken).toHaveBeenCalledWith(UID);
     if (action === 'delete') {
-      for (const fn of [deps.beginDeletion, deps.deleteRelatedData, deps.deleteAuthUser]) {
+      for (const fn of [deps.beginDeletion, deps.revokeXTokens, deps.deleteRelatedData, deps.deleteAuthUser]) {
         expect(fn).toHaveBeenCalledTimes(2);
         expect(fn).toHaveBeenCalledWith(UID);
       }
     } else {
       expect(deps.beginDeletion).not.toHaveBeenCalled();
+      expect(deps.revokeXTokens).not.toHaveBeenCalled();
       expect(deps.deleteRelatedData).not.toHaveBeenCalled();
       expect(deps.deleteAuthUser).not.toHaveBeenCalled();
     }

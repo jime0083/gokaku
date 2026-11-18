@@ -2,6 +2,11 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 
 import { FUNCTIONS_REGION } from '../config';
 import {
+  X_OAUTH_CLIENT_ID,
+  X_OAUTH_CLIENT_SECRET,
+  X_TOKEN_ENCRYPTION_KEY,
+} from '../xAuth/config';
+import {
   createProductionAccountActionDeps,
   performAccountAction,
   type AccountAction,
@@ -62,6 +67,10 @@ export async function handleAuthAccountActionRequest(
   return { action, success: true };
 }
 
-export const authAccountAction = onCall({ region: FUNCTIONS_REGION }, (request) =>
+export const authAccountAction = onCall({
+  region: FUNCTIONS_REGION,
+  // Needed for the best-effort X revoke in revokeXTokens (deletion only; P-174).
+  secrets: [X_OAUTH_CLIENT_ID, X_OAUTH_CLIENT_SECRET, X_TOKEN_ENCRYPTION_KEY],
+}, (request) =>
   handleAuthAccountActionRequest(request, createProductionAccountActionDeps()),
 );

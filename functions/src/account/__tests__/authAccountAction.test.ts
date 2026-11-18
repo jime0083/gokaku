@@ -286,7 +286,7 @@ describe('6-4 backend', () => {
     },
   );
 
-  it.each(['beginDeletion', 'revokeDeviceToken', 'deleteRelatedData', 'deleteAuthUser'] as const)(
+  it.each(['beginDeletion', 'revokeDeviceToken', 'revokeXTokens', 'deleteRelatedData', 'deleteAuthUser'] as const)(
     '5: %sの失敗を成功にせず、Authを残して同じ操作を再試行できる',
     async (stage) => {
       const fixture = await seed();

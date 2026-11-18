@@ -60,6 +60,7 @@ type Stage = Exclude<keyof AccountActionDeps, 'now'>;
 const DELETE_STAGES: Stage[] = [
   'beginDeletion',
   'revokeDeviceToken',
+  'revokeXTokens',
   'deleteRelatedData',
   'deleteAuthUser',
 ];
@@ -78,6 +79,7 @@ function buildDeps(failingStage?: Stage): { deps: AccountActionDeps; calls: Stag
       now: () => 0,
       beginDeletion: step('beginDeletion'),
       revokeDeviceToken: step('revokeDeviceToken'),
+      revokeXTokens: step('revokeXTokens'),
       deleteRelatedData: step('deleteRelatedData'),
       deleteAuthUser: step('deleteAuthUser'),
     },

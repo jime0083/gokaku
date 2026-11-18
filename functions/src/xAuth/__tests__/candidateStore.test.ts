@@ -375,7 +375,11 @@ describe('candidateStore atomic confirmation and receipts', () => {
     const user = f.read(USER)!;
     const candidate = before.pendingLink as Data;
     f.committed.length = 0;
-    await expect(f.store.confirm(UID, ID, postEnabled)).resolves.toBeUndefined();
+    // P-174/8-6h: confirm() resolves the credential it just replaced so the
+    // caller can best-effort revoke it on X's side.
+    await expect(f.store.confirm(UID, ID, postEnabled)).resolves.toEqual({
+      encryptedAccessToken: 'old-access', encryptedRefreshToken: 'old-refresh',
+    });
     const expected: Data = {
       ...before,
       encryptedAccessToken: candidate.encryptedAccessToken,
@@ -392,6 +396,19 @@ describe('candidateStore atomic confirmation and receipts', () => {
     await expect(f.store.get(UID)).resolves.toBeNull();
   });
 
+  it('returns null when there was no previous active credential (first-ever link)', async () => {
+    const f = fixture();
+    await attach(f);
+    const before = f.read()!;
+    delete before.encryptedAccessToken;
+    delete before.encryptedRefreshToken;
+    f.seed(TOKEN, before);
+    f.committed.length = 0;
+    await expect(f.store.confirm(UID, ID, true)).resolves.toBeNull();
+    expect(f.read()!.xUserId).toBe(PROFILE.id);
+    expect(f.read()!.confirmedLink).toEqual({ candidateId: ID, postEnabled: true });
+  });
+
   it.each([true, false])('receipt retry %s never rewrites later user flags or pending', async (enabled) => {
     const f = fixture();
     await attach(f);
@@ -402,7 +419,9 @@ describe('candidateStore atomic confirmation and receipts', () => {
     const token = f.read();
     const user = f.read(USER);
     f.committed.length = 0;
-    await expect(f.store.confirm(UID, ID, enabled)).resolves.toBeUndefined();
+    // Lost-response retry of an already-confirmed candidateId: no new
+    // replacement happened, so there is nothing left to revoke for this call.
+    await expect(f.store.confirm(UID, ID, enabled)).resolves.toBeNull();
     await failure(f.store.confirm(UID, ID, !enabled));
     await failure(f.store.confirm(UID, 'unknown_candidate', enabled));
     expect(f.read()).toEqual(token);
@@ -414,7 +433,9 @@ describe('candidateStore atomic confirmation and receipts', () => {
     const f = fixture();
     f.patch({ confirmedLink: { candidateId: 'previous', postEnabled: true } });
     await attach(f);
-    await f.store.confirm(UID, ID, false);
+    await expect(f.store.confirm(UID, ID, false)).resolves.toEqual({
+      encryptedAccessToken: 'old-access', encryptedRefreshToken: 'old-refresh',
+    });
     expect(f.read()!.confirmedLink).toEqual({ candidateId: ID, postEnabled: false });
   });
 
@@ -649,7 +670,9 @@ describe('candidateStore discard and universal account/path guards', () => {
       f.seed(USER, { ...f.read(USER), xLinked: true, xPostEnabled: true });
     });
     f.committed.length = 0;
-    await expect(f.store.confirm(UID, ID, false)).resolves.toBeUndefined();
+    // The replayed callback's receipt matches candidateId, so this is the
+    // lost-response retry path: nothing new was replaced on this attempt.
+    await expect(f.store.confirm(UID, ID, false)).resolves.toBeNull();
     expect(f.read(USER)!.xPostEnabled).toBe(true);
     expect(f.committed).toEqual([]);
   });

@@ -118,6 +118,19 @@ function encodeCredential(value: string): string {
   return new URLSearchParams([['', value]]).toString().slice(1);
 }
 
+/**
+ * Confidential-client Basic auth header (RFC6749 2.3.1), shared by the token
+ * endpoint and the revoke endpoint (both use the same Client ID/Secret pair).
+ */
+export function basicAuthorizationHeader(credentials: TokenCredentials): string {
+  requireText(credentials.clientId);
+  requireText(credentials.clientSecret);
+  return `Basic ${Buffer.from(
+    `${encodeCredential(credentials.clientId)}:${encodeCredential(credentials.clientSecret)}`,
+    'utf8',
+  ).toString('base64')}`;
+}
+
 function createBody(grant: TokenGrant): URLSearchParams {
   if (grant.grantType === 'authorization_code') {
     requireText(grant.code);
@@ -204,13 +217,8 @@ async function execute(
   let timedOut = false;
   let failureReason: 'network' | 'invalid_response' = 'invalid_response';
   try {
-    requireText(credentials.clientId);
-    requireText(credentials.clientSecret);
+    const authorization = basicAuthorizationHeader(credentials);
     const body = createBody(grant);
-    const authorization = Buffer.from(
-      `${encodeCredential(credentials.clientId)}:${encodeCredential(credentials.clientSecret)}`,
-      'utf8',
-    ).toString('base64');
 
     // Race also bounds an injected fetch/reader that ignores AbortSignal.
     const deadline = new Promise<TokenOutcome>((resolve) => {
@@ -225,7 +233,7 @@ async function execute(
       const response = await fetch(TOKEN_ENDPOINT, {
         method: 'POST',
         headers: {
-          Authorization: `Basic ${authorization}`,
+          Authorization: authorization,
           'Content-Type': 'application/x-www-form-urlencoded',
           Accept: 'application/json',
         },
