@@ -833,6 +833,67 @@ describe('rateLimits(5-3b-2: 呼び出し回数の制限のカウンタ)', () =>
   });
 });
 
+// P-173: 0:00判定の失敗一覧(judgementFailures)は、deviceTokens・rateLimitsと同じ理由で
+// クライアントから一切読み書きできてはならない(サーバー(Cloud Functions の Admin SDK)だけが読み書きする)
+describe('judgementFailures(P-173: 0:00判定の失敗一覧)', () => {
+  const JUDGEMENT_FAILURE_DOC_ID = `${OWNER_UID}_2026-11-17`;
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID), {
+        uid: OWNER_UID, date: '2026-11-17', reason: 'other_error',
+        attempts: 1, status: 'pending',
+      });
+    });
+  });
+
+  it('本人でも judgementFailures を読めない', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(getDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID)));
+  });
+
+  it('他人も judgementFailures を読めない', async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(getDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID)));
+  });
+
+  it('本人でも judgementFailures に書き込めない(失敗一覧の改ざん・消去の防止)', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID), {
+      uid: OWNER_UID, date: '2026-11-17', reason: 'other_error',
+      attempts: 0, status: 'pending',
+    }));
+  });
+
+  it('他人も judgementFailures に書き込めない', async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID), {
+      uid: OWNER_UID, date: '2026-11-17', reason: 'other_error',
+      attempts: 0, status: 'pending',
+    }));
+  });
+
+  it('未ログインは judgementFailures を読めない', async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(getDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID)));
+  });
+
+  it('未ログインは judgementFailures に書き込めない', async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(setDoc(doc(db, 'judgementFailures', JUDGEMENT_FAILURE_DOC_ID), {
+      uid: OWNER_UID, date: '2026-11-17', reason: 'other_error',
+      attempts: 0, status: 'pending',
+    }));
+  });
+});
+
 // users/{uid}/syncEvents(Phase 1-4 技術検証用のコレクション)は、5-3b-1 で nativeSync が
 // recordStudySessionEvent(共通処理)を使うように直したことで書き込まれなくなった。
 // クライアントからの読み書きの扱いは、サーバーのみが書き込む他のコレクション(sessions・sessionEvents。

@@ -44,7 +44,11 @@ let prefix = '';
 beforeEach(() => { owned = []; prefix = `daily-run-${randomUUID()}`; });
 afterEach(async () => {
   jest.restoreAllMocks();
-  const cleanup = await Promise.allSettled(owned.map((ref) => db.recursiveDelete(ref)));
+  const cleanup = await Promise.allSettled([
+    ...owned.map((ref) => db.recursiveDelete(ref)),
+    // P-173: 失敗時に作られるjudgementFailures/{uid}_{date}も、users配下ではないため別途消す。
+    ...owned.map((ref) => failureRef(ref).delete()),
+  ]);
   if (cleanup.some((result) => result.status === 'rejected')) {
     throw new Error('Owned daily judgement fixtures could not be cleaned');
   }
@@ -87,6 +91,8 @@ function session(ref: DocumentReference, id: string, patch: Record<string, unkno
   });
 }
 function result(ref: DocumentReference) { return ref.collection('dailyResults').doc(date); }
+// P-173: サーバー専用のトップレベル一覧(judgementFailures/{uid}_{date})。users配下ではない。
+function failureRef(ref: DocumentReference) { return db.doc(`judgementFailures/${ref.id}_${date}`); }
 function observeQueries() {
   const queries: Query[] = [];
   const get = Query.prototype.get;
@@ -211,9 +217,52 @@ test('1人の例外後も別ページを完走し、安全な集計error後の�
   const exposed = `${error.message} ${error.stack} ${JSON.stringify(error)}`;
   expect(exposed).not.toContain('private-failure');
   for (const ref of refs) expect(exposed).not.toContain(ref.id);
+  // P-173完了条件(1)(3): 失敗した1人だけがjudgementFailuresに1件残り、reasonは固定の種類
+  // ('other_error')で例外メッセージ・UIDを含まない。失敗していない2人には残らない。
+  const failed = await failureRef(refs[0]).get();
+  expect(failed.exists).toBe(true);
+  const failedData = failed.data();
+  expect(failedData).toMatchObject({
+    uid: refs[0].id, date, reason: 'other_error', attempts: 1, status: 'pending',
+  });
+  expect(failedData?.lastFailedAt).toBeInstanceOf(Timestamp);
+  expect(Object.keys(failedData ?? {}).sort())
+    .toEqual(['attempts', 'date', 'lastFailedAt', 'reason', 'status', 'uid']);
+  expect(JSON.stringify(failedData)).not.toContain('private-failure');
+  expect((await failureRef(refs[1]).get()).exists).toBe(false);
+  expect((await failureRef(refs[2]).get()).exists).toBe(false);
   expect(await runDailyJudgements(schedule, { db })).toMatchObject({
     processed: 3, failed: 0, outcomes: { created: 1, already: 2 },
   });
+});
+
+test('P-173完了条件(2): 同じ日の再失敗はattemptsを増やし、judgementFailuresの文書を二重に作らない', async () => {
+  const ref = await user('repeat-fail');
+  const judge = jest.fn(async () => {
+    throw new Error('repeat-private-failure');
+  });
+  await failure({ db, judgeUserDay: judge });
+  const first = await failureRef(ref).get();
+  expect(first.exists).toBe(true);
+  expect(first.data()).toMatchObject({
+    uid: ref.id, date, reason: 'other_error', attempts: 1, status: 'pending',
+  });
+  const firstFailedAt = first.data()?.lastFailedAt as Timestamp;
+
+  await failure({ db, judgeUserDay: judge });
+  const second = await failureRef(ref).get();
+  expect(second.exists).toBe(true);
+  const secondData = second.data();
+  expect(secondData).toMatchObject({
+    uid: ref.id, date, reason: 'other_error', attempts: 2, status: 'pending',
+  });
+  expect((secondData?.lastFailedAt as Timestamp).toMillis())
+    .toBeGreaterThanOrEqual(firstFailedAt.toMillis());
+  // 二重に作られていない: 同じuid・dateの文書は1件だけ存在する。
+  const matching = await db.collection('judgementFailures')
+    .where('uid', '==', ref.id).where('date', '==', date).get();
+  expect(matching.size).toBe(1);
+  expect(JSON.stringify(secondData)).not.toContain('repeat-private-failure');
 });
 
 test('legacyだけ初期化し、導入前を推測せず、再実行でbaselineを増やさない', async () => {
@@ -275,6 +324,10 @@ test.each([
   expect(after.data()).toEqual(before.data());
   expect(after.updateTime!.isEqual(before.updateTime!)).toBe(true);
   for (const stream of streams) expect((await history(ref, stream).get()).empty).toBe(true);
+  // P-173: 履歴の読み取り失敗(JudgementHistoryReadError)はhistory_errorとして一覧に残す。
+  expect((await failureRef(ref).get()).data()).toMatchObject({
+    uid: ref.id, date, reason: 'history_error', attempts: 1, status: 'pending',
+  });
 });
 
 test('不正sessionは定型reasonの件数だけにし、raw値/UID/sessionIDを露出しない', async () => {

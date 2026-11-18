@@ -3,8 +3,9 @@ rules_version = '2';
 // アクセス権限方針(requirements.md 5)の最小版。
 // - 本人は自分の users/{uid} 配下のみ読み取り可
 // - 書き込みの細かい許可(設定・目標・セッション追記のみ等)は Phase 3-5 以降で順に追加する
-// - それ以外(xTokens・appleSubscriptions・deviceTokens を含む)はクライアントから一切アクセス不可(デフォルト拒否。
-//   明示的な match を書かないため、どの match にも当たらず拒否される。4-2a: appleSubscriptions はサーバー(Admin SDK)のみ読み書き可)
+// - それ以外(xTokens・appleSubscriptions・deviceTokens・judgementFailures を含む)はクライアントから一切アクセス不可(デフォルト拒否。
+//   明示的な match を書かないため、どの match にも当たらず拒否される。4-2a: appleSubscriptions はサーバー(Admin SDK)のみ読み書き可。
+//   P-173: judgementFailures/{uid}_{date} は0:00判定の失敗一覧。サーバー(Admin SDK)のみ読み書きする)
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner(uid) {

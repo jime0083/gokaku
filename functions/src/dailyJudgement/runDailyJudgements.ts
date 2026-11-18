@@ -6,8 +6,10 @@ import {
 
 import { addDays, isValidDateKey, toJstDateKey } from '../../../shared/date';
 import { AccountWriteBlockedError } from '../account/accountWriteGuard';
-import { initializeHistory } from './initializeHistory';
+import { JudgementHistoryReadError } from './historyReader';
+import { initializeHistory, InitializeHistoryError } from './initializeHistory';
 import { judgeUserDay, type JudgeUserDayResult } from './judgeUserDay';
+import { recordJudgementFailure } from './judgementFailureStore';
 
 const DEFAULT_PAGE_SIZE = 100;
 const DEFAULT_CONCURRENCY = 10;
@@ -181,8 +183,17 @@ export async function runDailyJudgements(
                 }
               }
             }
-          } catch {
+          } catch (error: unknown) {
             summary.failed += 1;
+            const reason = error instanceof JudgementHistoryReadError
+              || error instanceof InitializeHistoryError
+              ? 'history_error'
+              : 'other_error';
+            try {
+              await recordJudgementFailure(db, snapshot.id, targetDateKey, reason);
+            } catch {
+              // 失敗一覧への保存に失敗しても、この日の全体処理は止めない。
+            }
           }
         }
       }
