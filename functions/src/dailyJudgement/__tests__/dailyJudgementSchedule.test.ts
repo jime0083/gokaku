@@ -13,15 +13,21 @@ jest.mock('firebase-admin/firestore', () => ({
 }));
 jest.mock('../../firebaseAdmin', () => ({ ensureAdminApp: jest.fn() }));
 jest.mock('../runDailyJudgements', () => ({
-  DailyJudgementsError: jest.requireActual<typeof import('../runDailyJudgements')>('../runDailyJudgements').DailyJudgementsError,
+  // targetDateKeyFromScheduleTimeは純粋なJST日付計算のみでAdmin SDKを使わないため、
+  // resolveRetryRoundId(回の識別子の計算)が本物の実装を使えるよう実体を残す。
+  ...jest.requireActual<typeof import('../runDailyJudgements')>('../runDailyJudgements'),
   runDailyJudgements: jest.fn(),
 }));
+jest.mock('../retryJudgementFailures', () => ({ retryJudgementFailures: jest.fn() }));
 jest.mock('firebase-functions/logger', () => Object.fromEntries(
   ['write', 'debug', 'log', 'info', 'warn', 'error'].map((name) => [name, jest.fn()]),
 ));
 
 const { runDailyJudgements } = jest.requireMock('../runDailyJudgements') as {
   runDailyJudgements: jest.Mock<Promise<unknown>, [string, { db: Firestore }]>;
+};
+const { retryJudgementFailures } = jest.requireMock('../retryJudgementFailures') as {
+  retryJudgementFailures: jest.Mock<Promise<unknown>, [{ db: Firestore; roundId: string }]>;
 };
 const importCalls = [jest.mocked(ensureAdminApp).mock.calls.length, jest.mocked(getFirestore).mock.calls.length];
 const db = Object.freeze({}) as Firestore;
@@ -74,6 +80,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(logger.info).mockReset();
   runDailyJudgements.mockReset().mockResolvedValue(undefined);
+  retryJudgementFailures.mockReset().mockResolvedValue(undefined);
   jest.mocked(getFirestore).mockReturnValue(db);
   consoleMethods.forEach((name) => jest.spyOn(console, name).mockImplementation(() => undefined));
   jest.spyOn(Date, 'now').mockImplementation(() => { throw new Error('runtime clock forbidden'); });
@@ -129,11 +136,15 @@ test('import registers the schedule without obtaining runtime Admin dependencies
 
 test('run obtains Admin dependencies at runtime and passes only the scheduled time', async () => {
   await dailyStudyJudgement.run({ ...event, body: { uid: 'fixture-other', scheduleTime: 'ignored' } } as typeof event);
-  expect(ensureAdminApp).toHaveBeenCalledTimes(1);
-  expect(getFirestore).toHaveBeenCalledTimes(1);
+  // 8-6g-2: 判定(runDailyJudgements)とやり直し(retryJudgementFailures)の2段でそれぞれAdmin依存を取得する。
+  expect(ensureAdminApp).toHaveBeenCalledTimes(2);
+  expect(getFirestore).toHaveBeenCalledTimes(2);
   expect(jest.mocked(ensureAdminApp).mock.invocationCallOrder[0])
     .toBeLessThan(jest.mocked(getFirestore).mock.invocationCallOrder[0]);
   expect(runDailyJudgements.mock.calls).toEqual([[scheduleTime, { db }]]);
+  expect(retryJudgementFailures.mock.calls).toEqual([[{ db, roundId: '2026-10-25' }]]);
+  expect(jest.mocked(runDailyJudgements).mock.invocationCallOrder[0])
+    .toBeLessThan(jest.mocked(retryJudgementFailures).mock.invocationCallOrder[0]);
   expect(logger.info).not.toHaveBeenCalled();
 });
 
@@ -142,6 +153,86 @@ test('retry preserves the exact original scheduled time', async () => {
   await dailyStudyJudgement.run(event);
   expect(runDailyJudgements.mock.calls).toEqual([[scheduleTime, { db }], [scheduleTime, { db }]]);
   expect(logger.info).not.toHaveBeenCalled();
+});
+
+test('8-6g-2: 今日の判定が成功したら失敗一覧のやり直しも実行する', async () => {
+  await dailyStudyJudgement.run(event);
+  expect(retryJudgementFailures).toHaveBeenCalledTimes(1);
+  expect(retryJudgementFailures).toHaveBeenCalledWith({ db, roundId: '2026-10-25' });
+});
+
+test('8-6g-2: 今日の判定が失敗しても失敗一覧のやり直しを実行し、元の失敗を変えずに再throwする', async () => {
+  const failure = Object.assign(new Error('fixture-private-sdk-error'), { uid: 'fixture-private' });
+  runDailyJudgements.mockRejectedValueOnce(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  expect(retryJudgementFailures).toHaveBeenCalledTimes(1);
+  expect(retryJudgementFailures).toHaveBeenCalledWith({ db, roundId: '2026-10-25' });
+});
+
+test('8-6g-2: 今回の0:00判定の回の識別子(roundId)はscheduleTimeから直接決まる(判定成功)', async () => {
+  const value = summary();
+  expect(value.targetDateKey).toBe('2026-10-25');
+  runDailyJudgements.mockResolvedValueOnce(value);
+  await dailyStudyJudgement.run(event);
+  expect(retryJudgementFailures).toHaveBeenCalledTimes(1);
+  expect(retryJudgementFailures).toHaveBeenCalledWith({ db, roundId: '2026-10-25' });
+  expectUsage(value);
+});
+
+test('8-6g-2: 今回の判定がDailyJudgementsErrorで失敗しても、roundIdはscheduleTimeから決まる', async () => {
+  const value = summary();
+  const failure = new DailyJudgementsError(value);
+  runDailyJudgements.mockRejectedValueOnce(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  expect(retryJudgementFailures).toHaveBeenCalledTimes(1);
+  expect(retryJudgementFailures).toHaveBeenCalledWith({ db, roundId: '2026-10-25' });
+  expectUsage(value);
+});
+
+test('8-6g-2: 判定がDailyJudgementsErrorではない失敗(対象日を取り出せない)でも、roundIdはscheduleTimeから決まる', async () => {
+  const failure = Object.assign(new Error('fixture-private-non-aggregate-error'), {
+    summary: { targetDateKey: '2026-09-01' }, // DailyJudgementsErrorではないため信用されない(無視される)
+  });
+  runDailyJudgements.mockRejectedValueOnce(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  // roundIdはfailure.summaryを読まず、event.scheduleTimeから直接計算される。
+  expect(retryJudgementFailures).toHaveBeenCalledWith({ db, roundId: '2026-10-25' });
+});
+
+test('8-6g-2: Scheduler再試行(同じevent)で複数回呼ばれても、roundIdは常に同じ値になる', async () => {
+  const failure = new Error('fixture-private-transient');
+  runDailyJudgements.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  expect(retryJudgementFailures.mock.calls).toEqual([
+    [{ db, roundId: '2026-10-25' }],
+    [{ db, roundId: '2026-10-25' }],
+  ]);
+});
+
+test('8-6g-2: scheduleTime自体が不正で対象日を計算できなくても、roundIdは必ず決まり再試行で同じ値になる', async () => {
+  const invalidEvent = { scheduleTime: 'not-a-timestamp', jobName: 'fixture-daily-job' } as typeof event;
+  const failure = new Error('fixture-private-transient');
+  runDailyJudgements.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(invalidEvent))).rejects.toBe(failure);
+  await expect(Promise.resolve(dailyStudyJudgement.run(invalidEvent))).rejects.toBe(failure);
+  expect(retryJudgementFailures.mock.calls).toEqual([
+    [{ db, roundId: 'invalid-schedule-time:not-a-timestamp' }],
+    [{ db, roundId: 'invalid-schedule-time:not-a-timestamp' }],
+  ]);
+});
+
+test('8-6g-2: やり直し自体の失敗は今日の判定結果の成否を変えない', async () => {
+  retryJudgementFailures.mockRejectedValueOnce(new Error('fixture-private-retry-error'));
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).resolves.toBeUndefined();
+  expect(logger.info).not.toHaveBeenCalled();
+
+  const value = summary();
+  const failure = new DailyJudgementsError(value);
+  runDailyJudgements.mockRejectedValueOnce(failure);
+  retryJudgementFailures.mockRejectedValueOnce(new Error('fixture-private-retry-error-2'));
+  await expect(Promise.resolve(dailyStudyJudgement.run(event))).rejects.toBe(failure);
+  expectUsage(value);
 });
 
 test('run awaits processing and does not return its summary or log unknown data', async () => {

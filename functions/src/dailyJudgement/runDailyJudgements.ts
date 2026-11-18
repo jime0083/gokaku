@@ -56,8 +56,13 @@ function invalidSchedule(): never {
   throw new RangeError('Invalid daily judgement schedule time');
 }
 
-/** 日付の自動繰上げやローカル時刻への暗黙変換を許可しない。 */
-function targetDate(scheduleTime: string): string {
+/**
+ * Schedulerの予定時刻(scheduleTime)からJSTの対象日(前日)を計算する。日付の自動繰上げや
+ * ローカル時刻への暗黙変換を許可しない。
+ * dailyJudgementSchedule.tsが「今回の0:00判定の回」の識別子を決めるときも、この関数を
+ * scheduleTimeへ直接適用する(runDailyJudgementsの成否に依存させない。8-6g-2・problem P-173)。
+ */
+export function targetDateKeyFromScheduleTime(scheduleTime: string): string {
   if (typeof scheduleTime !== 'string') return invalidSchedule();
   const match = SCHEDULE_PATTERN.exec(scheduleTime);
   // RegExpの末尾$は最後の改行の直前にも一致するため、長さも確認する。
@@ -112,7 +117,7 @@ export async function runDailyJudgements(
   scheduleTime: string,
   deps: DailyJudgementsDeps,
 ): Promise<DailyJudgementsSummary> {
-  const targetDateKey = targetDate(scheduleTime);
+  const targetDateKey = targetDateKeyFromScheduleTime(scheduleTime);
   const pageSize = positiveInteger(deps.pageSize, DEFAULT_PAGE_SIZE);
   const concurrency = positiveInteger(deps.concurrency, DEFAULT_CONCURRENCY);
   const summary: DailyJudgementsSummary = {
@@ -190,7 +195,10 @@ export async function runDailyJudgements(
               ? 'history_error'
               : 'other_error';
             try {
-              await recordJudgementFailure(db, snapshot.id, targetDateKey, reason);
+              // retryRoundId=targetDateKey: この回(今回の0:00)の識別子そのもの。
+              // Cloud Schedulerのretry(retryCount:3)で同じ回にrunDailyJudgementsが
+              // 複数回動いても、同じuid・dateの失敗はこの回では1回だけ数える(8-6g-2・P-173)。
+              await recordJudgementFailure(db, snapshot.id, targetDateKey, reason, targetDateKey);
             } catch {
               // 失敗一覧への保存に失敗しても、この日の全体処理は止めない。
             }

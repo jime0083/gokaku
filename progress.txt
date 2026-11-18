@@ -1167,10 +1167,11 @@ Phase 8: リリース準備
     完了条件: (1) 判定の失敗で一覧に1件残るテスト (2) 同じ日の再失敗で attempts が増え二重に作られないテスト (3) reason に例外のメッセージ・トークン等が入らないテスト (4) アプリから読み書きできないルールのテスト (5) npm run test:functions・test:rules・typecheck・lint が通る
     ※完了(2026-11-18): review・security とも PASS。judgementFailureStore を新設(uid_date、reason は history_error / other_error の2種類、再失敗は attempts+1、status は上書きしない)。保存の失敗は判定を止めない。ルールは既定拒否+テスト6件。test:functions 1815件・test:rules 618件・typecheck・lint PASS
 
-[ ] 8-6g-2 失敗した日のやり直しと遅れた投稿(problem P-173・requirements 3-3)
+[x] 8-6g-2 失敗した日のやり直しと遅れた投稿(problem P-173・requirements 3-3)
     ※開始前確認: 8-6g-1 完了
     内容: 毎日0:00の判定のあと、judgementFailures の pending を古い順に判定し直す。成功したら一覧から消し、未達成なら通常と同じ投稿の予約を作る(投稿文の日付・回数はその日のもの)。失敗したら attempts を増やし、やり直しの3回目の失敗(attempts=4)で status=needs_attention にしてやり直しをやめる。その回の0:00で記録したばかりの失敗は、その回にはやり直さない(次の0:00から)
     完了条件: (1) やり直しが成功すると一覧から消え、判定結果が保存されるテスト (2) やり直しで未達成なら、その日の内容で投稿の予約が1件だけ作られるテスト(二重投稿・二重カウントなし) (3) やり直しの3回目の失敗(attempts=4)で needs_attention になり、以後やり直さないテスト、その回に記録した失敗をその回にやり直さないテスト (4) 既存の判定・投稿のテストが PASS (5) npm run test:functions・typecheck・lint が通る
+    ※完了(2026-11-18): 2回目のレビューで PASS(1回目 FAIL: Scheduler の再試行で同じ回にやり直しが何度も走る)。retryJudgementFailures を新設、回の識別子(roundId = scheduleTime から求めた対象日)で同じ回の判定・やり直しを1回に制限(lastRetryRoundId)、やり直し3回目の失敗(attempts=4)で needs_attention。遅れた投稿は既存の postingSchedule が pending の dailyResults を拾う。test:functions 1830件・test:rules 618件・typecheck・lint PASS
 
 [x] 8-6h X 側のトークン失効(problem P-174・requirements 4)  【セキュリティ確認】
     内容: アカウント削除・X 再連携で旧連携を置き換えるときに X の POST /2/oauth2/revoke を呼ぶ。失敗しても処理は止めず、サーバーのトークンは削除する。X API はモックで検証する

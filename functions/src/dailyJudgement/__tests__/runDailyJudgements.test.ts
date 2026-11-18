@@ -10,6 +10,7 @@ import { jstStartOfNextDay } from '../../../../shared/date';
 import type { JudgementSnapshots } from '../../../../shared/judgementHistory';
 import { initializeHistory } from '../initializeHistory';
 import { judgeUserDay } from '../judgeUserDay';
+import { retryJudgementFailures } from '../retryJudgementFailures';
 import { DailyJudgementsError, runDailyJudgements } from '../runDailyJudgements';
 
 // mainが新規Emulatorでこのsuiteだけを実行する。全データ削除は禁止。
@@ -226,8 +227,10 @@ test('1人の例外後も別ページを完走し、安全な集計error後の�
     uid: refs[0].id, date, reason: 'other_error', attempts: 1, status: 'pending',
   });
   expect(failedData?.lastFailedAt).toBeInstanceOf(Timestamp);
+  // lastRetryRoundId(8-6g-2・P-173)はこの回の対象日そのもの(runDailyJudgements自身の記録)。
+  expect(failedData?.lastRetryRoundId).toBe(date);
   expect(Object.keys(failedData ?? {}).sort())
-    .toEqual(['attempts', 'date', 'lastFailedAt', 'reason', 'status', 'uid']);
+    .toEqual(['attempts', 'date', 'lastFailedAt', 'lastRetryRoundId', 'reason', 'status', 'uid']);
   expect(JSON.stringify(failedData)).not.toContain('private-failure');
   expect((await failureRef(refs[1]).get()).exists).toBe(false);
   expect((await failureRef(refs[2]).get()).exists).toBe(false);
@@ -236,7 +239,7 @@ test('1人の例外後も別ページを完走し、安全な集計error後の�
   });
 });
 
-test('P-173完了条件(2): 同じ日の再失敗はattemptsを増やし、judgementFailuresの文書を二重に作らない', async () => {
+test('P-173完了条件(2)(e): 同じ回の再失敗ではattemptsが増えず、judgementFailuresの文書を二重に作らない', async () => {
   const ref = await user('repeat-fail');
   const judge = jest.fn(async () => {
     throw new Error('repeat-private-failure');
@@ -245,24 +248,36 @@ test('P-173完了条件(2): 同じ日の再失敗はattemptsを増やし、judge
   const first = await failureRef(ref).get();
   expect(first.exists).toBe(true);
   expect(first.data()).toMatchObject({
-    uid: ref.id, date, reason: 'other_error', attempts: 1, status: 'pending',
+    uid: ref.id, date, reason: 'other_error', attempts: 1, status: 'pending', lastRetryRoundId: date,
   });
   const firstFailedAt = first.data()?.lastFailedAt as Timestamp;
 
+  // Cloud Schedulerのretry(retryCount:3)でscheduleTimeが変わらないまま
+  // runDailyJudgementsが同じ回にもう一度動く状況を模す(requirements 3-3「1回の0:00
+  // (Cloud Schedulerの再試行を含む)で、同じ項目の判定・やり直しは1回だけ数える」)。
   await failure({ db, judgeUserDay: judge });
   const second = await failureRef(ref).get();
   expect(second.exists).toBe(true);
   const secondData = second.data();
   expect(secondData).toMatchObject({
-    uid: ref.id, date, reason: 'other_error', attempts: 2, status: 'pending',
+    uid: ref.id, date, reason: 'other_error', attempts: 1, status: 'pending', lastRetryRoundId: date,
   });
-  expect((secondData?.lastFailedAt as Timestamp).toMillis())
-    .toBeGreaterThanOrEqual(firstFailedAt.toMillis());
+  // 書込み自体を行わないため、lastFailedAtも変わらない。
+  expect((secondData?.lastFailedAt as Timestamp).toMillis()).toBe(firstFailedAt.toMillis());
   // 二重に作られていない: 同じuid・dateの文書は1件だけ存在する。
   const matching = await db.collection('judgementFailures')
     .where('uid', '==', ref.id).where('date', '==', date).get();
   expect(matching.size).toBe(1);
   expect(JSON.stringify(secondData)).not.toContain('repeat-private-failure');
+
+  // (f) 次の回(別のroundId)のやり直しで失敗すると、attemptsが2になる。
+  const nextRoundId = 'retry-round-next';
+  const retry = await retryJudgementFailures({ db, judgeUserDay: judge, roundId: nextRoundId });
+  expect(retry).toEqual({ processed: 1, resolved: 0, failed: 1, needsAttention: 0 });
+  const third = await failureRef(ref).get();
+  expect(third.data()).toMatchObject({
+    uid: ref.id, date, reason: 'other_error', attempts: 2, status: 'pending', lastRetryRoundId: nextRoundId,
+  });
 });
 
 test('legacyだけ初期化し、導入前を推測せず、再実行でbaselineを増やさない', async () => {

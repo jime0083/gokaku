@@ -1183,6 +1183,8 @@
 - 再検証実測(2026-10-16): /tmp/gokaku-review-p055.TPDt5P/functions.logの[P062 shared-bucket]でstatus=429、Callable60回、対象UIDのstudy-event counterはbucket 29868581の1件のみ、count=60(number)を確認。Callable上限判定時刻は1792114891787〜1792114892826ms、nativeSync HTTP前後は1792114892842〜1792114892852ms。全Functions196/196件PASS。
 - 調査の結論: 今回は正常結果を観測した。前回失敗時のbucketデータは失われており、前回の原因は未確定。今回のPASSを根拠に分跨ぎを原因と断定せず、解決済みにしない。実時刻で60回逐次実行する既存テストの分境界リスクは残存する。nativeSyncの正確な判定時刻は未取得。
 - 一時診断の終了: backupとの差分5か所を確認して診断のみ除去。既存assertions・時刻依存の仕様・サーバーsourceは変更しない。上記PASS証跡は診断付き実行の結果であり、診断除去後の再検証結果ではない。
+- 再発の観測(2026-11-18、8-6g-2 のレビュー): nativeSync.test.ts「recordStudyEventとnativeSyncは同じ枠を共有する」が429の期待に対し200で1回失敗(3回中1回。ほかの担当の Emulator 使用なしを lsof で確認済みの単独実行)。原因は未確定のまま
+
 
 ## P-060 端末cleanup後にnative処理が古い状態を書き戻し得る
 - checkpoint adapter限定追記(2026-10-17): flowのacquireOperationBlock型と呼出しがUIDのみで、native beginに必要なactionを受け渡せないことをaccountActionFlow.tsで確認。先に型・呼出しへAccountActionを追加し正常順序テストでUID/actionを検証する。その後、新規account:action:v1保存adapterで厳密3fields・破損時throw・UID/action競合とphase後退拒否・Promise chain直列化・await境界guardを検証する。normal writer/native/UI/gateは別担当。完了条件は(1)signature整合(2)厳密保存読込(3)競合/後退/一致削除(4)直列化/guard(5)対象テスト・型・lint。独立review/securityまでは未完了。
@@ -2271,7 +2273,7 @@
 
 ## P-173: 0:00 判定に失敗したユーザー・日・原因が記録に残らない
 - 記録日: 2026-11-17
-- 状態: 修正中(2026-11-17 ユーザー決定: 失敗一覧を残し、次の0:00で再判定。requirements 3-3 に追記)
+- 状態: 解決済み(2026-11-18。8-6g-1・8-6g-2)(2026-11-17 ユーザー決定: 失敗一覧を残し、次の0:00で再判定。requirements 3-3 に追記)
 - 発生箇所: functions/src/dailyJudgement/runDailyJudgements.ts の catch
 - 問題内容:
   想定した動き: requirements 3-3「履歴欠損はエラーとして記録し再試行する」のとおり、失敗が記録され、後から救える
@@ -2279,6 +2281,7 @@
 - 特定した原因: 「記録」の中身(何を・どこに残すか、再判定の方法)が仕様で決まっていない
 - 切り出したタスク: 8-6g
 - 詳細決定(2026-11-17 ユーザー): やり直しは3回まで、超えたら「要対応」で残す。やり直しで未達成なら遅れても X に投稿。保存の形は requirements 3-3。タスクを 8-6g-1(失敗一覧の保存とルール)・8-6g-2(やり直しと遅れた投稿)に分割
+- 解決(2026-11-18): 8-6g-1(失敗一覧)・8-6g-2(やり直しと遅れた投稿)とも review PASS(8-6g-1 は security も PASS)
 
 
 ## P-174: アカウント削除・X 再連携のときに X 側のトークンを失効させていない
