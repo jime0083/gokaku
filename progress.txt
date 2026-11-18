@@ -1124,9 +1124,10 @@ Phase 8: リリース準備
     完了条件: (1) 5箇所それぞれの制御テストが RED→GREEN (2) 既存の判定・投稿のテストが PASS (3) npm run test:functions を3回続けて実行し、3回とも全件 PASS(afterAll の timeout・INVALID_ARGUMENT が出ないこと) (4) typecheck・lint が通る (5) 原因の確定・未確定を problem.txt の P-177・P-178 に記録
     ※完了(2026-11-17): レビュー PASS。5か所を共通関数 waitForReads に置換し historyReader も寄せた。恒久テスト3件(Promise.all への退行で RED を確認)。全体3回 50 suite/1767件 全 PASS、afterAll timeout・INVALID_ARGUMENT なし
 
-[ ] 8-6a-4 Functions のテストを単独で5回続けて流し、件数不一致の再発がないか確かめる(problem P-182)  ※調査・検証タスク・30分以内
+[x] 8-6a-4 Functions のテストを単独で5回続けて流し、件数不一致の再発がないか確かめる(problem P-182)  ※調査・検証タスク・30分以内
     内容: ほかの担当が Emulator を使っていないことを確かめてから、npm run test:functions を5回続けて実行する。コードは変えない
     完了条件: (1) 5回の結果(件数・時間・失敗の内容)を problem.txt の P-182 に記録 (2) 失敗が出た場合は再現条件と原因の仮説、出なければ「並行実行による共有」の仮説を支持する旨を記録
+    ※完了(2026-11-18): レビュー PASS。単独実行で実装担当5回+レビュー3回、すべて全件 PASS・件数不一致なし。P-182 は担当の並行実行による Emulator の共有が原因と判断
 
 [x] 8-6b 目標変更時の掃除で、他アカウントの記録を消さない(problem P-081)  【セキュリティ確認】
     ※2026-11-17 ユーザー決定: UID のない(legacy)停止済み記録は消さずに残す
