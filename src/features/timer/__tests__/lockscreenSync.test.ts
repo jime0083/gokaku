@@ -334,6 +334,46 @@ describe('lockscreenSync(5-3c-5b)', () => {
       expect(result.sessions).toEqual(sessions);
     });
 
+    it('legacy・他UIDの計測中と本人の計測中が並んでいるとき、ロック画面の停止取り込みは本人だけを止める(problem P-180)', async () => {
+      await startLocalSession(500, 'legacy-session', true); // uid 省略 = legacy
+      await startLocalSession(1_000, 'session-1', true, 'uid-1'); // 本人
+      mockGetActiveSession.mockReturnValue(null);
+      mockGetLastLockscreenStop.mockReturnValue({ sessionId: 'session-1', stopAt: 1_800 });
+      const owned = (await loadLocalSessions()).filter((session) => session.uid === 'uid-1');
+
+      const result = await reconcileWithLockscreen(owned, 5_000, 'uid-1');
+
+      expect(result.changed).toBe(true);
+      const stored = await loadLocalSessions();
+      expect(stored.find((session) => session.sessionId === 'legacy-session')?.stopAt).toBeNull();
+      expect(stored.find((session) => session.sessionId === 'session-1')).toMatchObject({
+        uid: 'uid-1', stopAt: 1_800,
+      });
+      expect(mockClearLastLockscreenStop).toHaveBeenCalled();
+    });
+
+    it('legacy の計測中があっても、本人がロック画面で開始した計測は取り込まれる(problem P-180)', async () => {
+      await startLocalSession(500, 'legacy-session', true); // uid 省略 = legacy。本人の計測中は端末に無い
+      mockGetActiveSession.mockReturnValue({
+        sessionId: 'lockscreen-session',
+        uid: 'uid-1',
+        goalId: 'goal-1',
+        startAt: 2_000,
+        checkEnabled: true,
+        confirmations: [],
+      });
+      const owned = (await loadLocalSessions()).filter((session) => session.uid === 'uid-1');
+
+      const result = await reconcileWithLockscreen(owned, 3_000, 'uid-1');
+
+      expect(result.changed).toBe(true);
+      const stored = await loadLocalSessions();
+      expect(stored.find((session) => session.sessionId === 'lockscreen-session')).toMatchObject({
+        uid: 'uid-1', startAt: 2_000, stopAt: null,
+      });
+      expect(stored.find((session) => session.sessionId === 'legacy-session')?.stopAt).toBeNull();
+    });
+
     it('StudySync の呼び出し(getActiveSession)が例外を出しても端末の記録は変えない', async () => {
       await startLocalSession(1_000, 'session-1', true);
       mockGetActiveSession.mockImplementation(() => {

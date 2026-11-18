@@ -4,7 +4,7 @@ import type { AccountOperationLease } from '@/features/account/accountOperationG
 import { accountOperationGate } from '@/features/account/accountOperationRuntime';
 import { clearGoalReplacement, loadGoalReplacement, saveGoalReplacement, type GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
-import { findActiveSession, loadLocalSessions, removeReplacedLocalSessions } from '@/features/timer/storage';
+import { findActiveSessionForUid, loadLocalSessions, removeReplacedLocalSessions } from '@/features/timer/storage';
 import { loadStudyEventQueue } from '@/features/timer/studyEventQueue';
 import { flushStudyEventQueue } from '@/features/timer/studyEventSender';
 import { fetchActiveGoalId } from './activeGoalRepository';
@@ -23,11 +23,15 @@ function assertUid(uid: string, lease?: AccountOperationLease): void {
   lease?.assertCurrentUid();
   if (!uid || getCurrentUid() !== uid) throw new Error('ログイン中のユーザーが変わりました。ホームからやり直してください');
 }
-export async function assertReplacementStopped(lease?: AccountOperationLease): Promise<void> {
+/**
+ * 計測中かどうかは、本人(expectedUid)の記録だけで判定する(requirements 3-2。problem P-181)。
+ * legacy・他UIDの計測中の記録が端末にあっても、本人が計測していなければ止めない
+ */
+export async function assertReplacementStopped(expectedUid: string, lease?: AccountOperationLease): Promise<void> {
   lease?.assertCurrentUid();
   const sessions = await loadLocalSessions();
   lease?.assertCurrentUid();
-  if (findActiveSession(sessions) || native().getActiveSession()) throw new ReplacementMeasuringError();
+  if (findActiveSessionForUid(sessions, expectedUid) || native().getActiveSession()) throw new ReplacementMeasuringError();
 }
 async function assertGoal(record: GoalReplacementDraft, lease: AccountOperationLease): Promise<void> {
   assertUid(record.uid, lease);
@@ -40,7 +44,7 @@ export async function beginGoalReplacement(expectedGoalId: string, expectedUid: 
   if (!uid) throw new Error(REPLACEMENT_COMMUNICATION_ERROR);
   if (uid !== expectedUid) throw new Error(REPLACEMENT_COMMUNICATION_ERROR);
   return accountOperationGate.runNormal(uid, async (lease) => {
-    await assertReplacementStopped(lease); lease.assertCurrentUid(); assertUid(uid, lease);
+    await assertReplacementStopped(uid, lease); lease.assertCurrentUid(); assertUid(uid, lease);
     const saved = await loadGoalReplacement(uid); assertUid(uid, lease);
     const record = saved ?? { uid, expectedGoalId, draft: { ...INITIAL_ONBOARDING_DRAFT } };
     await assertGoal(record, lease); assertUid(record.uid, lease);
@@ -53,22 +57,22 @@ export async function submitGoalReplacement(record: GoalReplacementDraft, now: n
   return accountOperationGate.runNormal(record.uid, async (lease) => {
     assertUid(record.uid, lease);
     if (!record.committedGoalId) {
-      await assertReplacementStopped(lease); lease.assertCurrentUid();
+      await assertReplacementStopped(record.uid, lease); lease.assertCurrentUid();
       await assertGoal(record, lease); assertUid(record.uid, lease);
       await saveGoalReplacement(record, lease); assertUid(record.uid, lease);
       await flushStudyEventQueue(lease); assertUid(record.uid, lease);
       const pending = await loadStudyEventQueue(); assertUid(record.uid, lease);
       if (pending.length !== 0) throw new Error(REPLACEMENT_COMMUNICATION_ERROR);
-      await assertReplacementStopped(lease); lease.assertCurrentUid();
+      await assertReplacementStopped(record.uid, lease); lease.assertCurrentUid();
       await assertGoal(record, lease); assertUid(record.uid, lease);
       const oldSessions = await loadLocalSessions(); assertUid(record.uid, lease);
-      if (findActiveSession(oldSessions) || native().getActiveSession()) throw new ReplacementMeasuringError();
+      if (findActiveSessionForUid(oldSessions, record.uid) || native().getActiveSession()) throw new ReplacementMeasuringError();
       // 他UID・UIDのない(legacy)記録を巻き込まないよう、本人(record.uid)の記録だけを集める(P-081)。
       record.oldSessionIds = oldSessions
         .filter((session) => session.uid === record.uid)
         .map((session) => session.sessionId);
       await saveGoalReplacement(record, lease); assertUid(record.uid, lease);
-      await assertReplacementStopped(lease); lease.assertCurrentUid();
+      await assertReplacementStopped(record.uid, lease); lease.assertCurrentUid();
       await assertGoal(record, lease); assertUid(record.uid, lease);
       const result = await replaceGoal(record.uid, record.expectedGoalId, record.draft, now);
       // 後処理の失敗を再commitで再試行しない。
@@ -78,7 +82,7 @@ export async function submitGoalReplacement(record: GoalReplacementDraft, now: n
     await saveGoalReplacement(record, lease); assertUid(record.uid, lease);
     const guardCleanup = async () => {
       await assertGoal(record, lease); assertUid(record.uid, lease);
-      await assertReplacementStopped(lease); lease.assertCurrentUid();
+      await assertReplacementStopped(record.uid, lease); lease.assertCurrentUid();
       assertUid(record.uid, lease);
     };
     await guardCleanup();

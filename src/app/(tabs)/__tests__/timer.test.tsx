@@ -417,7 +417,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
     it('画面を開き直したとき、応答期限の前なら確認が出る', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
-      await startLocalSession(startAt, 'seeded-session', true);
+      await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
 
       jest.setSystemTime(startAt + 65 * 60 * 1000); // 確認時刻(60分)〜期限(70分)の間
       await renderTimerRouter();
@@ -428,7 +428,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
     it('画面を開き直したとき、応答期限を過ぎていれば止まってお知らせが出る', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
-      await startLocalSession(startAt, 'seeded-session', true);
+      await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
 
       jest.setSystemTime(startAt + 75 * 60 * 1000); // 確認時刻(60分)の期限(70分)を過ぎている
       await renderTimerRouter();
@@ -684,7 +684,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
     it('起動時に、通知のアクション「勉強中」への最後の応答があれば confirm として扱う(getLastNotificationResponse)', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
-      await startLocalSession(startAt, 'seeded-session', true);
+      await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
       const respondedAt = startAt + 65 * 60 * 1000; // 1回目の確認(60分)〜期限(70分)の間
       jest.setSystemTime(respondedAt);
       (Notifications.getLastNotificationResponse as jest.Mock).mockReturnValueOnce(
@@ -705,7 +705,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
     it('応答期限を過ぎてから届いた通知の応答は無視し、すでに無応答として自動停止する', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
-      await startLocalSession(startAt, 'seeded-session', true);
+      await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
       const lateRespondedAt = startAt + 75 * 60 * 1000; // 1回目の確認(60分)の期限(70分)を過ぎている
       jest.setSystemTime(lateRespondedAt);
       (Notifications.getLastNotificationResponse as jest.Mock).mockReturnValueOnce(
@@ -816,7 +816,10 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       jest.setSystemTime(startAt + 3 * 60 * 1000);
       mockReconcileWithLockscreen.mockResolvedValue({
         sessions: [
-          { sessionId: 'lockscreen-session', startAt, stopAt: null, checkEnabled: true, confirmations: [] },
+          {
+            sessionId: 'lockscreen-session', startAt, stopAt: null, checkEnabled: true, confirmations: [],
+            uid: TIMER_TEST_UID,
+          },
         ],
         changed: true,
       });
@@ -834,11 +837,13 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
     it('ロック画面で止められた計測を stopAt で閉じる(お知らせは出さず、サーバーにも送らない)', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
-      await startLocalSession(startAt, 'session-1', true);
+      await startLocalSession(startAt, 'session-1', true, TIMER_TEST_UID);
       const stopAt = startAt + 5 * 60 * 1000;
       jest.setSystemTime(startAt + 10 * 60 * 1000);
       mockReconcileWithLockscreen.mockResolvedValue({
-        sessions: [{ sessionId: 'session-1', startAt, stopAt, checkEnabled: true, confirmations: [] }],
+        sessions: [
+          { sessionId: 'session-1', startAt, stopAt, checkEnabled: true, confirmations: [], uid: TIMER_TEST_UID },
+        ],
         changed: true,
       });
 
@@ -878,7 +883,7 @@ describe('P-042 daily targets after real tab return', () => {
     mockReconcileWithLockscreen.mockImplementation(async (sessions: unknown) => ({ sessions, changed: false }));
     try {
       await AsyncStorage.clear();
-      await startLocalSession(Date.now() - 30 * 60000, 'p042-session', false);
+      await startLocalSession(Date.now() - 30 * 60000, 'p042-session', false, TIMER_TEST_UID);
       await renderTimerRouter();
       await waitFor(() => expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 0時間30分'));
       const timer = screen.getByTestId('timer-elapsed-text');

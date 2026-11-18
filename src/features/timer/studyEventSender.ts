@@ -83,8 +83,13 @@ async function callRecordStudyEvent(event: PendingStudyEvent, goalId: string): P
 
 type SendOutcome = 'sent' | 'dropped' | 'kept';
 
+/**
+ * event が expectedUid の記録として送ってよいかどうか(problem P-179)。
+ * UIDのない(legacy)eventは誰の記録でもないため、現在ログイン中のアカウントのものとして
+ * 送らない(event.uid === undefined は常に false になる、意図した挙動)
+ */
 function matchesEventOwner(event: PendingStudyEvent, expectedUid: string): boolean {
-  return getCurrentUid() === expectedUid && (event.uid === undefined || event.uid === expectedUid);
+  return getCurrentUid() === expectedUid && event.uid === expectedUid;
 }
 
 async function sendPendingEvent(
@@ -160,7 +165,10 @@ async function drainStudyEventQueue(
       const queue = await loadStudyEventQueue();
       if (getCurrentUid() !== expectedUid) return false;
       lease.assertCurrentUid();
-      const event = accountOnly ? queue.find((item) => item.uid === expectedUid) : queue[0];
+      // 先頭から見て持ち主が違う(他UID・legacy)操作は送らず消さずに読み飛ばし、
+      // 列の中で最初に見つかった本人(expectedUid)の操作を処理する(problem P-180)。
+      // accountOnly(flushStudyEventQueueForAccount)はもともと同じ find を使っていたため動きは変わらない
+      const event = queue.find((item) => item.uid === expectedUid);
       if (!event) return true;
       if (!matchesEventOwner(event, expectedUid)) return false;
       const outcome = await sendPendingEvent(event, expectedUid, lease);

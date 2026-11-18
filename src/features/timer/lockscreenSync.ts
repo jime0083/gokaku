@@ -190,7 +190,9 @@ export async function reconcileWithLockscreen(
   if (localActive && !remoteActive) {
     // ロック画面で止められたかもしれない。sessionId が一致するときだけ取り込む
     if (lastLockscreenStop && lastLockscreenStop.sessionId === localActive.sessionId) {
-      const updated = await stopLocalSession(now, lastLockscreenStop.stopAt);
+      // 本人(expectedUid)の計測中だけを止める(problem P-180)。legacy・他UIDの計測中が
+      // 端末に残っていても、その stopAt は書き換えない
+      const updated = await stopLocalSession(now, lastLockscreenStop.stopAt, expectedUid);
       lease?.assertCurrentUid();
       try {
         studySync.clearLastLockscreenStop();

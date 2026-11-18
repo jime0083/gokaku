@@ -145,7 +145,12 @@ async function runBackgroundTimerMutation(
   }
 }
 
-/** 保存対象を読み直し、既知UIDだけをcaptured Authと照合する。legacyの所有は補完しない。 */
+/**
+ * 保存対象を読み直し、既知UIDだけをcaptured Authと照合する。legacyの所有は補完しない。
+ * 返す一覧は、ログイン中のUIDの記録だけに絞る(problem P-179)。他UID・UIDのない(legacy)記録は
+ * 誰の記録でもないとして扱い、今日の勉強時間の集計・計測中の判定・停止/確認・サーバーへの送信の
+ * 対象にしない(端末からは消さない)
+ */
 async function loadOwnedTimerSessions(
   expectedUid: string,
   lease: AccountOperationLease,
@@ -153,7 +158,7 @@ async function loadOwnedTimerSessions(
   const stored = await loadLocalSessions();
   lease.assertCurrentUid();
   assertTimerOwner(findActiveSession(stored), expectedUid);
-  return stored;
+  return stored.filter((session) => session.uid === expectedUid);
 }
 
 /** 一方が失敗しても、起動済みの子処理が全て終わるまで通常leaseを解放しない。 */
@@ -208,19 +213,20 @@ export function useTimerSession(): TimerSessionState {
     if (findPendingCheckAt(toCheckedSession(target), now, intervalMs, responseWindowMs) === null) {
       return;
     }
-    const updated = await addLocalConfirmation(now);
+    const updated = await addLocalConfirmation(now, expectedUid);
     lease.assertCurrentUid();
-    setSessions(updated);
-    sessionsRef.current = updated;
+    const ownedUpdated = updated.filter((session) => session.uid === expectedUid);
+    setSessions(ownedUpdated);
+    sessionsRef.current = ownedUpdated;
     setTick(Date.now());
     addNativeConfirmation(now, expectedUid, target.sessionId);
     await settleTimerChildren([
-      syncScheduledNotification(findActiveSession(updated), now, lease),
+      syncScheduledNotification(findActiveSession(ownedUpdated), now, lease),
       enqueueAndSendStudyEvent({
         sessionId: target.sessionId,
         action: 'confirm',
         clientTimeMs: now,
-        ...(target.uid === undefined ? {} : { uid: target.uid }),
+        uid: expectedUid,
       }, lease),
     ]);
     lease.assertCurrentUid();
@@ -243,10 +249,13 @@ export function useTimerSession(): TimerSessionState {
       const now = Date.now();
       const reconciled = await reconcileWithLockscreen(loaded, now, expectedUid, lease);
       lease.assertCurrentUid();
-      assertTimerOwner(findActiveSession(reconciled.sessions), expectedUid);
+      // reconcileWithLockscreen は端末の生の保存内容を返すことがあるため、ログイン中のUIDだけに絞り直す
+      // (problem P-179。他UID・legacyの記録を集計・計測中の判定に混ぜない)
+      const ownedSessions = reconciled.sessions.filter((session) => session.uid === expectedUid);
+      assertTimerOwner(findActiveSession(ownedSessions), expectedUid);
       if (!mounted) return;
-      setSessions(reconciled.sessions);
-      sessionsRef.current = reconciled.sessions;
+      setSessions(ownedSessions);
+      sessionsRef.current = ownedSessions;
       setTick(Date.now());
       setIsLoading(false);
       const launchResponse = consumeLastStudyCheckConfirmOnLaunch();
@@ -257,7 +266,7 @@ export function useTimerSession(): TimerSessionState {
             if (!mounted) return;
             await applyConfirmation(latest, launchResponse.respondedAtMs, lease, expectedUid);
           } else {
-            await syncScheduledNotification(findActiveSession(reconciled.sessions), now, lease);
+            await syncScheduledNotification(findActiveSession(ownedSessions), now, lease);
           }
         })(),
         flushStudyEventQueue(lease),
@@ -288,13 +297,15 @@ export function useTimerSession(): TimerSessionState {
         const now = Date.now();
         const reconciled = await reconcileWithLockscreen(loaded, now, expectedUid, lease);
         lease.assertCurrentUid();
-        assertTimerOwner(findActiveSession(reconciled.sessions), expectedUid);
+        // 初回効果と同じ理由で、ログイン中のUIDだけに絞り直す(problem P-179)
+        const ownedSessions = reconciled.sessions.filter((session) => session.uid === expectedUid);
+        assertTimerOwner(findActiveSession(ownedSessions), expectedUid);
         if (!mounted) return;
-        setSessions(reconciled.sessions);
-        sessionsRef.current = reconciled.sessions;
+        setSessions(ownedSessions);
+        sessionsRef.current = ownedSessions;
         setTick(Date.now());
         await settleTimerChildren([
-          syncScheduledNotification(findActiveSession(reconciled.sessions), now, lease),
+          syncScheduledNotification(findActiveSession(ownedSessions), now, lease),
           flushStudyEventQueue(lease),
         ]);
         lease.assertCurrentUid();
@@ -334,21 +345,19 @@ export function useTimerSession(): TimerSessionState {
       const currentEnd = resolveSessionEnd(toCheckedSession(target), tick, intervalMs, responseWindowMs);
       if (currentEnd.endReason !== 'check_timeout') return;
       const stoppedAt = currentEnd.endAt;
-      const updated = await stopLocalSession(tick, stoppedAt);
+      const updated = await stopLocalSession(tick, stoppedAt, expectedUid);
       lease.assertCurrentUid();
-      setSessions(updated);
-      sessionsRef.current = updated;
-      await writeAutoStopNotice(stoppedAt, target.uid);
+      const ownedUpdated = updated.filter((session) => session.uid === expectedUid);
+      setSessions(ownedUpdated);
+      sessionsRef.current = ownedUpdated;
+      await writeAutoStopNotice(stoppedAt, expectedUid);
       lease.assertCurrentUid();
-      setAutoStopNoticeState({
-        stoppedAt, ...(target.uid === undefined ? {} : { uid: target.uid }),
-      });
+      setAutoStopNoticeState({ stoppedAt, uid: expectedUid });
       await settleTimerChildren([
         cancelStudyCheckNotification(),
         notifyNativeMeasurementStop(target.sessionId).catch(() => {}),
         enqueueAndSendStudyEvent({
-          sessionId: target.sessionId, action: 'stop', clientTimeMs: stoppedAt,
-          ...(target.uid === undefined ? {} : { uid: target.uid }),
+          sessionId: target.sessionId, action: 'stop', clientTimeMs: stoppedAt, uid: expectedUid,
         }, lease),
       ]);
       lease.assertCurrentUid();
@@ -384,11 +393,12 @@ export function useTimerSession(): TimerSessionState {
       rememberCheckEnabledSetting(checkEnabled, ownerUid);
       const updated = await startLocalSession(now, sessionId, checkEnabled, ownerUid);
       lease.assertCurrentUid();
-      setSessions(updated);
-      sessionsRef.current = updated;
+      const ownedUpdated = updated.filter((session) => session.uid === ownerUid);
+      setSessions(ownedUpdated);
+      sessionsRef.current = ownedUpdated;
       setTick(Date.now());
       await settleTimerChildren([
-        syncScheduledNotification(findActiveSession(updated), now, lease),
+        syncScheduledNotification(findActiveSession(ownedUpdated), now, lease),
         notifyNativeMeasurementStart(sessionId, now, checkEnabled).catch(() => {}),
         enqueueAndSendStudyEvent({
           sessionId, action: 'start', clientTimeMs: now, checkEnabled, uid: ownerUid,
@@ -405,10 +415,11 @@ export function useTimerSession(): TimerSessionState {
       const stored = await loadOwnedTimerSessions(expectedUid, lease);
       const now = Date.now();
       const target = findActiveSession(stored);
-      const updated = await stopLocalSession(now);
+      const updated = await stopLocalSession(now, now, expectedUid);
       lease.assertCurrentUid();
-      setSessions(updated);
-      sessionsRef.current = updated;
+      const ownedUpdated = updated.filter((session) => session.uid === expectedUid);
+      setSessions(ownedUpdated);
+      sessionsRef.current = ownedUpdated;
       setTick(Date.now());
       await settleTimerChildren([
         cancelStudyCheckNotification(),
@@ -418,7 +429,7 @@ export function useTimerSession(): TimerSessionState {
             sessionId: target.sessionId,
             action: 'stop',
             clientTimeMs: now,
-            ...(target.uid === undefined ? {} : { uid: target.uid }),
+            uid: expectedUid,
           }, lease),
         ] : []),
       ]);

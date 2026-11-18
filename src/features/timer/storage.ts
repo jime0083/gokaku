@@ -88,8 +88,21 @@ export function findActiveSession(sessions: readonly LocalStudySession[]): Local
 }
 
 /**
- * 計測を開始する(requirements 3-2)。既に計測中の場合は何もせず現在の一覧を返す
- * (開始/停止ボタンの連打で二重に開始しないため)。
+ * 指定した UID が持ち主の計測中セッションを返す(problem P-179・P-181)。
+ * 他UID・UIDのない(legacy)記録は、ownerUid が指す本人とは別物として扱う
+ * (uid===undefined の呼び出しは、同じく uid 無しの記録だけに一致する)
+ */
+export function findActiveSessionForUid(
+  sessions: readonly LocalStudySession[],
+  ownerUid: string | undefined,
+): LocalStudySession | null {
+  return sessions.find((session) => session.stopAt === null && session.uid === ownerUid) ?? null;
+}
+
+/**
+ * 計測を開始する(requirements 3-2)。本人(ownerUid)が既に計測中の場合は何もせず現在の一覧を返す
+ * (開始/停止ボタンの連打で二重に開始しないため)。他UID・UIDのない(legacy)記録が計測中でも、
+ * それは本人の記録ではないため開始を妨げない(problem P-179)。
  * sessionId は呼び出し側(useTimerSession)が作った値を渡す(サーバーへの送信に使うため)。
  * checkEnabled は計測開始時点の「勉強中？」確認の ON/OFF(5-2b。users.checkEnabled を読んだ値)
  */
@@ -103,7 +116,7 @@ async function startLocalSessionUnserialized(
     throw new Error('local-session-invalid-uid');
   }
   const sessions = await loadLocalSessions();
-  if (findActiveSession(sessions)) {
+  if (findActiveSessionForUid(sessions, ownerUid)) {
     return sessions;
   }
   const updated = pruneOldSessions(
@@ -118,13 +131,29 @@ async function startLocalSessionUnserialized(
 /**
  * 計測を停止する。計測中のセッションがなければ何もしない。
  * stopAt(省略時は now)に停止時刻を設定する。無応答による自動停止(5-2b)では、
- * 実際に無応答が確定した確認の時刻(t_k。now より前)を stopAt に渡す
+ * 実際に無応答が確定した確認の時刻(t_k。now より前)を stopAt に渡す。
+ * ownerUid を渡した場合は、その UID が持ち主の計測中セッションだけを止める(problem P-179)。
+ * 省略した場合は従来どおり、持ち主を問わず計測中の全セッションを止める
+ * (ロック画面との照合 reconcileWithLockscreen の既存の呼び出しが使う)
  */
 async function stopLocalSessionUnserialized(
   now: number,
   stopAt: number = now,
+  ownerUid?: string,
 ): Promise<LocalStudySession[]> {
   const sessions = await loadLocalSessions();
+  if (ownerUid !== undefined) {
+    const target = findActiveSessionForUid(sessions, ownerUid);
+    if (!target) {
+      return sessions;
+    }
+    const updated = pruneOldSessions(
+      sessions.map((session) => (session.sessionId === target.sessionId ? { ...session, stopAt } : session)),
+      now,
+    );
+    await saveLocalSessions(updated);
+    return updated;
+  }
   if (!findActiveSession(sessions)) {
     return sessions;
   }
@@ -151,7 +180,9 @@ async function adoptRemoteActiveSessionUnserialized(
     throw new Error('local-session-invalid-uid');
   }
   const sessions = await loadLocalSessions();
-  if (findActiveSession(sessions)) {
+  // remote(App Group)の持ち主(remote.uid)の計測中だけで「すでに計測中か」を判定する(problem P-180)。
+  // legacy・他UIDの計測中が端末に残っていても、本人がロック画面で開始した計測の取り込みを妨げない
+  if (findActiveSessionForUid(sessions, remote.uid)) {
     return sessions;
   }
   const updated = pruneOldSessions(
@@ -174,10 +205,28 @@ async function adoptRemoteActiveSessionUnserialized(
 
 /**
  * 「勉強中？」確認への応答(5-2b。requirements 3-2)。計測中のセッションの confirmations に
- * 応答時刻(now)を追加する。計測中のセッションがなければ何もしない
+ * 応答時刻(now)を追加する。計測中のセッションがなければ何もしない。
+ * ownerUid を渡した場合は、その UID が持ち主の計測中セッションだけに追加する(problem P-179)。
+ * 省略した場合は従来どおり、持ち主を問わず計測中の全セッションに追加する
  */
-async function addLocalConfirmationUnserialized(now: number): Promise<LocalStudySession[]> {
+async function addLocalConfirmationUnserialized(now: number, ownerUid?: string): Promise<LocalStudySession[]> {
   const sessions = await loadLocalSessions();
+  if (ownerUid !== undefined) {
+    const target = findActiveSessionForUid(sessions, ownerUid);
+    if (!target) {
+      return sessions;
+    }
+    const updated = pruneOldSessions(
+      sessions.map((session) =>
+        session.sessionId === target.sessionId
+          ? { ...session, confirmations: [...session.confirmations, now] }
+          : session,
+      ),
+      now,
+    );
+    await saveLocalSessions(updated);
+    return updated;
+  }
   if (!findActiveSession(sessions)) {
     return sessions;
   }

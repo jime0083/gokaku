@@ -38,21 +38,26 @@ describe('タイマーの端末内保存(requirements 3-2。サーバー保存�
   it('新規sessionだけにUIDを設定し、停止・応答・再読込でも保持する', async () => {
     await startLocalSession(1000, 'owned', true, 'user-a');
     expect((await loadLocalSessions())[0]).toMatchObject({ uid: 'user-a' });
-    await startLocalSession(2000, 'ignored', true, 'user-b');
-    expect((await addLocalConfirmation(3000))[0]).toMatchObject({ uid: 'user-a', confirmations: [3000] });
-    expect((await stopLocalSession(4000))[0]).toMatchObject({ uid: 'user-a', stopAt: 4000 });
+    expect((await addLocalConfirmation(3000, 'user-a'))[0]).toMatchObject({ uid: 'user-a', confirmations: [3000] });
+    expect((await stopLocalSession(4000, 4000, 'user-a'))[0]).toMatchObject({ uid: 'user-a', stopAt: 4000 });
     expect((await loadLocalSessions())[0]).toMatchObject({ uid: 'user-a' });
   });
 
-  it('既存legacyを新規開始時・停止・応答時にも追認しない', async () => {
+  it('既存legacyは新規開始・停止・応答のいずれでも変更せず、本人の開始も妨げない(problem P-179)', async () => {
     await startLocalSession(1000, 'legacy', true);
-    await startLocalSession(2000, 'ignored', true, 'user-a');
-    await addLocalConfirmation(3000);
-    await stopLocalSession(4000);
-    await startLocalSession(5000, 'owned', true, 'user-a');
+    // legacyの計測中セッションがあっても、本人(user-a)の開始は妨げられない
+    await startLocalSession(2000, 'owned', true, 'user-a');
+    await addLocalConfirmation(3000, 'user-a');
+    await stopLocalSession(4000, 4000, 'user-a');
+    await startLocalSession(5000, 'owned-2', true, 'user-a');
     const sessions = await loadLocalSessions();
-    expect(sessions[0]).not.toHaveProperty('uid');
-    expect(sessions[1]).toMatchObject({ uid: 'user-a' });
+    expect(sessions[0]).toEqual({
+      startAt: 1000, stopAt: null, sessionId: 'legacy', checkEnabled: true, confirmations: [],
+    });
+    expect(sessions[1]).toMatchObject({
+      uid: 'user-a', sessionId: 'owned', stopAt: 4000, confirmations: [3000],
+    });
+    expect(sessions[2]).toMatchObject({ uid: 'user-a', sessionId: 'owned-2', stopAt: null });
   });
 
   it('remoteの所有UIDをそのまま取り込む', async () => {

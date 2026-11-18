@@ -122,8 +122,9 @@ export default function HomeScreen() {
     const goalId = state.data.goalId;
     replacementLock.current = true; setReplacementBusy(true);
     try {
-      await assertReplacementStopped();
-      if (!isReady() || !uid || getCurrentUid() !== uid) throw new Error();
+      if (!uid) throw new Error();
+      await assertReplacementStopped(uid);
+      if (!isReady() || getCurrentUid() !== uid) throw new Error();
       setReplacementConfirm({ uid, goalId });
       setReplacementError(null); setEditMenuOpen(false);
     } catch (error) {

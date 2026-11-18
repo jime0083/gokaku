@@ -65,13 +65,24 @@ it('空欄で開始し、UIDと旧目標に結び付けて保存し、初回draf
   await clearGoalReplacement('flow-user');
   expect(await loadGoalReplacement('flow-user')).toBeNull();
 });
-it.each(['local', 'native'])('%s計測中は開始・登録を拒否', async (kind) => {
-  if (kind === 'local') await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([{ sessionId: 's', startAt: 1, stopAt: null, checkEnabled: false, confirmations: [] }]));
+it.each(['local', 'native'])('%s計測中(本人)は開始・登録を拒否', async (kind) => {
+  if (kind === 'local') await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([{ sessionId: 's', startAt: 1, stopAt: null, checkEnabled: false, confirmations: [], uid: 'flow-user' }]));
   else jest.mocked(StudySync.getActiveSession).mockReturnValue({ uid: 'flow-user', goalId: 'old', sessionId: 's', startAt: 1, checkEnabled: false, confirmations: [] });
-  await expect(assertReplacementStopped()).rejects.toThrow('停止');
+  await expect(assertReplacementStopped('flow-user')).rejects.toThrow('停止');
   await expect(beginGoalReplacement('old')).rejects.toThrow('停止');
   await expect(submitGoalReplacement({ uid: 'flow-user', expectedGoalId: 'old', draft }, 1)).rejects.toThrow('停止');
   expect(api).not.toHaveBeenCalled();
+});
+it('legacy・他UIDの計測中は本人の記録ではないため開始・登録を拒否しない(requirements 3-2。problem P-181)', async () => {
+  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+    { sessionId: 'legacy', startAt: 1, stopAt: null, checkEnabled: false, confirmations: [] },
+    { sessionId: 'other', startAt: 1, stopAt: null, checkEnabled: false, confirmations: [], uid: 'other-user' },
+  ]));
+  await expect(assertReplacementStopped('flow-user')).resolves.toBeUndefined();
+  const record = await beginGoalReplacement('old');
+  record.draft = draft;
+  await submitGoalReplacement(record, 1);
+  expect(api).toHaveBeenCalledTimes(1);
 });
 it('flush実行中の即return・未送信残存でも切替を拒否し旧draftを保持', async () => {
   const record = await beginGoalReplacement('old'); record.draft = draft; await saveGoalReplacement(record);

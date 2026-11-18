@@ -601,7 +601,7 @@ describe('6-2a goal edit popup through real tabs', () => {
   });
 
   it('save propagates new daily targets to the already-mounted timer on actual tab return (P-042)', async () => {
-    await startLocalSession(Date.now() - 30 * 60000, 'edit-propagation', false);
+    await startLocalSession(Date.now() - 30 * 60000, 'edit-propagation', false, 'owner');
     await openEdit();
     await fireEvent.press(screen.getByTestId('edit-cancel'));
     await fireEvent.press(screen.getByText('タイマー'));
@@ -831,7 +831,7 @@ describe('ホーム画面(6-3b。試験日以降)', () => {
   });
 
   it('計測中は次の目標を開始せず、ホーム上に停止案内を表示する', async () => {
-    await startLocalSession(Date.now(), 'next-goal-active-session', false);
+    await startLocalSession(Date.now(), 'next-goal-active-session', false, uid);
     await renderHomeRouter();
     await waitFor(() => screen.getByTestId('home-next-goal-button'));
     await fireEvent.press(screen.getByTestId('home-next-goal-button'));
@@ -842,6 +842,17 @@ describe('ホーム画面(6-3b。試験日以降)', () => {
     );
     expect(screen.queryByTestId('home-replace-dialog')).toBeNull();
     expect(await loadGoalReplacement(uid)).toBeNull();
+  });
+
+  it('legacy・他UIDの計測中は本人の計測中ではないため、次の目標への入れ替えを止めない(problem P-181)', async () => {
+    await startLocalSession(Date.now(), 'legacy-active-session', false); // uid 省略 = legacy
+    await startLocalSession(Date.now(), 'other-uid-active-session', false, 'other-home-user');
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-next-goal-button'));
+    await fireEvent.press(screen.getByTestId('home-next-goal-button'));
+
+    await waitFor(() => screen.getByText('積み上げ時間は0からになります'));
+    expect(screen.queryByTestId('home-next-goal-error')).toBeNull();
   });
 
   it('確認後にUIDが変わった場合は入力へ進まず保存しない', async () => {

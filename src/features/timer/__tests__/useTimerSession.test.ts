@@ -49,7 +49,7 @@ jest.mock('../studyCheckNotifications', () => ({
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { useTimerSession } = require('../useTimerSession') as typeof import('../useTimerSession');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { startLocalSession, loadLocalSessions } = require('../storage') as typeof import('../storage');
+const { startLocalSession, loadLocalSessions, TIMER_SESSIONS_STORAGE_KEY } = require('../storage') as typeof import('../storage');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { loadAutoStopNotice } = require('../autoStopNotice') as typeof import('../autoStopNotice');
 
@@ -95,6 +95,23 @@ it('開始UIDをsessionと開始eventで共有する', async () => {
   }));
 });
 
+it('今日の勉強時間は、ログイン中のUIDの停止済み記録だけを合算する(problem P-179)', async () => {
+  // 8-6i の調査と同じ形(A=30分・別UID B=45分・legacy=15分)を、現在のアカウント(user-a)で確認する
+  const sessionAStart = START_AT - 2 * 60 * 60_000; // 08:00
+  const sessionAStop = sessionAStart + 30 * 60_000; // 08:30(30分)
+  const sessionBStart = sessionAStop;
+  const sessionBStop = sessionBStart + 45 * 60_000; // 09:15(45分)
+  const legacyStart = sessionBStop;
+  const legacyStop = legacyStart + 15 * 60_000; // 09:30(15分)
+  await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+    { startAt: sessionAStart, stopAt: sessionAStop, sessionId: 'a', checkEnabled: true, confirmations: [], uid: 'user-a' },
+    { startAt: sessionBStart, stopAt: sessionBStop, sessionId: 'b', checkEnabled: true, confirmations: [], uid: 'user-b' },
+    { startAt: legacyStart, stopAt: legacyStop, sessionId: 'legacy', checkEnabled: true, confirmations: [] },
+  ]));
+  const hook = await openHook();
+  expect(hook.result.current.todayMinutes).toBe(30);
+});
+
 it.each(['permission', 'settings'])('開始の%s await中にUID変更ならsession/eventを書かない', async (boundary) => {
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
@@ -107,42 +124,75 @@ it.each(['permission', 'settings'])('開始の%s await中にUID変更ならsessi
   expect(mockEnqueue).not.toHaveBeenCalled();
 });
 
-it.each(['user-a', undefined])('停止eventは元session UID %pを保持し現在UIDで補完しない', async (uid) => {
-  await startLocalSession(START_AT, 'seed', false, uid);
+it('停止eventは元sessionのUIDを保持する', async () => {
+  await startLocalSession(START_AT, 'seed', false, 'user-a');
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   await act(async () => { await hook.result.current.stop(); });
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
-    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT,
-    ...(uid === undefined ? {} : { uid }),
+    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT, uid: 'user-a',
   });
-  expect((await loadLocalSessions())[0]?.uid).toBe(uid);
+  expect((await loadLocalSessions())[0]?.uid).toBe('user-a');
 });
 
-it.each(['user-a', undefined])('確認eventは元session UID %pを保持する', async (uid) => {
-  await startLocalSession(START_AT, 'seed', true, uid);
+it('legacy(uidの無い)計測中セッションは停止操作の対象にならない(problem P-179)', async () => {
+  await startLocalSession(START_AT, 'seed', false);
+  mockGetCurrentUid.mockReturnValue('user-a');
+  const hook = await openHook();
+  expect(hook.result.current.isRunning).toBe(false);
+  await act(async () => { await hook.result.current.stop(); });
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  expect((await loadLocalSessions())[0]).toEqual({
+    startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: false, confirmations: [],
+  });
+});
+
+it('確認eventは元sessionのUIDを保持する', async () => {
+  await startLocalSession(START_AT, 'seed', true, 'user-a');
   jest.setSystemTime(START_AT + 65 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   await act(async () => { await hook.result.current.confirm(); });
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
-    sessionId: 'seed', action: 'confirm', clientTimeMs: START_AT + 65 * 60_000,
-    ...(uid === undefined ? {} : { uid }),
+    sessionId: 'seed', action: 'confirm', clientTimeMs: START_AT + 65 * 60_000, uid: 'user-a',
   });
 });
 
-it.each(['user-a', undefined])('自動停止event/noticeは元session UID %pを保持する', async (uid) => {
-  await startLocalSession(START_AT, 'seed', true, uid);
+it('legacy(uidの無い)計測中セッションは確認操作の対象にならない(problem P-179)', async () => {
+  await startLocalSession(START_AT, 'seed', true);
+  jest.setSystemTime(START_AT + 65 * 60_000);
+  mockGetCurrentUid.mockReturnValue('user-a');
+  const hook = await openHook();
+  expect(hook.result.current.pendingCheck).toBe(false);
+  await act(async () => { await hook.result.current.confirm(); });
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  expect((await loadLocalSessions())[0]?.confirmations).toEqual([]);
+});
+
+it('自動停止event/noticeは元sessionのUIDを保持する', async () => {
+  await startLocalSession(START_AT, 'seed', true, 'user-a');
   jest.setSystemTime(START_AT + 71 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
-  const expected = { stoppedAt: START_AT + 60 * 60_000, ...(uid === undefined ? {} : { uid }) };
+  const expected = { stoppedAt: START_AT + 60 * 60_000, uid: 'user-a' };
   expect(hook.result.current.autoStopNotice).toEqual(expected);
   expect(await loadAutoStopNotice()).toEqual(expected);
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
-    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + 60 * 60_000,
-    ...(uid === undefined ? {} : { uid }),
+    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + 60 * 60_000, uid: 'user-a',
+  });
+});
+
+it('legacy(uidの無い)計測中セッションは自動停止の対象にならない(problem P-179)', async () => {
+  await startLocalSession(START_AT, 'seed', true);
+  jest.setSystemTime(START_AT + 71 * 60_000);
+  mockGetCurrentUid.mockReturnValue('user-a');
+  const hook = await openHook();
+  expect(hook.result.current.autoStopNotice).toBeNull();
+  expect(hook.result.current.isRunning).toBe(false);
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  expect((await loadLocalSessions())[0]).toEqual({
+    startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations: [],
   });
 });
 
@@ -165,14 +215,24 @@ it('session保存await中にUID変更でも保存UIDを改変せず、native/sta
   }
 });
 
-it.each(['user-a', undefined])('確認通知は元session UID %pのみを使い現在UIDで補完しない', async (uid) => {
-  await startLocalSession(START_AT, 'seed', true, uid);
+it('確認通知は元sessionのUIDのみを使う', async () => {
+  await startLocalSession(START_AT, 'seed', true, 'user-a');
   mockGetCurrentUid.mockReturnValue('user-a');
   await openHook();
   await waitFor(() => expect(mockScheduleNotification).toHaveBeenCalledWith(
-    START_AT + 60 * 60_000, uid,
+    START_AT + 60 * 60_000, 'user-a',
   ));
-  expect((await loadLocalSessions())[0]?.uid).toBe(uid);
+  expect((await loadLocalSessions())[0]?.uid).toBe('user-a');
+});
+
+it('legacy(uidの無い)計測中セッションは確認通知の予約対象にならない(problem P-179)', async () => {
+  await startLocalSession(START_AT, 'seed', true);
+  mockGetCurrentUid.mockReturnValue('user-a');
+  await openHook();
+  expect(mockScheduleNotification).not.toHaveBeenCalled();
+  expect((await loadLocalSessions())[0]).toEqual({
+    startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations: [],
+  });
 });
 
 describe('normal producer gate', () => {
@@ -381,7 +441,7 @@ describe('P077 public ownership', () => {
   );
 
   it.each(['stop', 'confirm'] as const)(
-    'legacy %s under Auth B preserves undefined ownership',
+    'legacy %s is ignored regardless of the logged-in account (problem P-179)',
     async (operation) => {
       await startLocalSession(START_AT, 'legacy', operation === 'confirm');
       if (operation === 'confirm') jest.setSystemTime(START_AT + 65 * 60_000);
@@ -391,33 +451,33 @@ describe('P077 public ownership', () => {
       jest.clearAllMocks();
       await act(async () => { await hook.result.current[operation](); });
       const stored = (await loadLocalSessions())[0];
-      expect(stored).not.toHaveProperty('uid');
-      expect(mockEnqueue).toHaveBeenCalledTimes(1);
-      const [event, lease] = mockEnqueue.mock.calls[0];
-      expect(event).toEqual({
-        sessionId: 'legacy',
-        action: operation,
-        clientTimeMs: START_AT + (operation === 'confirm' ? 65 * 60_000 : 0),
+      expect(stored).toEqual({
+        startAt: START_AT, stopAt: null, sessionId: 'legacy',
+        checkEnabled: operation === 'confirm', confirmations: [],
       });
-      expect(event).not.toHaveProperty('uid');
-      expect(lease).toBeDefined();
-      expect(() => lease.assertCurrentUid()).toThrow('expired-lease');
-      if (operation === 'stop') expect(stored.stopAt).toBe(START_AT);
-      else expect(stored.confirmations).toEqual([START_AT + 65 * 60_000]);
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(hook.result.current.isRunning).toBe(false);
     },
   );
 
-  it('start with an existing legacy active session has no mutation effects', async () => {
+  it('start succeeds for the current account even with an existing legacy active session (problem P-179)', async () => {
     await startLocalSession(START_AT, 'legacy', false);
     const hook = await openHook();
     await finishStartup();
-    const before = await loadLocalSessions();
     mockGetCurrentUid.mockReturnValue('user-b');
     jest.clearAllMocks();
     await act(async () => { await hook.result.current.start(); });
-    expect(await loadLocalSessions()).toEqual(before);
-    expect((await loadLocalSessions())[0]).not.toHaveProperty('uid');
-    expectNoMutationEffects();
+    const sessions = await loadLocalSessions();
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]).toEqual({
+      startAt: START_AT, stopAt: null, sessionId: 'legacy', checkEnabled: false, confirmations: [],
+    });
+    expect(sessions[1]).toMatchObject({ uid: 'user-b', stopAt: null });
+    expect(hook.result.current.isRunning).toBe(true);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: 'user-b', action: 'start' }),
+      expect.anything(),
+    );
   });
 });
 
@@ -517,8 +577,6 @@ describe('background timer gate', () => {
   it.each([
     { mode: 'launch', uid: 'user-a' },
     { mode: 'listener', uid: 'user-a' },
-    { mode: 'launch', uid: undefined },
-    { mode: 'listener', uid: undefined },
   ] as const)('$mode confirmation preserves owner $uid and holds its lease', async ({ mode, uid }) => {
     await startLocalSession(START_AT, 'confirm-seed', true, uid);
     jest.setSystemTime(START_AT + 65 * 60_000);
@@ -543,11 +601,9 @@ describe('background timer gate', () => {
       const [event, lease] = mockEnqueue.mock.calls[0];
       expect(event).toEqual({
         sessionId: 'confirm-seed', action: 'confirm',
-        clientTimeMs: START_AT + 65 * 60_000,
-        ...(uid === undefined ? {} : { uid }),
+        clientTimeMs: START_AT + 65 * 60_000, uid,
       });
       expect((await loadLocalSessions())[0]?.uid).toBe(uid);
-      if (uid === undefined) expect(event).not.toHaveProperty('uid');
       expect(lease).toBeDefined();
       if (mode === 'launch') expect(mockFlush.mock.calls[0][0]).toBe(lease);
       expect(hook.result.current.pendingCheck).toBe(false);
@@ -568,6 +624,31 @@ describe('background timer gate', () => {
       }
     }
   });
+
+  it.each(['launch', 'listener'] as const)(
+    '%s confirmation ignores a legacy (uid-less) active session (problem P-179)',
+    async (mode) => {
+      await startLocalSession(START_AT, 'confirm-seed', true);
+      jest.setSystemTime(START_AT + 65 * 60_000);
+      if (mode === 'launch') {
+        notifications().consumeLastStudyCheckConfirmOnLaunch.mockReturnValueOnce({
+          respondedAtMs: Date.now(),
+        });
+        await openHook();
+        await idle();
+      } else {
+        await openHook();
+        await idle();
+        jest.clearAllMocks();
+        await act(async () => { respond(); });
+        await idle();
+      }
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect((await loadLocalSessions())[0]).toEqual({
+        startAt: START_AT, stopAt: null, sessionId: 'confirm-seed', checkEnabled: true, confirmations: [],
+      });
+    },
+  );
 
   it.each(['startup', 'foreground', 'listener', 'autostop', 'dismiss'] as const)(
     '%s refuses a known foreign owner before mutation effects',

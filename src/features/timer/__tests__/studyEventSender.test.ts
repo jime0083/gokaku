@@ -84,6 +84,16 @@ describe('studyEventSender(5-1b-2)', () => {
     ]);
   });
 
+  it('uidの無い(legacy)eventは送信せず、列からも消さない(problem P-179)', async () => {
+    await appendStudyEvent({ ...BASE_EVENT, idempotencyKey: 'legacy-event' });
+    await flushStudyEventQueue();
+    expect(mockCallable).not.toHaveBeenCalled();
+    const queued = await loadStudyEventQueue();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).not.toHaveProperty('uid');
+    expect(queued[0]).toMatchObject({ idempotencyKey: 'legacy-event' });
+  });
+
   it('同じUIDならowned eventを送り、成功分だけ除去する', async () => {
     mockGetCurrentUid.mockReturnValue('user-a');
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
@@ -149,6 +159,23 @@ describe('studyEventSender(5-1b-2)', () => {
     expect(AsyncStorage.getItem).toBe(originalGetItem);
   });
 
+  it('先頭が別UID・legacyでも、後ろの本人のeventは送られ、先頭は送らず消さずに残る(problem P-180)', async () => {
+    mockGetCurrentUid.mockReturnValue('user-a');
+    await appendStudyEvent({ ...BASE_EVENT, uid: 'user-b', idempotencyKey: 'other' });
+    await appendStudyEvent({ ...BASE_EVENT, idempotencyKey: 'legacy' });
+    await appendStudyEvent({ ...BASE_EVENT, uid: 'user-a', idempotencyKey: 'owned' });
+    mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
+
+    await flushStudyEventQueue();
+
+    expect(mockCallable).toHaveBeenCalledTimes(1);
+    expect(mockCallable).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'session-1', idempotencyKey: 'owned' }),
+    );
+    const remaining = await loadStudyEventQueue();
+    expect(remaining.map((event) => event.idempotencyKey)).toEqual(['other', 'legacy']);
+  });
+
   it('本人分の次にある別UID eventを送信・除去しない', async () => {
     mockGetCurrentUid.mockReturnValue('user-a');
     await appendStudyEvent({ ...BASE_EVENT, uid: 'user-a', idempotencyKey: 'a' });
@@ -162,7 +189,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('送信に成功すると列から消える', async () => {
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(mockCallable).toHaveBeenCalledTimes(1);
     expect(mockCallable).toHaveBeenCalledWith(
@@ -180,7 +207,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('start の checkEnabled はハードコードせず、渡された値をそのまま送る(5-2b。5-2a からの申し送り)', async () => {
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
 
-    await enqueueAndSendStudyEvent({ ...BASE_EVENT, checkEnabled: false });
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a', checkEnabled: false });
 
     expect(mockCallable).toHaveBeenCalledWith(expect.objectContaining({ checkEnabled: false }));
   });
@@ -188,7 +215,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('stop・confirm では checkEnabled を送らない', async () => {
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
 
-    await enqueueAndSendStudyEvent({ sessionId: 'session-1', action: 'confirm', clientTimeMs: 2_000 });
+    await enqueueAndSendStudyEvent({ sessionId: 'session-1', action: 'confirm', clientTimeMs: 2_000, uid: 'user-a' });
 
     const sentArg = mockCallable.mock.calls[0][0] as Record<string, unknown>;
     expect(sentArg.action).toBe('confirm');
@@ -198,7 +225,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('送る値に region 指定の getFunctions と recordStudyEvent 向けの httpsCallable を使う', async () => {
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(mockConnectFirebaseEmulatorsIfNeeded).toHaveBeenCalled();
     expect(mockGetFunctions).toHaveBeenCalledWith({}, 'asia-northeast1');
@@ -208,7 +235,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('失敗(通信エラーなど)すると列に残り、次の機会(flushStudyEventQueue)に送り直される', async () => {
     mockCallable.mockRejectedValueOnce({ code: 'unavailable', message: 'network error' });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     const queued = await loadStudyEventQueue();
     expect(queued).toHaveLength(1);
@@ -224,7 +251,7 @@ describe('studyEventSender(5-1b-2)', () => {
 
   it('再送のときも最初と同じ idempotencyKey を使う', async () => {
     mockCallable.mockRejectedValueOnce({ code: 'internal' });
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     const firstIdempotencyKey = (await loadStudyEventQueue())[0]?.idempotencyKey;
     expect(typeof firstIdempotencyKey).toBe('string');
@@ -239,7 +266,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('入力が不正・目標が見つからない(invalid-argument)場合は列から外れ、送り直されない', async () => {
     mockCallable.mockRejectedValue({ code: 'invalid-argument', details: { reason: 'goal-not-found' } });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(await loadStudyEventQueue()).toEqual([]);
 
@@ -254,7 +281,9 @@ describe('studyEventSender(5-1b-2)', () => {
       details: { reason: 'confirmation-limit-exceeded' },
     });
 
-    await enqueueAndSendStudyEvent({ sessionId: 'session-1', action: 'confirm', clientTimeMs: 2_000 });
+    await enqueueAndSendStudyEvent({
+      sessionId: 'session-1', action: 'confirm', clientTimeMs: 2_000, uid: 'user-a',
+    });
 
     expect(await loadStudyEventQueue()).toEqual([]);
 
@@ -268,7 +297,7 @@ describe('studyEventSender(5-1b-2)', () => {
       details: { reason: 'rate-limited' },
     });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(await loadStudyEventQueue()).toHaveLength(1);
     expect(mockCallable).toHaveBeenCalledTimes(1);
@@ -286,7 +315,7 @@ describe('studyEventSender(5-1b-2)', () => {
       details: { reason: 'some-unknown-reason' },
     });
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(await loadStudyEventQueue()).toHaveLength(1);
     expect(mockCallable).toHaveBeenCalledTimes(1);
@@ -301,7 +330,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('目標の ID が取れない(未ログイン・目標なし)場合は送らずに列に残す', async () => {
     mockFetchActiveGoalId.mockResolvedValue(null);
 
-    await enqueueAndSendStudyEvent(BASE_EVENT);
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
 
     expect(mockCallable).not.toHaveBeenCalled();
     expect(await loadStudyEventQueue()).toHaveLength(1);
@@ -310,7 +339,7 @@ describe('studyEventSender(5-1b-2)', () => {
   it('同時に2回送り直しが走らない(2回目は何もしない)', async () => {
     // enqueueAndSendStudyEvent を経由せず列に直接積む(flushStudyEventQueue の呼び出し回数を
     // この2回だけに限定して確かめるため)
-    await appendStudyEvent({ ...BASE_EVENT, idempotencyKey: 'key-1' });
+    await appendStudyEvent({ ...BASE_EVENT, uid: 'user-a', idempotencyKey: 'key-1' });
     mockCallable.mockResolvedValue({ data: { status: 'recorded' } });
 
     // flushStudyEventQueue は最初の await に達するまで同期的に実行されるため、
