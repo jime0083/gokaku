@@ -55,7 +55,7 @@
     "emulators": "npm --prefix functions run build && firebase emulators:start",
     "test:functions": "npm --prefix functions run build && firebase emulators:exec --only functions,firestore,auth \"npm --prefix functions test\"",
     "test:rules": "firebase emulators:exec --only firestore \"jest -c jest.rules.config.js\"",
-    "test:swift": "swift test --package-path native-tests/gokaku-shared-tests",
+    "test:swift": "swift test --package-path native-tests/gokaku-shared-tests; status=$?; node scripts/cleanup-swift-test-prefs.js; exit $status",
     "e2e": "node scripts/e2e.js"
   },
   "private": true,

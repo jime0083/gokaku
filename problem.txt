@@ -2477,9 +2477,10 @@
 
 ## P-183: Swift の溜め場所のテストを流すたびに ~/Library/Preferences に空の設定ファイルが残る
 - 記録日: 2026-11-18
-- 状態: 修正中(8-6e-2a の実装中に発見。low)
+- 状態: 解決済み(2026-11-19。8-6e-3)
 - 発生箇所: native-tests/gokaku-shared-tests の StudySyncQueueTests(CFPreferences にテスト専用の一時識別子で書く)
 - 問題内容: テストの後片付け(値を nil にして同期・ファイル削除)の後も、macOS の cfprefsd がプロセス終了後に非同期で書き戻すため、~/Library/Preferences に中身が空(42バイト)の gokaku-shared-tests.StudySyncQueue.<UUID>.plist が実行ごとに残る。本番の識別子のファイルは作られない。同じ性質の古い残骸(test.gokaku.*・gokaku.c1.test.*・com.gokaku.p060.*。2026-10-16〜19 付)も既にある
 - 影響: 害はないが、開発者の Mac にファイルが増え続ける
 - 対応方針(2026-11-18 ユーザー決定): npm run test:swift の最後に、名前が gokaku-shared-tests. で始まる空のファイルだけを消す。古い残骸(test.gokaku.*・gokaku.c1.test.*・com.gokaku.p060.*。すべて42バイトの空)11個は 2026-11-18 に main が確認して削除済み
 - 切り出したタスク: 8-6e-3
+- 解決(2026-11-19): 8-6e-3 レビュー PASS。npm run test:swift の最後に gokaku-shared-tests.*.plist だけを消す後片付けを追加(cfprefsd の書き戻しが最大20〜25秒遅れるため5秒×6回)

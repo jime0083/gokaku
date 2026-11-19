@@ -1176,10 +1176,11 @@ Phase 8: リリース準備
     内容: StudySyncKeychain に accessGroup・サービス名を外から渡せる注入口を足す(省略時は今と同じ本番の値)。テストでは一時の値を使い、保存・読み出し・期限・作り直し・削除(失効)を XCTest で確かめる。本物の Keychain の本番の項目を作らない・消さない
     完了条件: (1) 本番の呼び出しが今と同じ値を使うこと(差分で確認) (2) 保存・読み出し・削除のテスト (3) 期限・作り直しの判定のテスト (4) テスト後に一時の項目が残らないこと (5) npm run test:swift・npm test・typecheck・lint と iOS のビルドが通る
 
-[ ] 8-6e-3 Swift のテスト後に空の設定ファイルを消す(problem P-183)
+[x] 8-6e-3 Swift のテスト後に空の設定ファイルを消す(problem P-183)
     ※開始前確認: 8-6e-2a 完了(溜め場所のテストが確定してから)
     内容: npm run test:swift の最後に、~/Library/Preferences の名前が gokaku-shared-tests. で始まる plist だけを消す処理を足す(cfprefsd の書き戻しを待つ短い待ちを含めてよい)。テストが失敗した場合も後片付けは行い、テストの失敗はそのまま失敗として返す。ほかのファイルには触れない
     完了条件: (1) npm run test:swift の後に gokaku-shared-tests.* のファイルが残らない (2) ほかのファイル(本番の識別子を含む)を消さないことを、消す対象の条件で確認 (3) テストが失敗したときも終了コードが失敗のまま (4) npm test・typecheck・lint が通る
+    ※完了(2026-11-19): レビュー PASS。scripts/cleanup-swift-test-prefs.js(~/Library/Preferences 直下の gokaku-shared-tests.*.plist だけを5秒×6回消す。サブフォルダ・シンボリックリンクは対象外)、test:swift は終了コードを保ったまま後片付け。2回の実行とも直後・35秒後に残存0。test:swift は約30秒長くなる
 
 [ ] 8-6f Phase 5・6 の E2E(problem P-170)
     ※開始前確認: P-151(Phase 7 の E2E が起動しない)の原因が分かっていること
