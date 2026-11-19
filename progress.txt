@@ -206,11 +206,12 @@ Phase 3: オンボーディング・認証
     ※完了(2026-10-09): レビューPASS(@react-native-firebase 26.4.0、useFrameworks dynamic(rnfirebase.io の Expo 手順)、Emulator 専用のダミー plist(config/GoogleService-Info.emulator.plist)。
       SE の開発ビルドから Auth/Firestore Emulator への読み書きを REST で独立確認。本番 plist への切り替えは 3-5b(W13 後))
 
-[ ] 3-5b-1 Sign in with Apple でのログインの処理(画面には未接続)  【セキュリティ確認】
+[x] 3-5b-1 Sign in with Apple でのログインの処理(画面には未接続)  【セキュリティ確認】
     ※2026-11-18 大きさの確認で 3-5b を 3-5b-1〜3 に分割。W3・W4・W13 完了済み(W13 は 2026-11-06)
     ※開始前に調べること: 既存の src/features/account/appleAccountAdapter.ts(アカウント削除の本人確認用)・src/config/firebase.ts・users/{uid} を今どこで作っているか(3-5c-1 の保存処理・履歴の初期化 Callable)
     内容: expo-apple-authentication で Apple の認証を受け、nonce 付きで Firebase Auth にログインする処理(src/features 側)。キャンセル・失敗・通信不可を区別して返す(requirements 4-1)。既存の users/{uid} があるか(登録済みの目標があるか)を調べる関数。users の作成は「OK、登録する」の流れ(3-5c-2)で既存の保存処理が行うなら新しく作らない(作る場合はルールも)。開発ビルドでは Emulator の Auth につながる
     完了条件: (1) 成功・キャンセル・失敗・通信不可のテスト(Apple・Firebase はモック) (2) nonce を生成して照合に使うテスト (3) 登録済みかどうかの判定のテスト(Emulator) (4) users のルールが本人のみであることのテストが緑 (5) npm test・test:rules・typecheck・lint
+    ※完了(2026-11-19): review・security とも PASS。appleSignIn(nonce: ハッシュを Apple・生の値を Firebase、キャンセル ERR_REQUEST_CANCELED・通信不可 auth/network-request-failed・失敗)、accountRegistrationCheck(activeGoalId の有無。読み取り失敗は未登録と取り違えない)。users 作成・デバイストークン発行はしない。申し送り(3-5b-2): エラーの cause に元のエラーを持つので、画面側でログ・外部送信に cause をそのまま出さない
 
 [ ] 3-5b-2 初回起動画面のログイン導線
     ※開始前確認: 3-5b-1 完了
