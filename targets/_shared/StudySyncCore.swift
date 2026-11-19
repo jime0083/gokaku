@@ -239,7 +239,11 @@ struct StudySyncQueueItem: Codable {
 
 /// 送れなかった操作を App Group の UserDefaults に溜めておく簡易キュー
 enum StudySyncQueue {
-    private static var preferencesID: CFString {
+    /// 保管場所(CFPreferences のドメイン)の既定値。本番はこの値(App Group の識別子)を使う。
+    /// 各関数の `preferencesID` 引数はテスト専用の注入口(8-6e-2a。problem P-170): 省略時は
+    /// 必ずこの既定値になり、本番の呼び出し(StudySyncAPI 等、引数を渡していない箇所)の動きは
+    /// 変わらない。本物の App Group の設定に書きたくないテストは、一時の識別子を明示的に渡すこと
+    static var defaultPreferencesID: CFString {
         StudySyncConstants.appGroupIdentifier as CFString
     }
 
@@ -248,15 +252,18 @@ enum StudySyncQueue {
 
     /// 末尾に積む。上限(maxItems)を超えたら、最も古いものから捨てる(古い順に並んでいる前提。5-3c-6)
     @discardableResult
-    static func enqueue(_ item: StudySyncQueueItem) -> Bool {
+    static func enqueue(
+        _ item: StudySyncQueueItem,
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
+    ) -> Bool {
         guard let data = try? JSONEncoder().encode(item),
-            var items = synchronizedRawItems()
+            var items = synchronizedRawItems(preferencesID: preferencesID)
         else { return false }
         items.append(data)
         if items.count > maxItems {
             items.removeFirst(items.count - maxItems)
         }
-        return writeAndVerify(items)
+        return writeAndVerify(items, preferencesID: preferencesID)
     }
 
     /// キューの内容を全て読み出す(空にはしない。読み込めない項目は捨てる。既存の動き)。
@@ -266,60 +273,67 @@ enum StudySyncQueue {
     /// 対象ですらない項目までキューから消えてしまう(実機の確認で再現した)。
     /// そのため読み出し(peekAll)と置き換え(replaceAll)を分離し、StudySyncAPI.flush が
     /// 計算を終えた最後に1回だけ replaceAll で書き戻す形にする(book 木に途中経過を書かない)
-    static func peekAll() -> [StudySyncQueueItem] {
-        decodedItems()
+    static func peekAll(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> [StudySyncQueueItem] {
+        decodedItems(preferencesID: preferencesID)
     }
 
     /// キューの内容を丸ごと置き換える(1回の書き込み)。上限(maxItems)を超えたら、
     /// 最も古いものから捨てる(渡された配列が古い順に並んでいる前提)
     @discardableResult
-    static func replaceAll(_ items: [StudySyncQueueItem]) -> Bool {
+    static func replaceAll(
+        _ items: [StudySyncQueueItem],
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
+    ) -> Bool {
         var trimmed = items
         if trimmed.count > maxItems {
             trimmed.removeFirst(trimmed.count - maxItems)
         }
         let encoded = trimmed.compactMap { try? JSONEncoder().encode($0) }
-        return writeAndVerify(encoded)
+        return writeAndVerify(encoded, preferencesID: preferencesID)
     }
 
-    static func count() -> Int {
-        rawItems().count
+    static func count(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> Int {
+        rawItems(preferencesID: preferencesID).count
     }
 
     /// 「トークンを待つ」印が付いている件数(キューを空にせずに数えるだけ。確認画面での表示用。5-3c-6)
-    static func waitingForTokenCount() -> Int {
-        decodedItems().filter(\.waitingForToken).count
+    static func waitingForTokenCount(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> Int {
+        decodedItems(preferencesID: preferencesID).filter(\.waitingForToken).count
     }
 
-    private static func decodedItems() -> [StudySyncQueueItem] {
-        rawItems().compactMap { try? JSONDecoder().decode(StudySyncQueueItem.self, from: $0) }
-    }
-
-    private static func rawItems() -> [Data] {
-        synchronizedRawItems() ?? []
-    }
-
-    /// 呼び出し元の操作lease内で、別プロセスの最後の書き込みを読み直す。
-    /// 同期失敗を空キューとして書き戻さないため、flushにはnilを伝える。
-    static func peekAllSynchronizedUnlocked() -> [StudySyncQueueItem]? {
-        synchronizedRawItems()?.compactMap {
+    private static func decodedItems(preferencesID: CFString) -> [StudySyncQueueItem] {
+        rawItems(preferencesID: preferencesID).compactMap {
             try? JSONDecoder().decode(StudySyncQueueItem.self, from: $0)
         }
     }
 
-    private static func synchronizedRawItems() -> [Data]? {
+    private static func rawItems(preferencesID: CFString) -> [Data] {
+        synchronizedRawItems(preferencesID: preferencesID) ?? []
+    }
+
+    /// 呼び出し元の操作lease内で、別プロセスの最後の書き込みを読み直す。
+    /// 同期失敗を空キューとして書き戻さないため、flushにはnilを伝える。
+    static func peekAllSynchronizedUnlocked(
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
+    ) -> [StudySyncQueueItem]? {
+        synchronizedRawItems(preferencesID: preferencesID)?.compactMap {
+            try? JSONDecoder().decode(StudySyncQueueItem.self, from: $0)
+        }
+    }
+
+    private static func synchronizedRawItems(preferencesID: CFString) -> [Data]? {
         guard CFPreferencesAppSynchronize(preferencesID) else { return nil }
         return (CFPreferencesCopyAppValue(
             StudySyncConstants.pendingQueueKey as CFString, preferencesID
         ) as? [Data]) ?? []
     }
 
-    private static func writeAndVerify(_ items: [Data]) -> Bool {
+    private static func writeAndVerify(_ items: [Data], preferencesID: CFString) -> Bool {
         guard CFPreferencesAppSynchronize(preferencesID) else { return false }
         CFPreferencesSetAppValue(
             StudySyncConstants.pendingQueueKey as CFString, items as CFArray, preferencesID
         )
-        guard let stored = synchronizedRawItems() else { return false }
+        guard let stored = synchronizedRawItems(preferencesID: preferencesID) else { return false }
         return stored == items
     }
 }
@@ -352,7 +366,9 @@ enum StudySyncLastSyncError {
 /// - waitingForToken(reason): 401。アプリが setAuthContext で新しいトークンを保存するまで、
 ///   「トークンを待つ」印を付けてキューに残す(Keychain にトークンが無い場合も同じ扱い。
 ///   どちらも「有効なトークンが無い」という同じ状態のため)
-private enum StudySyncPostResult {
+/// アクセス範囲は internal(8-6e-2a。problem P-170): classifyFailureResponse(internal)の判定結果を
+/// テストから直接検証できるようにするための最小の変更。動きは変えない
+enum StudySyncPostResult: Equatable {
     case success
     case retry(reason: String)
     case discard(reason: String)
@@ -488,7 +504,17 @@ enum StudySyncAPI {
         }
     }
 
-    private static func post(_ event: StudySyncEvent) async -> StudySyncPostResult {
+    /// `transport` はテスト専用の注入口(8-6e-2a。problem P-170 のレビュー差し戻し): 省略時は
+    /// `URLSession.shared.data(for:)` と同じ動き(本番の呼び出し元は全て引数を渡していないため、
+    /// 挙動は変わらない)。実際の通信をせずに「通信エラー(throw)→retry」「HTTP応答→
+    /// classifyFailureResponse の判定」を XCTest で確かめられるようにするための変更で、
+    /// アクセス範囲を internal にした以外はロジックを変えていない
+    static func post(
+        _ event: StudySyncEvent,
+        transport: (URLRequest) async throws -> (Data, URLResponse) = { request in
+            try await URLSession.shared.data(for: request)
+        }
+    ) async -> StudySyncPostResult {
         guard let auth = StudySyncKeychain.readDeviceToken() else {
             // トークンが無い(未発行・ログアウト直後など)のは、401(トークンが無効)と同じ
             // 「有効なトークンが無い」状態なので同じ扱いにする(setAuthContext 後に送り直す)
@@ -519,8 +545,20 @@ enum StudySyncAPI {
         request.setValue("Bearer \(auth.token)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
 
+        return await performRequest(request, transport: transport)
+    }
+
+    /// `post` から通信部分だけを切り出したもの(8-6e-2a。problem P-170 のレビュー差し戻し)。
+    /// Keychain・エンコード・送信先設定の前提は呼び出し元(post)が済ませてから呼ぶ。
+    /// Keychain に一切触れないため、XCTest から直接呼んで通信エラー・HTTP応答の分類を
+    /// 確かめられる(本物の通信・Keychainのどちらにも触れない)。アクセス範囲は internal。
+    /// ロジックは post から移しただけで変えていない
+    static func performRequest(
+        _ request: URLRequest,
+        transport: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> StudySyncPostResult {
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await transport(request)
             guard let http = response as? HTTPURLResponse else {
                 return .retry(reason: "HTTPURLResponseを取得できなかった")
             }
@@ -534,8 +572,10 @@ enum StudySyncAPI {
     }
 
     /// nativeSync(functions/src/nativeSync.ts)のエラー応答を、送り直す・捨てる・トークンを待つに分ける
-    /// (5-3c-6)。応答の形は `{ "error": "<理由>" }`
-    private static func classifyFailureResponse(statusCode: Int, body: Data) -> StudySyncPostResult {
+    /// (5-3c-6)。応答の形は `{ "error": "<理由>" }`。
+    /// アクセス範囲は internal(8-6e-2a。problem P-170): XCTest から直接呼んで再送ルールを確かめるため。
+    /// 動きは変えない
+    static func classifyFailureResponse(statusCode: Int, body: Data) -> StudySyncPostResult {
         switch statusCode {
         case 401:
             // トークンが無い・ハッシュが不一致・期限切れのいずれも 401(nativeSync.ts)。
