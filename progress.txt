@@ -1171,11 +1171,12 @@ Phase 8: リリース準備
     完了条件: (1) 本番の呼び出しが今と同じ保管場所を使うこと(差分で確認) (2) 再送のルールと上限200件のテスト(テスト後に一時の保管場所を消す。本物の App Group の設定に書かない) (3) npm run test:swift・npm test・typecheck・lint が通る (4) iOS のビルド(既存の ios/ に対する xcodebuild のシミュレータ向けビルド。prebuild はしない)が通る
     ※完了(2026-11-19): 2回目のレビューで PASS(1回目 FAIL: 通信エラーの経路が未テスト)、security PASS。StudySyncQueue に preferencesID(既定 = 本番の App Group)、post に transport(既定 = URLSession.shared)、通信部分を performRequest に切り出し、判定を internal に。XCTest +20件(test:swift 54件)、npm test・typecheck・lint・xcodebuild PASS。internal は各ターゲット内のみで、JS から差し替える経路なし
 
-[ ] 8-6e-2b 端末トークンの Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
+[x] 8-6e-2b 端末トークンの Keychain をテストできるようにする(problem P-170)  【セキュリティ確認】
     ※開始前確認: 8-6e-2a 完了
     内容: StudySyncKeychain に accessGroup・サービス名を外から渡せる注入口を足す(省略時は今と同じ本番の値)。テストでは一時の値を使い、保存・読み出し・削除(失効)と、アカウント(uid)との結び付けの判定(inspectForAccountOperation・clear(expectedUid:))を XCTest で確かめる。本物の Keychain の本番の項目を作らない・消さない
     完了条件: (1) 本番の呼び出しが今と同じ値を使うこと(差分で確認) (2) 保存・読み出し・削除のテスト (3) uid との結び付けの判定(別の uid では消さない・読めない等)のテスト (4) テスト後に一時の項目が残らないこと (5) npm run test:swift・npm test・typecheck・lint と iOS のビルドが通る
     ※2026-11-19 修正(main): 30日の期限・残り7日での作り直しの判定は JS 側(src/features/deviceToken/ensureDeviceToken.ts。期限は AsyncStorage に保存)にあり Jest でテスト済み。Swift の Keychain には期限がないため、完了条件(3)を Swift に実在する uid の結び付けの判定に置き換えた(実装担当の指摘による。仕様は変えていない)
+    ※完了(2026-11-19): review・security とも PASS。StudySyncKeychain に serviceName・accessGroup(既定 = 本番値。本番の呼び出しは無変更)、XCTest 13件(test:swift 67件)、一時サービス名・accessGroup nil・必ず削除。本番の Keychain の項目に変化なし
 
 [x] 8-6e-3 Swift のテスト後に空の設定ファイルを消す(problem P-183)
     ※開始前確認: 8-6e-2a 完了(溜め場所のテストが確定してから)

@@ -2254,6 +2254,7 @@
   - StudySyncCore の溜め場所(StudySyncQueue)と Keychain(StudySyncKeychain)は、固定の App Group・accessGroup に直接書くため、そのまま macOS で動かすと実際の設定領域・Keychain に書く恐れがあり実行していない。テストするには注入口の追加(製品コードの変更)が必要。classifyFailureResponse は private でテストから呼べない
   - ios/ は .gitignore・prebuild で再生成されるため、置き場所は ios/ の外(例 native-tests/)がよい
 - 方針決定(2026-11-18 ユーザー): (1) 溜め場所(StudySyncQueue)と Keychain(StudySyncKeychain)は、テストのときだけ保管場所を差し替えられるよう製品コードに注入口を足してテストする(本番は今と同じ場所) (2) ActivityKit を使う部品(ライブアクティビティ・ロック画面の開始/停止・StudySyncAccountOperations)は、シミュレータで動かせる部分を 8-6f の E2E、画面ロック中の操作を W12 の実機確認で確かめ、手順を文書に残す。タスク 8-6e-1・8-6e-2 を切り出し、8-6f に追記
+- 進捗(2026-11-19): 8-6e(検証)・8-6e-1(AccountGate 34件)・8-6e-2a(溜め場所・再送の判定 20件)・8-6e-2b(Keychain 13件)・8-6e-3(後片付け)が完了。npm run test:swift 67件。ActivityKit を使う部品は 8-6f の E2E と W12 の実機確認で確かめる(8-6f は P-151 の原因が分かってから)。状態: 一部解決(8-6f 待ち)
 
 
 ## P-171: レビュー PASS 済みの作業が約2週間コミットされていなかった

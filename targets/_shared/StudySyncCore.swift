@@ -71,24 +71,68 @@ struct StudySyncKeychainError: Error, LocalizedError {
 /// delete を accessible 無しの条件にすることで、古い accessible 値の項目も確実に消してから
 /// add できるため、既存に保存済みの項目の移行(書き込みし直し)は特別な処理なしで次回の
 /// 発行・保存時に自動的に行われる
+///
+/// `serviceName`・`accessGroup` はテスト専用の注入口(8-6e-2b。problem P-170): 省略時は
+/// 必ず本番の値(StudySyncConstants.keychainService・StudySyncConstants.appGroupIdentifier)になり、
+/// 本番の呼び出し(StudyLiveActivityIntent・StudySyncModule 等、引数を渡していない箇所)の動きは
+/// 変わらない。本物の Keychain の本番の項目に一切触れたくないテストは、一時の serviceName を
+/// 明示的に渡すこと。accessGroup は `nil` を渡すと検索条件・書き込み属性から kSecAttrAccessGroup
+/// 自体を外す(entitlement の無い macOS の `swift test` では accessGroup 付きの操作ができないため)
 enum StudySyncKeychain {
-    static func readDeviceToken() -> (uid: String, token: String)? {
-        guard let token = read(account: StudySyncConstants.keychainAccountDeviceToken),
-            let uid = read(account: StudySyncConstants.keychainAccountUid)
+    /// serviceName の既定値(本番はこの値を使う)。各関数の既定引数の表現としても使う
+    /// (8-6e-2b。StudySyncQueue.defaultPreferencesID と同じ考え方: 本番の呼び出しが
+    /// 今と同じ値を使っていることを XCTest で確かめられるようにするための1か所)
+    static var defaultServiceName: String { StudySyncConstants.keychainService }
+
+    /// accessGroup の既定値(本番はこの値を使う)。各関数の既定引数の表現としても使う(8-6e-2b)
+    static var defaultAccessGroup: String { StudySyncConstants.appGroupIdentifier }
+
+    static func readDeviceToken(
+        serviceName: String = StudySyncKeychain.defaultServiceName,
+        accessGroup: String? = StudySyncKeychain.defaultAccessGroup
+    ) -> (uid: String, token: String)? {
+        guard
+            let token = read(
+                account: StudySyncConstants.keychainAccountDeviceToken,
+                serviceName: serviceName, accessGroup: accessGroup
+            ),
+            let uid = read(
+                account: StudySyncConstants.keychainAccountUid,
+                serviceName: serviceName, accessGroup: accessGroup
+            )
         else {
             return nil
         }
         return (uid: uid, token: token)
     }
 
-    static func save(uid: String, token: String) throws {
-        try write(account: StudySyncConstants.keychainAccountUid, value: uid)
-        try write(account: StudySyncConstants.keychainAccountDeviceToken, value: token)
+    static func save(
+        uid: String, token: String,
+        serviceName: String = StudySyncKeychain.defaultServiceName,
+        accessGroup: String? = StudySyncKeychain.defaultAccessGroup
+    ) throws {
+        try write(
+            account: StudySyncConstants.keychainAccountUid, value: uid,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
+        try write(
+            account: StudySyncConstants.keychainAccountDeviceToken, value: token,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
     }
 
-    static func clear() throws {
-        try deleteOrThrow(account: StudySyncConstants.keychainAccountUid)
-        try deleteOrThrow(account: StudySyncConstants.keychainAccountDeviceToken)
+    static func clear(
+        serviceName: String = StudySyncKeychain.defaultServiceName,
+        accessGroup: String? = StudySyncKeychain.defaultAccessGroup
+    ) throws {
+        try deleteOrThrow(
+            account: StudySyncConstants.keychainAccountUid,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
+        try deleteOrThrow(
+            account: StudySyncConstants.keychainAccountDeviceToken,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
     }
 
 
@@ -124,12 +168,30 @@ enum StudySyncKeychain {
         }
     }
 
+    /// 引数なしの形(本番用)。StudySyncAccountOperations のデフォルト引数が
+    /// `StudySyncKeychain.inspectForAccountOperation` を関数参照としてそのまま使うため、
+    /// `() throws -> AccountInspection` という形を保つ必要がある(8-6e-2b)。
+    /// 一時の serviceName・accessGroup で確かめたいテストは、下の
+    /// `inspectForAccountOperation(serviceName:accessGroup:)` を直接呼ぶこと
     static func inspectForAccountOperation() throws -> AccountInspection {
+        try inspectForAccountOperation(
+            serviceName: StudySyncKeychain.defaultServiceName,
+            accessGroup: StudySyncKeychain.defaultAccessGroup
+        )
+    }
+
+    /// テスト専用の注入口付きの形(8-6e-2b。problem P-170)。本番の呼び出しは上の引数なしの形
+    /// (必ずこの既定値と同じ serviceName・accessGroup)を使う
+    static func inspectForAccountOperation(
+        serviceName: String, accessGroup: String?
+    ) throws -> AccountInspection {
         let uid = try readForAccountOperation(
-            account: StudySyncConstants.keychainAccountUid
+            account: StudySyncConstants.keychainAccountUid,
+            serviceName: serviceName, accessGroup: accessGroup
         )
         let token = try readForAccountOperation(
-            account: StudySyncConstants.keychainAccountDeviceToken
+            account: StudySyncConstants.keychainAccountDeviceToken,
+            serviceName: serviceName, accessGroup: accessGroup
         )
         guard let uid else {
             guard token == nil else {
@@ -144,26 +206,36 @@ enum StudySyncKeychain {
     }
 
     @discardableResult
-    static func clear(expectedUid: String) throws -> AccountClearResult {
+    static func clear(
+        expectedUid: String,
+        serviceName: String = StudySyncKeychain.defaultServiceName,
+        accessGroup: String? = StudySyncKeychain.defaultAccessGroup
+    ) throws -> AccountClearResult {
         guard !expectedUid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AccountInspectionError.invalidExpectedUid
         }
-        switch try inspectForAccountOperation() {
+        switch try inspectForAccountOperation(serviceName: serviceName, accessGroup: accessGroup) {
         case .empty:
             return .empty
         case .owned(let uid, _):
             guard uid == expectedUid else { return .otherOwner }
             // token削除に失敗した場合はUIDを残し、再試行の所有証明を保持する。
             try deleteOrThrow(
-                account: StudySyncConstants.keychainAccountDeviceToken
+                account: StudySyncConstants.keychainAccountDeviceToken,
+                serviceName: serviceName, accessGroup: accessGroup
             )
-            try deleteOrThrow(account: StudySyncConstants.keychainAccountUid)
+            try deleteOrThrow(
+                account: StudySyncConstants.keychainAccountUid,
+                serviceName: serviceName, accessGroup: accessGroup
+            )
             return .cleared
         }
     }
 
-    private static func readForAccountOperation(account: String) throws -> String? {
-        var query = baseQuery(account: account)
+    private static func readForAccountOperation(
+        account: String, serviceName: String, accessGroup: String?
+    ) throws -> String? {
+        var query = baseQuery(account: account, serviceName: serviceName, accessGroup: accessGroup)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: AnyObject?
@@ -180,21 +252,26 @@ enum StudySyncKeychain {
         return value
     }
 
-    private static var keychainAccessGroup: String {
-        StudySyncConstants.appGroupIdentifier
-    }
-
-    private static func baseQuery(account: String) -> [CFString: Any] {
-        [
+    /// `accessGroup` が nil の場合は kSecAttrAccessGroup 自体をクエリに含めない
+    /// (entitlement の無い macOS の `swift test` では accessGroup 付きの操作ができないため。8-6e-2b)
+    private static func baseQuery(
+        account: String, serviceName: String, accessGroup: String?
+    ) -> [CFString: Any] {
+        var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: StudySyncConstants.keychainService,
+            kSecAttrService: serviceName,
             kSecAttrAccount: account,
-            kSecAttrAccessGroup: keychainAccessGroup,
         ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup] = accessGroup
+        }
+        return query
     }
 
-    private static func read(account: String) -> String? {
-        var query = baseQuery(account: account)
+    private static func read(
+        account: String, serviceName: String, accessGroup: String?
+    ) -> String? {
+        var query = baseQuery(account: account, serviceName: serviceName, accessGroup: accessGroup)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: AnyObject?
@@ -206,9 +283,11 @@ enum StudySyncKeychain {
     /// 既存の値を削除してから書き込む。delete・add のどちらの OSStatus も確認し、
     /// 失敗時は例外を投げる(以前は戻り値を見ておらず、add が errSecDuplicateItem 等で
     /// 失敗しても古い値が残ったまま成功したかのように扱われていた)
-    private static func write(account: String, value: String) throws {
-        try deleteOrThrow(account: account)
-        var query = baseQuery(account: account)
+    private static func write(
+        account: String, value: String, serviceName: String, accessGroup: String?
+    ) throws {
+        try deleteOrThrow(account: account, serviceName: serviceName, accessGroup: accessGroup)
+        var query = baseQuery(account: account, serviceName: serviceName, accessGroup: accessGroup)
         query[kSecValueData] = value.data(using: .utf8)
         query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(query as CFDictionary, nil)
@@ -218,8 +297,10 @@ enum StudySyncKeychain {
     }
 
     /// 項目が無い(errSecItemNotFound)は正常(初回書き込み時など)。それ以外の失敗は例外にする
-    private static func deleteOrThrow(account: String) throws {
-        let query = baseQuery(account: account)
+    private static func deleteOrThrow(
+        account: String, serviceName: String, accessGroup: String?
+    ) throws {
+        let query = baseQuery(account: account, serviceName: serviceName, accessGroup: accessGroup)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw StudySyncKeychainError(operation: "delete", account: account, status: status)
