@@ -238,12 +238,17 @@ Phase 3: オンボーディング・認証
     ※完了(2026-10-09): レビューPASS・セキュリティPASS(1回目 セキュリティ FAIL(P-021 日付のサーバー側検査なし)→年月日分解で実在日付・登録日=日本時間の今日・試験日>登録日をルールで検査。
       ルールのテスト71件(閏年・月末・形式違い含む)、GoalRejectedByServerError で端末時計のずれを区別)
 
-[ ] 3-5c-2a 登録時の users/{uid} の作成(サーバー)  【セキュリティ確認】
+[x] 3-5c-2a 登録時の users/{uid} の作成(サーバー)  【セキュリティ確認】
     ※開始前確認: 3-5b-1 完了
     ※3-5b-1 の調査で判明: firestore.rules の users は update のみで create がなく、既存の保存処理(saveGoal の履歴初期化)は users/{uid} がないと失敗する
     ※2026-11-23 作り直し(problem P-184。1回目はアプリから直接作るルールにして security FAIL: 削除済みの uid のトークンで作り直せる)。ユーザー決定: サーバーで作る
     内容: Callable(例: ensureUserAccount)で、request.auth の本人の uid について Firebase Auth のアカウントが存在し無効化されていないことを Admin SDK で確かめてから、users/{uid} がなければ { createdAt: サーバー時刻 } で作る(あれば何もしない。トランザクション)。既存の Callable と同じ呼び出し回数の制限・エラー応答の流儀に合わせる。アプリ側の ensureUserDocument はこの Callable を呼ぶ形にする(画面には接続しない)。firestore.rules の users/{uid} の allow create は置かない(1回目で足した create を外す)
     完了条件: (1) 作成・既にあるとき何もしないテスト(Emulator) (2) 未ログイン・Auth のアカウントが存在しない(削除済み)・無効化されたアカウントでは作らないテスト (3) アプリから users/{uid} を直接作れないルールのテスト (4) 作成後に既存の saveGoal(履歴の初期化を含む)が通るテスト (5) npm test・test:rules・test:functions・typecheck・lint
+    ※完了(2026-11-23): 作り直し後 review・security とも PASS。Callable ensureUserAccount(request.auth.uid のみ、Admin の getUser で存在・disabled を確認、トランザクションで createdAt だけ作る)、account-ensure 10/分(requireExistingAccount: false はこれだけ。カウンタは TTL で消える)、users の allow create は撤去。test:rules 629件・test:functions 1864件・npm test・typecheck・lint PASS
+
+[ ] 3-5c-2b アカウント削除の後に users/{uid} をもう一度消す(problem P-186)  【セキュリティ確認】
+    内容: functions/src/account/accountAction.ts の削除の流れで、deleteAuthUser が成功した後にもう一度 users/{uid} を recursiveDelete する(なければ何もしない)。削除の順(データ → Auth)と再試行のしやすさは変えない
+    完了条件: (1) データの削除後・Auth の削除前に users/{uid} が作り直された場合も、削除の完了後に残らないテスト(Emulator) (2) 途中で失敗したときの再試行が今までどおり通るテスト (3) 既存のアカウント削除のテストが PASS (4) npm run test:functions・typecheck・lint
 
 [ ] 3-5c-2 「OK、登録する」からの登録の流れ
     ※開始前確認: 3-5b-1・3-5c-2a 完了必須

@@ -48,9 +48,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await testEnv.clearFirestore();
-  // users/{uid} ドキュメント自体の作成は 3-5b(Sign in with Apple でのユーザー作成)の責務であり、
-  // このルールは update のみを許可する(3-5c-1 の対象は既存ユーザーへの activeGoalId 設定)。
-  // そのため、3-5b が作成済みの状態を bypass で再現してから各テストを実行する
+  // users/{uid} ドキュメント自体の作成は、サーバー(Cloud Functions の ensureUserAccount Callable。3-5c-2a)の
+  // 責務であり、このルールは update のみを許可する(3-5c-1 の対象は既存ユーザーへの activeGoalId 設定)。
+  // ensureUserAccount は Firestore のルールを経由しない(Admin SDK で書く)ため、ここでは
+  // そのサーバー側の作成が完了した状態を bypass で再現してから各テストを実行する
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'users', OWNER_UID), { createdAt: 0 });
   });
@@ -181,7 +182,7 @@ describe('saveGoal(Emulator・実際のルールに対して実行)', () => {
   });
 
   it('既に有効な目標がある場合は ActiveGoalAlreadyExistsError になり、goal を作成しない', async () => {
-    // 3-5b(ユーザー作成)が既に activeGoalId を設定済みの状態を bypass で用意する
+    // ensureUserAccount(サーバー)が既に activeGoalId を設定済みの状態を bypass で用意する
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), 'users', OWNER_UID), { activeGoalId: 'existing-goal' });
     });
@@ -212,7 +213,7 @@ describe('saveGoal(Emulator・実際のルールに対して実行)', () => {
     ).rejects.toThrow();
 
     await testEnv.withSecurityRulesDisabled(async (context) => {
-      // beforeEach で用意した 3-5b 相当の初期ドキュメントから変化していないこと(activeGoalId が追加されていない)
+      // beforeEach で用意した ensureUserAccount 相当の初期ドキュメントから変化していないこと(activeGoalId が追加されていない)
       const userSnapshot = await getDoc(doc(context.firestore(), 'users', OWNER_UID));
       expect(userSnapshot.data()).toEqual({ createdAt: 0 });
     });

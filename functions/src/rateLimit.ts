@@ -27,7 +27,12 @@ import { ensureAdminApp } from './firebaseAdmin';
  * のデプロイ)で反映する(手動作業にしない。5-3b-3)
  */
 
-export type RateLimitKind = 'study-event' | 'purchase-verify' | 'history-initialize' | 'x-notice-ack';
+export type RateLimitKind =
+  | 'study-event'
+  | 'purchase-verify'
+  | 'history-initialize'
+  | 'x-notice-ack'
+  | 'account-ensure';
 
 /** 種類ごとの1分あたりの呼び出し回数の上限(requirements 3-2。2026-10-10 決定の目安をそのまま採用) */
 export const RATE_LIMITS: Readonly<Record<RateLimitKind, number>> = {
@@ -37,6 +42,9 @@ export const RATE_LIMITS: Readonly<Record<RateLimitKind, number>> = {
   'history-initialize': 10,
   // 本人の通知既読API専用。既存kindとは別の枠で数える。
   'x-notice-ack': 10,
+  // users/{uid} の初回作成(ensureUserAccount。3-5c-2a)専用。新規登録の直前は users/{uid} が
+  // まだ存在しないのが正常なケースなので、requireExistingAccount: false で数える(下記)。
+  'account-ensure': 10,
 };
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -73,19 +81,36 @@ export function rateLimitDocPath(uid: string, kind: RateLimitKind, nowMs: number
   return `rateLimits/${uid}_${kind}_${rateLimitMinuteBucket(nowMs)}`;
 }
 
+export type EnforceRateLimitOptions = {
+  /**
+   * 既定は true(P-055: カウンタの書込も必ず users/{uid} の存在・削除中でないことを同じtransaction内で
+   * 確認する)。users/{uid} がまだ存在しないことこそが正常なケース(account-ensure。3-5c-2a の
+   * ensureUserAccount)では false を渡し、account guard を経由しない
+   */
+  requireExistingAccount?: boolean;
+};
+
 /**
  * uid・kind ごとに1分あたりの呼び出し回数を数える。上限を超えていれば RateLimitExceededError を投げ、
  * カウンタは増やさない。上限に達していなければカウンタを1増やして(無ければ1件目として作って)正常に戻る
  */
-export async function enforceRateLimit(uid: string, kind: RateLimitKind, deps: RateLimitDeps): Promise<void> {
+export async function enforceRateLimit(
+  uid: string,
+  kind: RateLimitKind,
+  deps: RateLimitDeps,
+  options: EnforceRateLimitOptions = {},
+): Promise<void> {
   ensureAdminApp();
   const db = getFirestore();
   const nowMs = deps.now();
   const limit = RATE_LIMITS[kind];
   const ref = db.doc(rateLimitDocPath(uid, kind, nowMs));
+  const requireExistingAccount = options.requireExistingAccount ?? true;
 
   const exceeded = await db.runTransaction(async (tx) => {
-    await getWritableAccount(tx, db.doc(`users/${uid}`));
+    if (requireExistingAccount) {
+      await getWritableAccount(tx, db.doc(`users/${uid}`));
+    }
     const snap = await tx.get(ref);
     const count = snap.exists ? ((snap.get('count') as number | undefined) ?? 0) : 0;
     if (count >= limit) {

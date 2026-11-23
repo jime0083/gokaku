@@ -2488,13 +2488,15 @@
 
 ## P-184: users/{uid} の作成ルールで、削除済みアカウントの uid が文書を作り直せる
 - 記録日: 2026-11-23
-- 状態: 修正中(3-5c-2a のセキュリティ確認で FAIL)
+- 状態: 解決済み(2026-11-23。3-5c-2a)
 - 発生箇所: firestore.rules の users/{uid} の allow create(3-5c-2a で追加。本人・createdAt だけ・request.time を確認)
 - 問題内容: create のルールは「本人の uid か」と「形」しか見ず、その uid がアカウント削除済みかを確かめない。削除の流れ(functions/src/account/accountAction.ts: deleteRelatedData → deleteAuthUser)の後も、既に発行済みの ID トークンは Firestore のルールの評価では有効期限(通常1時間)まで使えるため、改造したクライアントなどから users/{uid} を作り直せる。一度作り直すと canWriteUserData(exists(users/{uid}))が真になり、目標などを再び書ける。P-055(親の削除後の再作成を拒否)で塞いだ穴が、親の文書自身の create という新しい入口で再び開く
 - 再現: セキュリティ担当が Emulator で、users/{uid} がない状態から同じ uid のトークンで setDoc(users/{uid}, {createdAt: serverTimestamp()}) が成功することを確認
 - 原因: 削除済みかどうかを示す情報が、アプリから直接作る経路のルールで参照できない
 - 対応方針(2026-11-23 ユーザー決定): users/{uid} はサーバーの Callable が、Firebase Auth のアカウントが存在する(削除されていない)ことを確かめてから作る。アプリから直接作るルールは置かない。削除の記録は残さない(requirements 4-1)
 - 切り出したタスク: 3-5c-2a(作り直し)
+- 解決(2026-11-23): 3-5c-2a の作り直しで、users/{uid} の作成をサーバーの Callable(Auth のアカウントの存在・disabled を確認)に移し、ルールの allow create を撤去。review・security PASS
+
 
 ## P-185: 本番のビルドで APP_ENV=production を付け忘れると、Emulator 用のダミー設定のまま作られる
 - 記録日: 2026-11-23
@@ -2506,8 +2508,9 @@
 
 ## P-186: アカウント削除の途中(データの削除後・Auth の削除前)に ensureUserAccount が呼ばれると、空の users/{uid} が残る
 - 記録日: 2026-11-23
-- 状態: 調査中(3-5c-2a 作り直しの実装・レビューで指摘。low)
+- 状態: 修正中(3-5c-2a 作り直しの実装・レビューで指摘。low)
 - 発生箇所: functions/src/account/accountAction.ts の削除の順(deleteRelatedData で users/{uid} を recursiveDelete → deleteAuthUser)と、新しい ensureUserAccount(Auth のアカウントがあれば users/{uid} を作る)
 - 問題内容: 2つの処理の間のごく短い時間に本人が ensureUserAccount を呼ぶと、Auth のアカウントはまだあるため createdAt だけの users/{uid} が作られ、Auth の削除後も残る。残っている間は、まだ有効期限内の ID トークンで canWriteUserData(exists(users/{uid}))を通る書き込みが可能になる(過去のデータは戻らない。他人のデータには関係しない)
-- 対応方針: (未定)案: Auth の削除が終わった後に users/{uid} をもう一度消す / 削除の順を入れ替える(ただし Auth を先に消すと、データの削除に失敗したときに再試行できなくなる)
-- 切り出したタスク: (未定)
+- 深刻度(2026-11-23 security): 本人だけ・狭い時間。X・課金・端末トークンは先に失効済みのため、Firestore への直接の書き込みだけが有効期限まで可能になり、そのデータは消されずに残る
+- 対応方針(security の意見を採用): Auth の削除が成功した後に users/{uid} をもう一度 recursiveDelete する(順番の入れ替えは再試行できなくなるので採らない)
+- 切り出したタスク: 3-5c-2b

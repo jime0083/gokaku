@@ -205,6 +205,20 @@ describe('history initialization production factory / real Firestore Emulator', 
     expect(await dump(ref)).toEqual(saved);
     expect((await db().doc(rateLimitDocPath(ref.id, 'history-initialize', NOW)).get()).get('count')).toBe(2);
   });
+  // 3-5c-2a: ensureUserDocument(src/features/account)が作る形(createdAt のみ)の users/{uid} でも、
+  // saveGoal の履歴初期化(prepareHistory が呼ぶこのCallableの本体)が通ることを確かめる。
+  // 作成前(文書が存在しない)は既存のテスト(initial rate transaction refuses missing)で
+  // AccountWriteBlockedError('missing') になることを確認済み
+  test('3-5c-2a: createdAt だけの新規登録ユーザーでも初期化できる', async () => {
+    const ref = await user({ createdAt: Timestamp.now() });
+    expect(await run(ref.id)).toEqual({ status: 'initialized' });
+    const saved = await dump(ref);
+    expect(saved.data).toEqual({
+      createdAt: expect.any(Timestamp), xPostEnabled: false, xLinked: false, subscription: null,
+      judgementHistoryStartedAt: expect.any(Timestamp),
+      judgementRevisions: { goal: 1, settings: 1, xLink: 1, subscription: 1 },
+    });
+  });
   // Two real concurrent Firestore transactions on the same document can retry through the
   // Admin SDK's ABORTED/code10 backoff beyond Jest's default 5000ms (observed up to ~3.4s
   // locally; measured timeouts for the structurally identical pattern elsewhere; P-176).
@@ -263,7 +277,9 @@ describe('history initialization production factory / real Firestore Emulator', 
     expect(await dump(ref)).toEqual(before);
   });
   test('history kind is 10/min; existing kind limits remain 60/10', async () => {
-    expect(RATE_LIMITS).toEqual({ 'study-event': 60, 'purchase-verify': 10, 'history-initialize': 10, 'x-notice-ack': 10 });
+    expect(RATE_LIMITS).toEqual({
+      'study-event': 60, 'purchase-verify': 10, 'history-initialize': 10, 'x-notice-ack': 10, 'account-ensure': 10,
+    });
     const ref = await user();
     const other = await user();
     for (let i = 0; i < 10; i += 1) await run(ref.id);

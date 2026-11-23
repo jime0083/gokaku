@@ -7,7 +7,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, setLogLevel, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, setLogLevel, writeBatch } from 'firebase/firestore';
 
 import { addDays, toJstDateKey } from '@shared/index';
 
@@ -15,6 +15,8 @@ import { addDays, toJstDateKey } from '@shared/index';
 const PROJECT_ID = `demo-gokaku-rules-${process.pid}-${Date.now()}`;
 const OWNER_UID = 'owner-uid';
 const OTHER_UID = 'other-uid';
+// users.rules.test.ts の共通 beforeEach が作らない uid(3-5c-2a の作成テスト用。新規登録を想定する)
+const NEW_UID = 'new-user-uid';
 
 let testEnv: RulesTestEnvironment;
 
@@ -174,6 +176,56 @@ describe('users/{uid} の書き込み(本人の目標・設定)', () => {
     await assertFails(
       setDoc(doc(db, 'users', OWNER_UID), { activeGoalId: 'goal-1' }, { merge: true }),
     );
+  });
+});
+
+// 3-5c-2a(作り直し。problem P-184): users/{uid} の初回作成はアプリから直接できない。
+// サーバー(Cloud Functions の ensureUserAccount Callable)が、Firebase Auth のアカウントが
+// 存在する(削除されていない)ことを確かめてから作る(requirements 4-1)。
+// 削除済みの uid でも、発行済みの ID トークンで create できてしまう穴(P-184)を防ぐため、
+// 本人であっても・どんな内容であっても create は常に拒否されることを確認する
+describe('users/{uid} の作成はアプリから直接できない(3-5c-2a 作り直し。problem P-184)', () => {
+  it('本人でも createdAt だけの文書を作成できない', async () => {
+    const db = testEnv.authenticatedContext(NEW_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), { createdAt: serverTimestamp() }));
+  });
+
+  it('本人でも createdAt 以外の項目だけの文書を作成できない', async () => {
+    const db = testEnv.authenticatedContext(NEW_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), { checkEnabled: true }));
+  });
+
+  it('本人でも空の文書を作成できない', async () => {
+    const db = testEnv.authenticatedContext(NEW_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), {}));
+  });
+
+  it('他人は作成できない', async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), { createdAt: serverTimestamp() }));
+  });
+
+  it('未ログインは作成できない', async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), { createdAt: serverTimestamp() }));
+  });
+
+  it('削除済みの uid と同じ ID でも(改造クライアント等から)作成できない(P-184)', async () => {
+    // P-184 の再現条件: users/{uid} が無い状態(削除済みを想定)でも、本人の認証情報があれば
+    // create を試せてしまう入口そのものが無いことを確認する(アカウントの存在確認はサーバー側で行うため、
+    // ルール側は uid の持ち主が誰であるかに関わらず常に create を拒否する)
+    const db = testEnv.authenticatedContext(NEW_UID).firestore();
+
+    await assertFails(setDoc(doc(db, 'users', NEW_UID), { createdAt: serverTimestamp() }));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const snapshot = await getDoc(doc(context.firestore(), 'users', NEW_UID));
+      expect(snapshot.exists()).toBe(false);
+    });
   });
 });
 
