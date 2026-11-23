@@ -2523,6 +2523,11 @@
 - 状態: 調査中(3-5c-2b の review・security で指摘。既存の性質)
 - 発生箇所: src/features/account/accountActionFlow.ts(cloud-pending の再試行のたびに Apple の再認証 reauthenticateAndRevoke を行い、assertUid で uid の一致を確かめる)、functions/src/account/accountAction.ts の最後の段階
 - 問題内容: サーバーで Auth の削除まで終わった後に最後の段階が失敗したり応答が失われたりすると、アプリのやり直しは Apple の再認証で新しい uid になり、uid-changed で止まる可能性がある。利用者には削除の失敗のまま詰んだように見えるおそれがある。また、作り直しと最後の削除の失敗が重なった場合は空の users/{uid} が残り、自動では掃除されない
-- 原因調査: (未着手)実際に起きる条件、利用者に見える表示、Auth が消えていることを「削除の完了」として扱えるかの安全性を確かめる
+- 原因調査(3-5c-2c、2026-11-23。コード読解。レビュー待ち):
+  - サーバーで Auth の削除まで終わった後に最後の段階が失敗、または応答が失われる(通信が切れるなど。こちらの方が現実的)と、authAccountAction は internal を返すだけで(authAccountAction.ts:62-66)、アプリの記録は cloud-pending のまま残る(accountActionFlow.ts:245-249・274-276)
+  - cloud-pending は起動時・復帰時に自動では進まない(accountActionFlow.ts:220-222、AccountActionBoundary.tsx:100)。利用者が「再試行」を押すと、毎回 Apple の再認証(reauthenticateAndRevoke、appleAccountAdapter.ts:14-66)から始めるが、サーバーに同じ uid の Auth ユーザーがもういないため、再認証が失敗する可能性が高い(Firebase の reauthenticate は新規作成をしない)。ローカルの currentUser が消えた場合は assertUid で uid-changed になる
+  - 表示はどの理由でも「通信できませんでした。電波の良い場所で再度お試しください」と「処理が完了していません。再試行して完了してください。」(AccountActionPopup.tsx:26-30・114)、操作できるのは「再試行」だけで、裏の画面も操作できない(AccountActionBoundary.tsx:223・230-232)。再起動しても同じ画面に戻る → サーバーではほぼ削除が終わっているのに、アプリが詰んだように見える
+  - 空の users/{uid} が残るのは、作り直し(ensureUserAccount。まだ画面に未接続)と最後の削除の失敗が重なったときだけで、頻度は極めて低い
+  - 未確認: Auth ユーザーがいないときの reauthenticateWithCredential のエラーと、React Native Firebase が currentUser を消すか(SDK の実装依存)
 - 対応方針の案: (a) Auth が存在しない uid の users/{uid} を定期的に消す軽い定時処理 (b) アプリ側で、サーバー側の削除が完了済みと確かめられる場合は端末の消去へ進める
 - 切り出したタスク: (未定。調査タスクを切り出す)
