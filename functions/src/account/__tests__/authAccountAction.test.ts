@@ -286,8 +286,11 @@ describe('6-4 backend', () => {
     },
   );
 
-  it.each(['beginDeletion', 'revokeDeviceToken', 'revokeXTokens', 'deleteRelatedData', 'deleteAuthUser'] as const)(
-    '5: %sの失敗を成功にせず、Authを残して同じ操作を再試行できる',
+  it.each([
+    'beginDeletion', 'revokeDeviceToken', 'revokeXTokens', 'deleteRelatedData',
+    'deleteAuthUser', 'deleteUserDocAgain',
+  ] as const)(
+    '5: %sの失敗を成功にせず、同じ操作を再試行できる',
     async (stage) => {
       const fixture = await seed();
       const other = await seed();
@@ -303,12 +306,19 @@ describe('6-4 backend', () => {
       await expect(handleAuthAccountActionRequest(
         request(fixture.uid, 'delete'), failing,
       )).rejects.toMatchObject({ code: 'internal' });
-      expect((await getAuth().getUser(fixture.uid)).uid).toBe(fixture.uid);
+      if (stage === 'deleteUserDocAgain') {
+        // deleteUserDocAgainだけが注入失敗のため、実deleteAuthUserは既に完了している。
+        // ID トークンの有効期限内は、Authが既に削除済みでも同じ呼び出しで再試行できる(P-186)。
+        await expect(getAuth().getUser(fixture.uid))
+          .rejects.toMatchObject({ code: 'auth/user-not-found' });
+      } else {
+        expect((await getAuth().getUser(fixture.uid)).uid).toBe(fixture.uid);
+      }
       expect((await getFirestore().doc(`deviceTokens/${fixture.uid}`).get()).exists)
         .toBe(stage === 'beginDeletion' || stage === 'revokeDeviceToken');
       const parent = await getFirestore().doc(`users/${fixture.uid}`).get();
-      if (stage === 'deleteAuthUser') {
-        // データ削除完了後のAuth失敗では、markerを含む親は既に無い。
+      if (stage === 'deleteAuthUser' || stage === 'deleteUserDocAgain') {
+        // データ削除完了後のAuth失敗(または最後のredelete失敗)では、markerを含む親は既に無い。
         expect(parent.exists).toBe(false);
       } else {
         expect(parent.exists).toBe(true);
@@ -324,4 +334,23 @@ describe('6-4 backend', () => {
       expect(await read(other.paths)).toEqual(before);
     },
   );
+
+  it('6: データ削除後・Auth削除前にensureUserAccountが作り直したusers/{uid}も削除完了後に残らない(P-186)', async () => {
+    const fixture = await seed();
+    const other = await seed();
+    const before = await read(other.paths);
+    const raceDeps = deps();
+    const realDeleteAuthUser = raceDeps.deleteAuthUser;
+    raceDeps.deleteAuthUser = async (uid) => {
+      // deleteRelatedDataとdeleteAuthUserの間にensureUserAccountが作り直す様子を模す。
+      await getFirestore().doc(`users/${uid}`).set({ createdAt: new Date(NOW) });
+      await realDeleteAuthUser(uid);
+    };
+
+    await expect(handleAuthAccountActionRequest(
+      request(fixture.uid, 'delete'), raceDeps,
+    )).resolves.toMatchObject({ success: true });
+    await expectDeleted(fixture);
+    expect(await read(other.paths)).toEqual(before);
+  });
 });

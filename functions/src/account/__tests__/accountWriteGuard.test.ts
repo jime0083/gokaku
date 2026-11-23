@@ -63,6 +63,7 @@ const DELETE_STAGES: Stage[] = [
   'revokeXTokens',
   'deleteRelatedData',
   'deleteAuthUser',
+  'deleteUserDocAgain',
 ];
 
 function buildDeps(failingStage?: Stage): { deps: AccountActionDeps; calls: Stage[] } {
@@ -82,12 +83,13 @@ function buildDeps(failingStage?: Stage): { deps: AccountActionDeps; calls: Stag
       revokeXTokens: step('revokeXTokens'),
       deleteRelatedData: step('deleteRelatedData'),
       deleteAuthUser: step('deleteAuthUser'),
+      deleteUserDocAgain: step('deleteUserDocAgain'),
     },
   };
 }
 
 describe('performAccountActionの工程順序', () => {
-  it('marker確定後に失効・データ削除を行い、Authを最後に削除する', async () => {
+  it('marker確定後に失効・データ削除を行い、Auth削除後にusers/{uid}をもう一度消す', async () => {
     const { deps, calls } = buildDeps();
     await performAccountAction('unit-account', 'delete', deps);
     expect(calls).toEqual(DELETE_STAGES);

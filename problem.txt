@@ -2510,9 +2510,19 @@
 
 ## P-186: アカウント削除の途中(データの削除後・Auth の削除前)に ensureUserAccount が呼ばれると、空の users/{uid} が残る
 - 記録日: 2026-11-23
-- 状態: 修正中(3-5c-2a 作り直しの実装・レビューで指摘。low)
+- 状態: 解決済み(2026-11-23。3-5c-2b)
 - 発生箇所: functions/src/account/accountAction.ts の削除の順(deleteRelatedData で users/{uid} を recursiveDelete → deleteAuthUser)と、新しい ensureUserAccount(Auth のアカウントがあれば users/{uid} を作る)
 - 問題内容: 2つの処理の間のごく短い時間に本人が ensureUserAccount を呼ぶと、Auth のアカウントはまだあるため createdAt だけの users/{uid} が作られ、Auth の削除後も残る。残っている間は、まだ有効期限内の ID トークンで canWriteUserData(exists(users/{uid}))を通る書き込みが可能になる(過去のデータは戻らない。他人のデータには関係しない)
 - 深刻度(2026-11-23 security): 本人だけ・狭い時間。X・課金・端末トークンは先に失効済みのため、Firestore への直接の書き込みだけが有効期限まで可能になり、そのデータは消されずに残る
 - 対応方針(security の意見を採用): Auth の削除が成功した後に users/{uid} をもう一度 recursiveDelete する(順番の入れ替えは再試行できなくなるので採らない)
 - 切り出したタスク: 3-5c-2b
+- 解決(2026-11-23): 3-5c-2b で、Auth の削除の後に users/{uid} をもう一度消す。review・security PASS。残る限界: 作り直しと最後の削除の失敗が重なった場合だけ空の users/{uid} が残り得る(中身は createdAt のみ、書き込みはトークンの期限で塞がる)。続きは P-187
+
+## P-187: アカウント削除が Auth の削除の後で失敗すると、アプリからのやり直しが uid-changed で止まりやすい
+- 記録日: 2026-11-23
+- 状態: 調査中(3-5c-2b の review・security で指摘。既存の性質)
+- 発生箇所: src/features/account/accountActionFlow.ts(cloud-pending の再試行のたびに Apple の再認証 reauthenticateAndRevoke を行い、assertUid で uid の一致を確かめる)、functions/src/account/accountAction.ts の最後の段階
+- 問題内容: サーバーで Auth の削除まで終わった後に最後の段階が失敗したり応答が失われたりすると、アプリのやり直しは Apple の再認証で新しい uid になり、uid-changed で止まる可能性がある。利用者には削除の失敗のまま詰んだように見えるおそれがある。また、作り直しと最後の削除の失敗が重なった場合は空の users/{uid} が残り、自動では掃除されない
+- 原因調査: (未着手)実際に起きる条件、利用者に見える表示、Auth が消えていることを「削除の完了」として扱えるかの安全性を確かめる
+- 対応方針の案: (a) Auth が存在しない uid の users/{uid} を定期的に消す軽い定時処理 (b) アプリ側で、サーバー側の削除が完了済みと確かめられる場合は端末の消去へ進める
+- 切り出したタスク: (未定。調査タスクを切り出す)

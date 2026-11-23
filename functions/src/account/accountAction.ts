@@ -17,6 +17,12 @@ export type AccountActionDeps = {
   revokeXTokens: (uid: string) => Promise<void>;
   deleteRelatedData: (uid: string) => Promise<void>;
   deleteAuthUser: (uid: string) => Promise<void>;
+  /**
+   * deleteAuthUser成功後にもう一度呼ぶ(P-186)。deleteRelatedDataとdeleteAuthUserの間に
+   * ensureUserAccountがusers/{uid}を作り直していた場合でも、削除完了後に残さない。
+   * 無ければ何もしない。
+   */
+  deleteUserDocAgain: (uid: string) => Promise<void>;
 };
 
 /**
@@ -66,6 +72,16 @@ async function deleteAuthUser(uid: string): Promise<void> {
   }
 }
 
+/**
+ * deleteRelatedDataとdeleteAuthUserの間にensureUserAccountが作り直したusers/{uid}(P-186)を
+ * 消す。recursiveDeleteは対象が無ければ何もしないため、再作成が無かった場合も安全に呼べる。
+ */
+async function deleteUserDocAgain(uid: string): Promise<void> {
+  ensureAdminApp();
+  const db = getFirestore();
+  await db.recursiveDelete(db.doc(`users/${uid}`));
+}
+
 export function createProductionAccountActionDeps(): AccountActionDeps {
   return {
     now: () => Date.now(),
@@ -74,10 +90,17 @@ export function createProductionAccountActionDeps(): AccountActionDeps {
     revokeXTokens,
     deleteRelatedData,
     deleteAuthUser,
+    deleteUserDocAgain,
   };
 }
 
-/** 各工程の失敗を伝播する。Authはデータ削除が全て成功した後にだけ削除する。 */
+/**
+ * 各工程の失敗を伝播する。Authはデータ削除が全て成功した後にだけ削除する。
+ * Auth削除の後にもう一度users/{uid}を消すのは、データ削除とAuth削除の間に
+ * ensureUserAccountが作り直した文書(P-186)を残さないため。順番は変えず、
+ * 各工程は再実行しても安全(べき等)なため、どの段階が失敗しても同じ操作の
+ * 再試行だけで完了できる。
+ */
 export async function performAccountAction(
   uid: string,
   action: AccountAction,
@@ -93,5 +116,6 @@ export async function performAccountAction(
     await deps.revokeXTokens(uid);
     await deps.deleteRelatedData(uid);
     await deps.deleteAuthUser(uid);
+    await deps.deleteUserDocAgain(uid);
   }
 }
