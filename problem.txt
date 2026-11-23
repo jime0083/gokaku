@@ -2520,7 +2520,7 @@
 
 ## P-187: アカウント削除が Auth の削除の後で失敗すると、アプリからのやり直しが uid-changed で止まりやすい
 - 記録日: 2026-11-23
-- 状態: 調査中(3-5c-2b の review・security で指摘。既存の性質)
+- 状態: 修正中(3-5c-2b の review・security で指摘。既存の性質)
 - 発生箇所: src/features/account/accountActionFlow.ts(cloud-pending の再試行のたびに Apple の再認証 reauthenticateAndRevoke を行い、assertUid で uid の一致を確かめる)、functions/src/account/accountAction.ts の最後の段階
 - 問題内容: サーバーで Auth の削除まで終わった後に最後の段階が失敗したり応答が失われたりすると、アプリのやり直しは Apple の再認証で新しい uid になり、uid-changed で止まる可能性がある。利用者には削除の失敗のまま詰んだように見えるおそれがある。また、作り直しと最後の削除の失敗が重なった場合は空の users/{uid} が残り、自動では掃除されない
 - 原因調査(3-5c-2c、2026-11-23。コード読解。レビュー待ち):
@@ -2530,4 +2530,5 @@
   - 空の users/{uid} が残るのは、作り直し(ensureUserAccount。まだ画面に未接続)と最後の削除の失敗が重なったときだけで、頻度は極めて低い
   - 未確認: Auth ユーザーがいないときの reauthenticateWithCredential のエラーと、React Native Firebase が currentUser を消すか(SDK の実装依存)
 - 対応方針の案: (a) Auth が存在しない uid の users/{uid} を定期的に消す軽い定時処理 (b) アプリ側で、サーバー側の削除が完了済みと確かめられる場合は端末の消去へ進める
-- 切り出したタスク: (未定。調査タスクを切り出す)
+- 対応方針(2026-11-23 ユーザー決定): 再試行のときはまずサーバーで削除済みかを確かめ、削除済みなら Apple の本人確認を飛ばして端末の消去へ進む(残ったデータはその確認で消す)。requirements 4-7
+- 切り出したタスク: 3-5c-2c(調査)、3-5c-2d(修正)
