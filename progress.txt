@@ -225,10 +225,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 開発ビルドの設定は Emulator 用のまま、本番のビルドの設定は本番の plist を指すこと(expo config の出力で確認) (2) 本番の plist がコミットされない(.gitignore と git status で確認) (3) 本番の plist が無い環境でも開発ビルド・テストが動く (4) npm test・typecheck・lint (5) 本番の uid の形(^[A-Za-z0-9_-]{1,128}$)の確認を W12 の手順に追記する案を報告
     ※完了(2026-11-23): review(条件5は依頼文の漏れで1回 FAIL→追記案を渡して PASS)・security とも PASS。app.config.js: APP_ENV=production のときだけ本番の GoogleService-Info.plist(gitignore 済み)、無ければエラー。開発ビルドは Emulator 用のまま。本番のビルドは APP_ENV=production を付けて prebuild / run:ios をやり直す(Xcode の Release とは別軸)
 
-[ ] 3-5b-4 本番のビルドが Emulator 用の設定のままなら起動時に止める(problem P-185)
+[x] 3-5b-4 本番のビルドが Emulator 用の設定のままなら起動時に止める(problem P-185)
     ※開始前確認: 3-5b-3 完了
     内容: __DEV__ が false(Release)なのに Firebase の projectId が demo- で始まる(APP_ENV=production の付け忘れ)場合、起動時にはっきり分かる形で止める(開発者向け。利用者に届く前に気づくため)。開発ビルド・テストの動きは変えない
     完了条件: (1) Release 相当(__DEV__ false)で projectId が demo- のとき止まるテスト (2) 本番の projectId のときは止まらないテスト (3) 開発ビルド(__DEV__ true)では demo- でも止まらないテスト (4) npm test・typecheck・lint
+    ※完了(2026-11-23): 2回目のレビューで PASS(1回目 FAIL: ensureDeviceToken の catch で握りつぶされた)。assertProductionFirebaseConfigured を RootLayout の最初(フックの前・try/catch の外)で呼ぶ。expo-router は ErrorBoundary を export しない限り捕まえないことをコードで確認。renderRouter 3件、npm test 2037件・typecheck・lint PASS
 
 [x] 3-5c-1 目標の保存処理とセキュリティルール  【セキュリティ確認】
     ※2026-10-09 W13 待ちのため 3-5c を分割。Emulator(Auth のテストユーザー)だけで進める

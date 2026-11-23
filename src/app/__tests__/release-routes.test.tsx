@@ -32,6 +32,12 @@ jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({
   useDeviceTokenSync: jest.fn(),
 }));
 
+// assertProductionFirebaseConfigured(problem P-185。3-5b-4)は Firebase アプリの projectId を
+// 読む native 副作用のため、この単位(ルートの出し分け)の対象外として隔離する
+jest.mock('@/config/firebase', () => ({
+  assertProductionFirebaseConfigured: jest.fn(),
+}));
+
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
 const DEV_ROUTES = [

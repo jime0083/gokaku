@@ -27,7 +27,11 @@ jest.mock('@/features/account/accountActionService', () => ({
 }), { virtual: true });
 
 jest.mock('../../../../modules/study-sync/src/StudySyncModule');
-jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn(), connectFirebaseEmulatorsIfNeeded: jest.fn() }));
+jest.mock('@/config/firebase', () => ({
+  getCurrentUid: jest.fn(),
+  connectFirebaseEmulatorsIfNeeded: jest.fn(),
+  assertProductionFirebaseConfigured: jest.fn(),
+}));
 jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({ useDeviceTokenSync: jest.fn() }));
 jest.mock('@/features/goals/activeGoalRepository', () => ({ fetchActiveGoalId: jest.fn(), fetchActiveGoalDailyTargets: jest.fn() }));
 jest.mock('@/features/goals/replaceGoalRepository', () => ({ replaceGoal: jest.fn() }));

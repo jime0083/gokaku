@@ -41,7 +41,11 @@ jest.mock('@/features/xLink/relinkIntentStorage', () => ({
   clearRelinkIntent: jest.fn(async () => {}),
 }));
 
-jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn(), signOutCurrentUser: jest.fn() }));
+jest.mock('@/config/firebase', () => ({
+  getCurrentUid: jest.fn(),
+  signOutCurrentUser: jest.fn(),
+  assertProductionFirebaseConfigured: jest.fn(),
+}));
 jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({ useDeviceTokenSync: jest.fn() }));
 jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
 jest.mock('@/features/onboarding/replacementStorage', () => ({ loadGoalReplacement: jest.fn() }));

@@ -3,6 +3,12 @@
  * 開発ビルド(__DEV__)のときだけ Auth/Firestore を Emulator(demo-gokaku)につなぐ。
  * 本番ビルドでは getFirebaseEmulatorConfig が null を返すため何もしない。
  *
+ * Release ビルドが Emulator 用の projectId のまま配布されていないかのチェック(problem P-185)は
+ * この connectFirebaseEmulatorsIfNeeded ではなく、下の assertProductionFirebaseConfigured で行う
+ * (connectFirebaseEmulatorsIfNeeded は getCurrentUid・各 repository 経由で呼ばれ、それらの多くは
+ * ensureDeviceToken のように例外を握りつぶす try/catch の中から呼ばれるため、ここでチェックしても
+ * 起動が止まらない。3-5b-4 の1回目の実装で確認済み)。
+ *
  * 注意(3-5a で確認): expo-router はルート一覧を作るために src/app/ 配下の全ファイルを
  * 起動時・Fast Refresh 時に読み込む(route のモジュールを評価する)。
  * @react-native-firebase/* をモジュールの先頭で import すると、ネイティブモジュール未搭載の
@@ -15,9 +21,33 @@ import type * as RNFBAuth from '@react-native-firebase/auth';
 import type * as RNFBFirestore from '@react-native-firebase/firestore';
 import type * as RNFBFunctions from '@react-native-firebase/functions';
 
-import { getFirebaseEmulatorConfig } from './firebase-emulator';
+import {
+  assertFirebaseProjectIsNotEmulatorInProduction,
+  getFirebaseEmulatorConfig,
+} from './firebase-emulator';
 
 let connected = false;
+
+/**
+ * Release ビルド(__DEV__ が false)なのに、Firebase アプリの projectId が Emulator 専用の
+ * ダミー値(demo- で始まる)のままなら例外を投げて止める(problem P-185)。
+ *
+ * src/app/_layout.tsx の RootLayout の最初の描画(try/catch に包まれない場所。フック・
+ * ensureDeviceToken のような「失敗を握ってよい既存処理」の外)で1回呼ぶ想定。
+ * @react-native-firebase/* はこのファイル先頭の注意と同じ理由で関数の中だけで require する
+ */
+export function assertProductionFirebaseConfigured(): void {
+  if (__DEV__) {
+    // 開発ビルド(ユニットテストの既定値 __DEV__=true を含む)では何もしない。ここで早期 return
+    // しておくことで、getApp() を一切呼ばない(jest.setup.ts の @react-native-firebase/app の
+    // 既定モック(options を持たない `{}` を返す)のまま動く、開発ビルドを前提にした既存の画面テストを
+    // 壊さない)
+    return;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getApp } = require('@react-native-firebase/app') as typeof RNFBApp;
+  assertFirebaseProjectIsNotEmulatorInProduction(__DEV__, getApp().options.projectId);
+}
 
 /**
  * 開発ビルドでのみ Auth/Firestore を Emulator に接続する。

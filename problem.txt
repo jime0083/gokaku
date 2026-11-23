@@ -2500,11 +2500,13 @@
 
 ## P-185: 本番のビルドで APP_ENV=production を付け忘れると、Emulator 用のダミー設定のまま作られる
 - 記録日: 2026-11-23
-- 状態: 修正中(3-5b-3 の review・security で指摘。low)
+- 状態: 解決済み(2026-11-23。3-5b-4)
 - 発生箇所: app.config.js(APP_ENV=production のときだけ本番の plist)と src/config/firebase.ts(__DEV__ のときだけ Emulator)
 - 問題内容: 付け忘れて Release を作ると projectId=demo-gokaku のまま配布でき、ログイン・保存がすべて失敗する。情報の流出はない(実在しないプロジェクトへの通信が失敗するだけ)が、審査・配布の事故につながる
 - 対応方針: Release(__DEV__ false)で projectId が demo- なら起動時に止める
 - 切り出したタスク: 3-5b-4
+- 解決(2026-11-23): 3-5b-4 で、Release で projectId が demo- なら RootLayout の最初の描画で止める。review PASS
+
 
 ## P-186: アカウント削除の途中(データの削除後・Auth の削除前)に ensureUserAccount が呼ばれると、空の users/{uid} が残る
 - 記録日: 2026-11-23

@@ -1,6 +1,7 @@
 import firebaseJson from '../../firebase.json';
 
 import {
+  assertFirebaseProjectIsNotEmulatorInProduction,
   FIREBASE_EMULATOR_CONFIG,
   getFirebaseEmulatorConfig,
 } from '@/config/firebase-emulator';
@@ -27,5 +28,25 @@ describe('getFirebaseEmulatorConfig', () => {
     });
     expect(emulators.firestore.host).toBe(FIREBASE_EMULATOR_CONFIG.host);
     expect(emulators.functions.host).toBe(FIREBASE_EMULATOR_CONFIG.host);
+  });
+});
+
+describe('assertFirebaseProjectIsNotEmulatorInProduction(problem P-185)', () => {
+  it('Release相当(isDev=false)でprojectIdがdemo-で始まるなら例外を投げて止まる', () => {
+    expect(() => assertFirebaseProjectIsNotEmulatorInProduction(false, 'demo-gokaku')).toThrow(
+      /demo-gokaku/,
+    );
+  });
+
+  it('Release相当(isDev=false)でも本番のprojectId(demo-で始まらない)なら止まらない', () => {
+    expect(() =>
+      assertFirebaseProjectIsNotEmulatorInProduction(false, 'gokaku-watch-prod'),
+    ).not.toThrow();
+  });
+
+  it('開発ビルド(isDev=true)ではprojectIdがdemo-で始まっても止まらない', () => {
+    expect(() =>
+      assertFirebaseProjectIsNotEmulatorInProduction(true, 'demo-gokaku'),
+    ).not.toThrow();
   });
 });
