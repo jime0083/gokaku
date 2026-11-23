@@ -2495,3 +2495,11 @@
 - 原因: 削除済みかどうかを示す情報が、アプリから直接作る経路のルールで参照できない
 - 対応方針(2026-11-23 ユーザー決定): users/{uid} はサーバーの Callable が、Firebase Auth のアカウントが存在する(削除されていない)ことを確かめてから作る。アプリから直接作るルールは置かない。削除の記録は残さない(requirements 4-1)
 - 切り出したタスク: 3-5c-2a(作り直し)
+
+## P-185: 本番のビルドで APP_ENV=production を付け忘れると、Emulator 用のダミー設定のまま作られる
+- 記録日: 2026-11-23
+- 状態: 修正中(3-5b-3 の review・security で指摘。low)
+- 発生箇所: app.config.js(APP_ENV=production のときだけ本番の plist)と src/config/firebase.ts(__DEV__ のときだけ Emulator)
+- 問題内容: 付け忘れて Release を作ると projectId=demo-gokaku のまま配布でき、ログイン・保存がすべて失敗する。情報の流出はない(実在しないプロジェクトへの通信が失敗するだけ)が、審査・配布の事故につながる
+- 対応方針: Release(__DEV__ false)で projectId が demo- なら起動時に止める
+- 切り出したタスク: 3-5b-4

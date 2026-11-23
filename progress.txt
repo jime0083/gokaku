@@ -219,10 +219,16 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 登録済み・有効契約→ホーム、登録済み・契約切れ→課金画面の renderRouter テスト (2) 未登録→案内の表示とログアウトのテスト (3) キャンセル(表示なし)・失敗・通信不可の表示のテスト (4) 「はじめる」の既存の流れが変わらないテスト (5) npm test・typecheck・lint
     ※完了(2026-11-23): レビュー PASS。index.tsx に「アカウントをお持ちの方(機種変更)」と AppleAuthenticationButton、登録済み→ensureDeviceToken と既存の SubscriptionBoundary でホーム/課金画面、未登録・確認失敗→文言とログアウト(signOutCurrentUser は本人の uid のときだけ)、二重押し防止は useRef。renderRouter 9件、npm test 2027件・typecheck・lint PASS。iPhone SE の見た目は Phase 末のシミュレータ確認で見る
 
-[ ] 3-5b-3 本番のビルドで本番の Firebase を使う  【セキュリティ確認】
+[x] 3-5b-3 本番のビルドで本番の Firebase を使う  【セキュリティ確認】
     ※開始前確認: 3-5b-1 完了
     内容: 開発ビルドは今の Emulator 用の設定(config/GoogleService-Info.emulator.plist・__DEV__ で Emulator 接続)のまま、本番のビルド(Release)ではリポジトリ直下の本番用 GoogleService-Info.plist(gitignore 済み・コミットしない)を使うように app.json / app.config の設定を切り替える。本番の Firebase へのログイン・書き込みの確認はしない(安全ルール。実際のログインと uid の形の確認は W12 または TestFlight でユーザーが行う)
     完了条件: (1) 開発ビルドの設定は Emulator 用のまま、本番のビルドの設定は本番の plist を指すこと(expo config の出力で確認) (2) 本番の plist がコミットされない(.gitignore と git status で確認) (3) 本番の plist が無い環境でも開発ビルド・テストが動く (4) npm test・typecheck・lint (5) 本番の uid の形(^[A-Za-z0-9_-]{1,128}$)の確認を W12 の手順に追記する案を報告
+    ※完了(2026-11-23): review(条件5は依頼文の漏れで1回 FAIL→追記案を渡して PASS)・security とも PASS。app.config.js: APP_ENV=production のときだけ本番の GoogleService-Info.plist(gitignore 済み)、無ければエラー。開発ビルドは Emulator 用のまま。本番のビルドは APP_ENV=production を付けて prebuild / run:ios をやり直す(Xcode の Release とは別軸)
+
+[ ] 3-5b-4 本番のビルドが Emulator 用の設定のままなら起動時に止める(problem P-185)
+    ※開始前確認: 3-5b-3 完了
+    内容: __DEV__ が false(Release)なのに Firebase の projectId が demo- で始まる(APP_ENV=production の付け忘れ)場合、起動時にはっきり分かる形で止める(開発者向け。利用者に届く前に気づくため)。開発ビルド・テストの動きは変えない
+    完了条件: (1) Release 相当(__DEV__ false)で projectId が demo- のとき止まるテスト (2) 本番の projectId のときは止まらないテスト (3) 開発ビルド(__DEV__ true)では demo- でも止まらないテスト (4) npm test・typecheck・lint
 
 [x] 3-5c-1 目標の保存処理とセキュリティルール  【セキュリティ確認】
     ※2026-10-09 W13 待ちのため 3-5c を分割。Emulator(Auth のテストユーザー)だけで進める
