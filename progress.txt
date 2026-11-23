@@ -241,6 +241,7 @@ Phase 3: オンボーディング・認証
     ※開始前確認: 3-5b-1・3-5c-2a 完了必須
     内容: ペース確認の「OK、登録する」→ Sign in with Apple(3-5b-1)→ users/{uid} の作成(3-5c-2a)→ 3-5c-1 の保存処理 → デバイストークンの発行 → 一時保存の削除 → 次の画面(課金画面 src/app/paywall.tsx。4-1b で作成済み。router.replace('/paywall') でつなぐ)
     完了条件: 画面テスト(renderRouter、ログインはモック)で登録の流れが通る。typecheck/lint/test 全緑
+    ※申し送り(3-5c-2a のレビュー): ensureUserDocument は get→create のため、同じ uid で真に同時に2回呼ばれると2回目が PERMISSION_DENIED になる(データは壊れない)。処理中はボタンを押せないようにし、この失敗は通常の失敗として表示して、もう一度押せば(既にあるので作らずに)進めることをテストで確かめる
 
 [ ] 3-E2E Phase 3 の E2E まとめ
     内容: Phase 3 の各タスクの完了条件にある E2E(正常系2機種、エラー系は SE)を npm run e2e でまとめて流し、失敗を problem.txt に記録して直す。
