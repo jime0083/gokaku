@@ -2485,3 +2485,13 @@
 - 対応方針(2026-11-18 ユーザー決定): npm run test:swift の最後に、名前が gokaku-shared-tests. で始まる空のファイルだけを消す。古い残骸(test.gokaku.*・gokaku.c1.test.*・com.gokaku.p060.*。すべて42バイトの空)11個は 2026-11-18 に main が確認して削除済み
 - 切り出したタスク: 8-6e-3
 - 解決(2026-11-19): 8-6e-3 レビュー PASS。npm run test:swift の最後に gokaku-shared-tests.*.plist だけを消す後片付けを追加(cfprefsd の書き戻しが最大20〜25秒遅れるため5秒×6回)
+
+## P-184: users/{uid} の作成ルールで、削除済みアカウントの uid が文書を作り直せる
+- 記録日: 2026-11-23
+- 状態: 仕様確認中(3-5c-2a のセキュリティ確認で FAIL)
+- 発生箇所: firestore.rules の users/{uid} の allow create(3-5c-2a で追加。本人・createdAt だけ・request.time を確認)
+- 問題内容: create のルールは「本人の uid か」と「形」しか見ず、その uid がアカウント削除済みかを確かめない。削除の流れ(functions/src/account/accountAction.ts: deleteRelatedData → deleteAuthUser)の後も、既に発行済みの ID トークンは Firestore のルールの評価では有効期限(通常1時間)まで使えるため、改造したクライアントなどから users/{uid} を作り直せる。一度作り直すと canWriteUserData(exists(users/{uid}))が真になり、目標などを再び書ける。P-055(親の削除後の再作成を拒否)で塞いだ穴が、親の文書自身の create という新しい入口で再び開く
+- 再現: セキュリティ担当が Emulator で、users/{uid} がない状態から同じ uid のトークンで setDoc(users/{uid}, {createdAt: serverTimestamp()}) が成功することを確認
+- 原因: 削除済みかどうかを示す情報が、アプリから直接作る経路のルールで参照できない
+- 対応方針: (ユーザー確認中)
+- 切り出したタスク: (未定)
