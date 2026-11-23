@@ -58,6 +58,7 @@ jest.mock('@react-native-firebase/auth', () => ({
   connectAuthEmulator: jest.fn(),
   createUserWithEmailAndPassword: jest.fn(),
   signInWithEmailAndPassword: jest.fn(),
+  signOut: jest.fn(),
 }));
 jest.mock('@react-native-firebase/firestore', () => ({
   getFirestore: jest.fn(() => ({})),
@@ -92,3 +93,30 @@ jest.mock('expo-notifications', () => ({
 
 // Subscription management uses native StoreKit UI; unit/router tests never open it.
 jest.mock('expo-iap', () => ({ showManageSubscriptionsIOS: jest.fn().mockResolvedValue([]) }));
+
+// expo-apple-authentication はネイティブの認証 UI・公式ボタン(ASAuthorizationAppleIDButton)を
+// 提供するため、Jest 環境ではそのままレンダリング・呼び出しできない。初回起動画面(index.tsx。3-5b-2)が
+// 常にこのモジュールを使うため、全テストで共通の最小モックに差し替える(ボタンは testID・onPress を
+// そのまま伝える Pressable にする)。signInAsync 等の挙動を確かめるテスト(appleSignIn.test.ts 等)は
+// 個別にさらに上書きする
+jest.mock('expo-apple-authentication', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require('react');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Pressable, Text } = require('react-native');
+
+  const AppleAuthenticationButton = ({ testID, onPress, style }: never) =>
+    React.createElement(
+      Pressable,
+      { testID, onPress, style, accessibilityRole: 'button' },
+      React.createElement(Text, null, 'Appleでサインイン'),
+    );
+
+  return {
+    AppleAuthenticationButton,
+    AppleAuthenticationButtonType: { SIGN_IN: 0, CONTINUE: 1, SIGN_UP: 2 },
+    AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
+    signInAsync: jest.fn(),
+    isAvailableAsync: jest.fn().mockResolvedValue(true),
+  };
+});

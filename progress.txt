@@ -213,10 +213,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 成功・キャンセル・失敗・通信不可のテスト(Apple・Firebase はモック) (2) nonce を生成して照合に使うテスト (3) 登録済みかどうかの判定のテスト(Emulator) (4) users のルールが本人のみであることのテストが緑 (5) npm test・test:rules・typecheck・lint
     ※完了(2026-11-19): review・security とも PASS。appleSignIn(nonce: ハッシュを Apple・生の値を Firebase、キャンセル ERR_REQUEST_CANCELED・通信不可 auth/network-request-failed・失敗)、accountRegistrationCheck(activeGoalId の有無。読み取り失敗は未登録と取り違えない)。users 作成・デバイストークン発行はしない。申し送り(3-5b-2): エラーの cause に元のエラーを持つので、画面側でログ・外部送信に cause をそのまま出さない
 
-[ ] 3-5b-2 初回起動画面のログイン導線
+[x] 3-5b-2 初回起動画面のログイン導線
     ※開始前確認: 3-5b-1 完了
     内容: 初回起動画面(src/app/index.tsx)に「アカウントをお持ちの方(機種変更)」と Apple 公式ボタンを足す(requirements 4-1 の見た目)。ログイン後、登録済みなら課金状態に応じてホームまたは課金画面へ(既存の SubscriptionBoundary の判定に乗せる)、未登録なら案内を出してログアウトし初回起動画面のまま。登録済みと分かったらデバイストークンを発行する(ensureDeviceToken)。登録済みかの確認に失敗したら通信不可の文言を出してログアウトする(requirements 4-1)。キャンセル・失敗・通信不可の表示。iPhone SE で収まる
     完了条件: (1) 登録済み・有効契約→ホーム、登録済み・契約切れ→課金画面の renderRouter テスト (2) 未登録→案内の表示とログアウトのテスト (3) キャンセル(表示なし)・失敗・通信不可の表示のテスト (4) 「はじめる」の既存の流れが変わらないテスト (5) npm test・typecheck・lint
+    ※完了(2026-11-23): レビュー PASS。index.tsx に「アカウントをお持ちの方(機種変更)」と AppleAuthenticationButton、登録済み→ensureDeviceToken と既存の SubscriptionBoundary でホーム/課金画面、未登録・確認失敗→文言とログアウト(signOutCurrentUser は本人の uid のときだけ)、二重押し防止は useRef。renderRouter 9件、npm test 2027件・typecheck・lint PASS。iPhone SE の見た目は Phase 末のシミュレータ確認で見る
 
 [ ] 3-5b-3 本番のビルドで本番の Firebase を使う  【セキュリティ確認】
     ※開始前確認: 3-5b-1 完了

@@ -11,8 +11,17 @@ import XLinkScreen from '@/app/x-link';
 import { loadRelinkIntent, saveRelinkIntent } from '@/features/xLink/relinkIntentStorage';
 import { xLinkApi, type XLinkPending } from '@/features/xLink/xLinkApi';
 import * as PrimaryButtonModule from '@/components/PrimaryButton';
-import { getCurrentUid } from '@/config/firebase';
+import { getCurrentUid, signOutCurrentUser } from '@/config/firebase';
+import {
+  AppleSignInCancelledError,
+  AppleSignInFailedError,
+  AppleSignInNetworkError,
+  signInWithApple,
+} from '@/features/account/appleSignIn';
+import { createAccountRegistrationCheckDeps } from '@/features/account/accountRegistrationCheckDeps';
+import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { loadGoalReplacement } from '@/features/onboarding/replacementStorage';
+import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
 
 import { recoverStartupPurchases } from '../recoverPendingPurchases';
@@ -32,10 +41,19 @@ jest.mock('@/features/xLink/relinkIntentStorage', () => ({
   clearRelinkIntent: jest.fn(async () => {}),
 }));
 
-jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
+jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn(), signOutCurrentUser: jest.fn() }));
 jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({ useDeviceTokenSync: jest.fn() }));
+jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
 jest.mock('@/features/onboarding/replacementStorage', () => ({ loadGoalReplacement: jest.fn() }));
 jest.mock('@/features/onboarding/storage', () => ({ loadOnboardingDraft: jest.fn() }));
+// signInWithApple だけを置き換え、エラークラスは本物のまま使う(instanceof の一致を保つため)
+jest.mock('@/features/account/appleSignIn', () => ({
+  ...jest.requireActual('@/features/account/appleSignIn'),
+  signInWithApple: jest.fn(),
+}));
+jest.mock('@/features/account/accountRegistrationCheckDeps', () => ({
+  createAccountRegistrationCheckDeps: jest.fn(),
+}));
 jest.mock('../subscriptionRepository', () => ({
   loadSubscriptionSession: jest.fn(),
   subscribeSubscriptionAuth: jest.fn(),
@@ -65,6 +83,18 @@ const authListeners = new Set<(uid: string | null) => void>();
 const appListeners = new Set<(status: AppStateStatus) => void>();
 const purchaseFailure = jest.fn();
 let result: ReturnType<typeof renderRouter> | undefined;
+// 3-5b-2: checkAccountRegistration はそのまま使い、これだけを差し替える
+const readActiveGoalId = jest.fn<Promise<string | null>, [string]>();
+
+/**
+ * uid を切り替え、authListeners(subscribeSubscriptionAuth)にも通知する。
+ * 本物の signInWithApple は Firebase Auth の現在のユーザーを変え、それが
+ * onAuthStateChanged で SubscriptionBoundary に伝わる。ここではその2段を1つの関数で模す
+ */
+function switchAuthUid(uid: string | null) {
+  jest.mocked(getCurrentUid).mockReturnValue(uid);
+  for (const listener of authListeners) listener(uid);
+}
 
 function session(overrides: Partial<Session> = {}): Session {
   return { uid: UID, registered: true, xLinked: true, access: 'allowed', ...overrides };
@@ -152,6 +182,16 @@ beforeEach(() => {
   jest.mocked(getCurrentUid).mockReset().mockReturnValue(UID);
   jest.mocked(loadGoalReplacement).mockReset().mockResolvedValue(null);
   jest.mocked(loadSubscriptionSession).mockReset().mockResolvedValue(session());
+  // 3-5b-2: 初回起動画面からの Sign in with Apple の既定値(各テストで上書きする)
+  jest.mocked(signInWithApple).mockReset();
+  readActiveGoalId.mockReset();
+  jest.mocked(createAccountRegistrationCheckDeps).mockReset()
+    .mockReturnValue({ readActiveGoalId });
+  jest.mocked(ensureDeviceToken).mockReset().mockResolvedValue(undefined);
+  jest.mocked(signOutCurrentUser).mockReset().mockImplementation(async (expectedUid: string) => {
+    if (getCurrentUid() !== expectedUid) return;
+    switchAuthUid(null);
+  });
   // 通常ケースはApple処理を保留し、canonical表示が待たされないことも確認。
   jest.mocked(recoverStartupPurchases).mockReset()
     .mockImplementation(() => new Promise<void>(() => {}));
@@ -775,4 +815,206 @@ it.each(['uid', 'owner', 'unmount'] as const)('B2 stale %s intent lookup cannot 
   expect(xLinkApi.getPending).not.toHaveBeenCalled();
   await act(async () => { current.resolve(false); });
   await settled('/home');
+});
+
+describe('3-5b-2 初回起動画面の Apple ログイン導線', () => {
+  /**
+   * 本物の signInWithApple は Firebase Auth の現在のユーザーを切り替え、それが
+   * authListeners(subscribeSubscriptionAuth)に伝わる。switchAuthUid をその場で呼ぶことで
+   * ログイン成功を模す(キャンセル・失敗・通信不可では uid を変えない)
+   */
+  function mockAppleLoginSuccess(uid: string) {
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      switchAuthUid(uid);
+      return { uid };
+    });
+  }
+
+  it('登録済み・有効契約の既存ユーザーはホームへ進み、デバイストークンを発行する', async () => {
+    const appleUid = 'apple-returning-allowed';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    readActiveGoalId.mockResolvedValue('goal-apple-allowed');
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: appleUid, registered: true, access: 'allowed', xLinked: true }),
+    );
+    mockAppleLoginSuccess(appleUid);
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await settled('/home');
+
+    expect(readActiveGoalId).toHaveBeenCalledWith(appleUid);
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+    expect(signOutCurrentUser).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('apple-signin-message')).toBeNull();
+  });
+
+  it('登録済み・契約切れの既存ユーザーは課金画面へ進み、デバイストークンを発行する', async () => {
+    const appleUid = 'apple-returning-locked';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    readActiveGoalId.mockResolvedValue('goal-apple-locked');
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: appleUid, registered: true, access: 'locked' }),
+    );
+    mockAppleLoginSuccess(appleUid);
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await settled('/paywall');
+
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+    expect(signOutCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('登録済みの目標が見つからないApple アカウントは案内を表示してログアウトし、データを作らない', async () => {
+    const appleUid = 'apple-not-registered';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    readActiveGoalId.mockResolvedValue(null);
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: appleUid, registered: false, access: 'locked', xLinked: false }),
+    );
+    mockAppleLoginSuccess(appleUid);
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(screen.getByTestId('apple-signin-message')).toHaveTextContent(
+      'この Apple アカウントの登録は見つかりませんでした。『はじめる』から目標を登録してください',
+    ));
+    expect(signOutCurrentUser).toHaveBeenCalledWith(appleUid);
+    expect(ensureDeviceToken).not.toHaveBeenCalled();
+
+    await settled('/');
+    expect(screen.getByTestId('onboarding-start-button')).toBeEnabled();
+    expect(getCurrentUid()).toBeNull();
+  });
+
+  it('Apple サインインのキャンセルは何も表示せずその画面のまま', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(signInWithApple).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByTestId('apple-signin-message')).toBeNull();
+    expect(result?.getPathname()).toBe('/');
+    expect(screen.getByTestId('onboarding-start-button')).toBeEnabled();
+    expect(readActiveGoalId).not.toHaveBeenCalled();
+    expect(ensureDeviceToken).not.toHaveBeenCalled();
+    expect(signOutCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('Apple サインインの失敗は専用の文言を表示する', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInFailedError(new Error('native failure')));
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(screen.getByTestId('apple-signin-message')).toHaveTextContent(
+      'ログインできませんでした。時間をおいてもう一度お試しください',
+    ));
+    expect(readActiveGoalId).not.toHaveBeenCalled();
+    expect(signOutCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('Apple サインイン自体が通信不可のときは通信エラーの文言を表示する', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInNetworkError(new Error('network down')));
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(screen.getByTestId('apple-signin-message')).toHaveTextContent(
+      '通信できませんでした。電波の良い場所で再度お試しください',
+    ));
+    expect(readActiveGoalId).not.toHaveBeenCalled();
+    expect(signOutCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('処理中の二重押しを防ぐ(完了まで signInWithApple を1回しか呼ばない)', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+
+    // P107の再試行ボタンと同様、実際に渡されたonPressを直接同期的に複数回呼ぶことで
+    // 「処理中にもう一度押す」操作を模す(fireEvent.pressは1回の呼び出しごとに
+    // ハンドラの完了を待つため、処理中の重複押下を模すことができない)。
+    // 初回描画から捕まえられるよう、open() より前に差し替える
+    let signInOnPress: (() => void) | undefined;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const AppleAuth = require('expo-apple-authentication') as typeof import('expo-apple-authentication');
+    const buttonSpy = jest.spyOn(AppleAuth, 'AppleAuthenticationButton')
+      .mockImplementation((props) => {
+        if (props.testID === 'apple-signin-button') signInOnPress = props.onPress;
+        return <Pressable testID={props.testID} onPress={props.onPress}><Text>Appleでサインイン</Text></Pressable>;
+      });
+    try {
+      await open();
+      await settled('/');
+
+      const pending = deferred<{ uid: string }>();
+      jest.mocked(signInWithApple).mockReturnValue(pending.promise);
+
+      const press = signInOnPress;
+      if (!press) throw new Error('apple-signin-button handler was not captured');
+      await act(async () => { press(); press(); press(); });
+      expect(signInWithApple).toHaveBeenCalledTimes(1);
+
+      await act(async () => { pending.reject(new AppleSignInCancelledError()); });
+      await waitFor(() => expect(screen.queryByTestId('apple-signin-message')).toBeNull());
+
+      // 処理が終わったので、次の押下では再び呼べる
+      jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
+      await act(async () => { press(); });
+      await waitFor(() => expect(signInWithApple).toHaveBeenCalledTimes(2));
+    } finally {
+      buttonSpy.mockRestore();
+    }
+  });
+
+  it('登録状況の確認に失敗したら通信エラーの文言を表示してログアウトする', async () => {
+    const appleUid = 'apple-check-failed';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    readActiveGoalId.mockRejectedValue(new Error('firestore read failed'));
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: appleUid, registered: false, access: 'locked', xLinked: false }),
+    );
+    mockAppleLoginSuccess(appleUid);
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(screen.getByTestId('apple-signin-message')).toHaveTextContent(
+      '通信できませんでした。電波の良い場所で再度お試しください',
+    ));
+    expect(signOutCurrentUser).toHaveBeenCalledWith(appleUid);
+    expect(ensureDeviceToken).not.toHaveBeenCalled();
+
+    await settled('/');
+  });
+
+  it('Apple ログイン導線が表示されても「はじめる」の既存の流れは変わらない', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    expect(screen.getByText('アカウントをお持ちの方(機種変更)')).toBeTruthy();
+    expect(screen.getByTestId('apple-signin-button')).toBeTruthy();
+    expect(screen.getByTestId('onboarding-start-button')).toBeEnabled();
+
+    jest.mocked(loadOnboardingDraft).mockResolvedValue(INITIAL_ONBOARDING_DRAFT);
+    await fireEvent.press(screen.getByTestId('onboarding-start-button'));
+    await waitFor(() => expect(result?.getPathname()).toBe('/onboarding'));
+    expect(signInWithApple).not.toHaveBeenCalled();
+  });
 });
