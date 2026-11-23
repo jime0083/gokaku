@@ -2503,3 +2503,11 @@
 - 問題内容: 付け忘れて Release を作ると projectId=demo-gokaku のまま配布でき、ログイン・保存がすべて失敗する。情報の流出はない(実在しないプロジェクトへの通信が失敗するだけ)が、審査・配布の事故につながる
 - 対応方針: Release(__DEV__ false)で projectId が demo- なら起動時に止める
 - 切り出したタスク: 3-5b-4
+
+## P-186: アカウント削除の途中(データの削除後・Auth の削除前)に ensureUserAccount が呼ばれると、空の users/{uid} が残る
+- 記録日: 2026-11-23
+- 状態: 調査中(3-5c-2a 作り直しの実装・レビューで指摘。low)
+- 発生箇所: functions/src/account/accountAction.ts の削除の順(deleteRelatedData で users/{uid} を recursiveDelete → deleteAuthUser)と、新しい ensureUserAccount(Auth のアカウントがあれば users/{uid} を作る)
+- 問題内容: 2つの処理の間のごく短い時間に本人が ensureUserAccount を呼ぶと、Auth のアカウントはまだあるため createdAt だけの users/{uid} が作られ、Auth の削除後も残る。残っている間は、まだ有効期限内の ID トークンで canWriteUserData(exists(users/{uid}))を通る書き込みが可能になる(過去のデータは戻らない。他人のデータには関係しない)
+- 対応方針: (未定)案: Auth の削除が終わった後に users/{uid} をもう一度消す / 削除の順を入れ替える(ただし Auth を先に消すと、データの削除に失敗したときに再試行できなくなる)
+- 切り出したタスク: (未定)
