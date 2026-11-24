@@ -107,11 +107,14 @@ it('同UIDの終了後再開→入力保持、修正で戻る→失敗保持→�
   expect(StudySync.setCurrentGoalIdForAccount).toHaveBeenCalledWith('router-user', 'new');
   expect(await loadGoalReplacement('router-user')).toBeNull();
 });
-it('別UIDはreplacementを再開せず初回登録のno-opを維持', async () => {
+it('別UIDはreplacementを再開せず新規登録の流れに入る(3-5c-2。ここでは replaceGoal を呼ばない)', async () => {
   await saveGoalReplacement(record); jest.mocked(getCurrentUid).mockReturnValue('other-user');
   await saveOnboardingDraft(draft); await open('/onboarding/pace');
   await waitFor(() => screen.getByTestId('pace-register-button'));
   await fireEvent.press(screen.getByTestId('pace-register-button'));
+  // users作成(ensureUserDocument)はこのファイルではモックしていないため通信できないエラーになるが、
+  // replaceGoal(他UIDのreplacement)は呼ばれない
+  await waitFor(() => screen.getByTestId('pace-replacement-error'));
   expect(replaceGoal).not.toHaveBeenCalled();
   expect((await loadGoalReplacement('router-user'))?.draft).toEqual(draft);
 });

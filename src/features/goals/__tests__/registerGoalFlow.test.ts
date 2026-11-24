@@ -1,0 +1,225 @@
+import { getCurrentUid } from '@/config/firebase';
+import {
+  AppleSignInCancelledError,
+  AppleSignInFailedError,
+  AppleSignInNetworkError,
+  signInWithApple,
+} from '@/features/account/appleSignIn';
+import { ensureUserDocument } from '@/features/account/ensureUserDocument';
+import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
+import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
+import { clearOnboardingDraft } from '@/features/onboarding/storage';
+import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
+
+import { createGoalFirestoreDeps } from '../goalFirestoreDeps';
+import {
+  REGISTER_COMMUNICATION_ERROR,
+  REGISTER_DATE_ERROR,
+  REGISTER_OTHER_ERROR,
+  RegisterGoalError,
+  registerGoal,
+} from '../registerGoalFlow';
+import { ActiveGoalAlreadyExistsError, GoalRejectedByServerError, saveGoal } from '../saveGoal';
+
+jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
+jest.mock('@/features/account/appleSignIn', () => ({
+  ...jest.requireActual('@/features/account/appleSignIn'),
+  signInWithApple: jest.fn(),
+}));
+jest.mock('@/features/account/ensureUserDocument', () => ({ ensureUserDocument: jest.fn() }));
+jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
+jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
+jest.mock('@/features/onboarding/storage', () => ({ clearOnboardingDraft: jest.fn() }));
+jest.mock('../goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
+jest.mock('../saveGoal', () => {
+  const actual = jest.requireActual('../saveGoal');
+  return { ...actual, saveGoal: jest.fn() };
+});
+
+const UID = 'new-user';
+const NOW = Date.parse('2027-01-01T10:00:00+09:00');
+const draft = { ...INITIAL_ONBOARDING_DRAFT, type: 'exam' as const, university: '合格大学', targetDeviationText: '60.0', currentDeviationText: '50.0', subjectCount: 3, targetHoursText: '100', examDate: '2027-02-01' as const, minDailyMinutes: 60, goalDailyMinutes: 120 };
+const fakeFirestoreDeps = { kind: 'fake-firestore-deps' };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(getCurrentUid).mockReturnValue(null);
+  jest.mocked(createEnsureUserDocumentDeps).mockReturnValue({ callEnsureUserAccount: jest.fn() });
+  jest.mocked(createGoalFirestoreDeps).mockReturnValue(fakeFirestoreDeps as never);
+  jest.mocked(ensureUserDocument).mockResolvedValue({ status: 'created' });
+  jest.mocked(saveGoal).mockResolvedValue({ goalId: 'goal-1', goal: {} as never });
+  jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
+});
+
+describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
+  it('未ログインなら Sign in with Apple → users作成 → 保存 → デバイストークンの順に呼ぶ', async () => {
+    jest.mocked(signInWithApple).mockResolvedValue({ uid: UID });
+
+    await registerGoal(draft, NOW);
+
+    expect(signInWithApple).toHaveBeenCalledTimes(1);
+    expect(ensureUserDocument).toHaveBeenCalledTimes(1);
+    expect(saveGoal).toHaveBeenCalledWith(
+      { ...fakeFirestoreDeps, clearOnboardingDraft },
+      { uid: UID, draft, now: NOW },
+    );
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('すでにログイン中(getCurrentUid がある)なら Sign in with Apple を飛ばす(保存の失敗の後のやり直し)', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+
+    await registerGoal(draft, NOW);
+
+    expect(signInWithApple).not.toHaveBeenCalled();
+    expect(saveGoal).toHaveBeenCalledWith(
+      { ...fakeFirestoreDeps, clearOnboardingDraft },
+      { uid: UID, draft, now: NOW },
+    );
+  });
+
+  it('Apple のキャンセルはそのまま投げる(画面側が無表示にする)', async () => {
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
+
+    await expect(registerGoal(draft, NOW)).rejects.toBeInstanceOf(AppleSignInCancelledError);
+    expect(ensureUserDocument).not.toHaveBeenCalled();
+  });
+
+  it('Apple の失敗はそのまま投げる(message は requirements 4-1 の文言)', async () => {
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInFailedError(new Error('native')));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: AppleSignInFailedError,
+      message: 'ログインできませんでした。時間をおいてもう一度お試しください',
+    });
+  });
+
+  it('Apple の通信不可はそのまま投げる(message は requirements 4-1 の文言)', async () => {
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInNetworkError(new Error('offline')));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: AppleSignInNetworkError,
+      message: '通信できませんでした。電波の良い場所で再度お試しください',
+    });
+  });
+
+  it.each(['unavailable', 'deadline-exceeded'])(
+    'users作成(ensureUserDocument)の失敗(Functions の HttpsError。code=%s。通信できなかった)は通信できないの文言にする',
+    async (code) => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      // @react-native-firebase/functions の HttpsError.code は接頭辞なし(node_modules/@react-native-firebase/
+      // functions/ios/RNFBFunctions/RNFBFunctionsCallHandler.swift の mapFunctionsErrorCode で確認)
+      jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('offline'), { code }));
+
+      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+        constructor: RegisterGoalError,
+        message: REGISTER_COMMUNICATION_ERROR,
+      });
+      expect(saveGoal).not.toHaveBeenCalled();
+    },
+  );
+
+  it('users作成(ensureUserDocument)の失敗(code=unknown。iOS機内モード等の非タイムアウトの通信断)は通信できないの文言にする', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    // ensureUserAccountCallable.ts の publicError は 'unknown' を返さないため、この呼び出しで
+    // 'unknown' を受け取るのはクライアント側の通信の失敗だけ(firebase-ios-sdk の Functions.swift の
+    // processedError はタイムアウト以外の NSURLErrorDomain をそのまま返し、RNFBFunctionsCallHandler.swift
+    // の getErrorCodeName が domain 不一致で UNKNOWN にするため。registerGoalFlow.ts 冒頭コメント参照)
+    jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('offline'), { code: 'unknown' }));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_COMMUNICATION_ERROR,
+    });
+    expect(saveGoal).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed-precondition', 'resource-exhausted', 'unauthenticated', 'internal'])(
+    'users作成(ensureUserDocument)の失敗(サーバーの業務上の拒否。code=%s)はそのほかの文言にする(電波では直らない)',
+    async (code) => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('rejected'), { code }));
+
+      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+        constructor: RegisterGoalError,
+        message: REGISTER_OTHER_ERROR,
+      });
+      expect(saveGoal).not.toHaveBeenCalled();
+    },
+  );
+
+  it('users作成(ensureUserDocument)の失敗(code を持たない想定外のエラー)はそのほかの文言にする', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(ensureUserDocument).mockRejectedValue(new Error('unexpected'));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_OTHER_ERROR,
+    });
+    expect(saveGoal).not.toHaveBeenCalled();
+  });
+
+  it('保存の失敗(GoalRejectedByServerError)は端末時計の文言にする', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(saveGoal).mockRejectedValue(new GoalRejectedByServerError(new Error('permission-denied')));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_DATE_ERROR,
+    });
+  });
+
+  it('保存の失敗(既存の目標がある等。ActiveGoalAlreadyExistsError)はそのほかの文言にする(新規保存で上書きしない)', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(saveGoal).mockRejectedValue(new ActiveGoalAlreadyExistsError());
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_OTHER_ERROR,
+    });
+  });
+
+  it.each(['firestore/unavailable', 'firestore/deadline-exceeded'])(
+    '保存の失敗(Firestore のトランザクション。code=%s。通信できなかった)は通信できないの文言にする',
+    async (code) => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      // @react-native-firebase/firestore のエラーは `${namespace}/${code}` 形式(node_modules/
+      // @react-native-firebase/firestore/ios/RNFBFirestore/RNFBFirestoreCommon.m の getCodeAndMessage で確認)
+      jest.mocked(saveGoal).mockRejectedValue(Object.assign(new Error('offline'), { code }));
+
+      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+        constructor: RegisterGoalError,
+        message: REGISTER_COMMUNICATION_ERROR,
+      });
+    },
+  );
+
+  it('保存の失敗(firestore/unknown)はそのほかの文言にする(ensureUserDocumentとは違いunknownを通信できないに含めない)', async () => {
+    // saveGoal(Firestore)側は ensureUserDocument(Functions)側と違い、サーバーが 'unknown' を
+    // 返さないことを確認できていないため、isCommunicationFailureCode に 'unknown' を含めない
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(saveGoal).mockRejectedValue(Object.assign(new Error('offline'), { code: 'firestore/unknown' }));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_OTHER_ERROR,
+    });
+  });
+
+  it('保存の失敗(code を持たない想定外のエラー)はそのほかの文言にする', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(saveGoal).mockRejectedValue(new Error('unexpected'));
+
+    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_OTHER_ERROR,
+    });
+  });
+
+  it('デバイストークンの発行(ensureDeviceToken)が失敗しても例外を外に出さない(ensureDeviceToken自身の仕様)', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+    jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
+
+    await expect(registerGoal(draft, NOW)).resolves.toBeUndefined();
+  });
+});

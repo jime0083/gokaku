@@ -9,7 +9,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppleSignInCancelledError } from '@/features/account/appleSignIn';
 import { submitGoalReplacement, ReplacementMeasuringError, REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
+import { registerGoal, REGISTER_COMMUNICATION_ERROR } from '@/features/goals/registerGoalFlow';
 
 import { Card } from '@/components/Card';
 import { ErrorText } from '@/components/ErrorText';
@@ -49,7 +51,8 @@ function formatPaceLine(dailyMinutes: number, days: number, total: PaceTotal): s
 
 /**
  * オンボーディング 7歩目(受験・資格ルート共通): ペース確認画面(requirements 4-4, mokuhyo.txt 3)。
- * 「OK、登録する」の登録処理(Sign in with Apple → 目標保存)は 3-5c で実装するため、ここでは何もしない。
+ * 「OK、登録する」は、ログイン中の目標の入れ替え(replacement がある場合。3-5)と、
+ * 新規の登録(requirements 4-1・4-5。3-5c-2)の両方をこの画面が担う。
  * 「修正する」は StepScreen の「戻る」と同じ、1つ前の画面(1日の時間)に戻る。
  * 計算は shared/pace.ts の calculatePace を使い、ここでは重複実装しない
  */
@@ -60,14 +63,24 @@ export default function PaceScreen() {
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const registrationLock = useRef(false);
   const register = async () => {
-    // 初回登録(3-5c)は未実装。replacement branchだけ処理する。
-    if (!replacement || registrationLock.current) return;
+    if (registrationLock.current) return;
     registrationLock.current = true; setRegistering(true); setRegistrationError(null);
     try {
-      await submitGoalReplacement(replacement, Date.now());
-      router.replace('/(tabs)/home');
+      if (replacement) {
+        await submitGoalReplacement(replacement, Date.now());
+        router.replace('/(tabs)/home');
+      } else {
+        await registerGoal(draft, Date.now());
+        router.replace('/paywall');
+      }
     } catch (error) {
-      setRegistrationError(error instanceof ReplacementMeasuringError ? error.message : REPLACEMENT_COMMUNICATION_ERROR);
+      if (replacement) {
+        setRegistrationError(error instanceof ReplacementMeasuringError ? error.message : REPLACEMENT_COMMUNICATION_ERROR);
+      } else if (!(error instanceof AppleSignInCancelledError)) {
+        // AppleSignInFailedError・AppleSignInNetworkError・RegisterGoalError は
+        // message が requirements 4-1・4-5 の文言そのもの(cause は画面に出さない)
+        setRegistrationError(error instanceof Error ? error.message : REGISTER_COMMUNICATION_ERROR);
+      }
     } finally { registrationLock.current = false; setRegistering(false); }
   };
   const [now] = useState(() => Date.now());

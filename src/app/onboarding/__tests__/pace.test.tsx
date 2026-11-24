@@ -122,17 +122,9 @@ describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhy
     expect(mockReplace).toHaveBeenCalledWith('/onboarding/daily-time');
   });
 
-  it('「OK、登録する」は押しても画面遷移しない(登録処理は3-5cで実装)', async () => {
-    await renderScreen({
-      type: 'exam',
-      targetHoursText: '10',
-      examDate: addDays(todayKey, 5),
-      minDailyMinutes: 120,
-      goalDailyMinutes: 180,
-    });
-
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
-    expect(mockPush).not.toHaveBeenCalled();
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
+  // 「OK、登録する」の登録処理(Sign in with Apple → users作成 → 保存 → デバイストークン → 課金画面)は
+  // 3-5c-2 で実装した(registerGoalFlow.ts)。このファイルは OnboardingDraftProvider だけを使う軽量な
+  // 画面テストのため、Apple・Firebase 呼び出しをモックしていない。登録の流れのテストは
+  // register.test.tsx(renderRouter でアプリ全体を起動するテスト)・registerGoalFlow.test.ts
+  // (ユニットテスト)で行う
 });

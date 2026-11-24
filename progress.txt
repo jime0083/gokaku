@@ -252,12 +252,13 @@ Phase 3: オンボーディング・認証
     完了条件: (1) データの削除後・Auth の削除前に users/{uid} が作り直された場合も、削除の完了後に残らないテスト(Emulator) (2) 途中で失敗したときの再試行が今までどおり通るテスト (3) 既存のアカウント削除のテストが PASS (4) npm run test:functions・typecheck・lint
     ※完了(2026-11-23): review・security とも PASS。deleteAuthUser の後に deleteUserDocAgain(users/{uid} の recursiveDelete、なければ何もしない)。順番と再試行の安全性は維持。test:functions 1867件・typecheck・lint PASS
 
-[ ] 3-5c-2 「OK、登録する」からの登録の流れ
+[x] 3-5c-2 「OK、登録する」からの登録の流れ
     ※開始前確認: 3-5b-1・3-5c-2a 完了必須
     内容: ペース確認の「OK、登録する」→ Sign in with Apple(3-5b-1)→ users/{uid} の作成(3-5c-2a)→ 3-5c-1 の保存処理 → デバイストークンの発行 → 一時保存の削除 → 次の画面(課金画面 src/app/paywall.tsx。4-1b で作成済み。router.replace('/paywall') でつなぐ)
     ※2026-11-23 ユーザー決定(requirements 4-5): 保存の失敗の文言、失敗後はログインしたまま保存からやり直す。登録済みの目標があった場合の確認の表示は 3-5c-3 に分ける
     完了条件: (1) 新規の登録の流れ(Apple → users 作成 → 保存 → デバイストークン → 一時保存の削除 → 課金画面)の renderRouter テスト (2) Apple のキャンセル(表示なし)・失敗・通信不可、保存の失敗3種の文言のテスト (3) 保存の失敗の後にもう一度押すと Apple を飛ばして保存からやり直し、入力が残っているテスト (4) 処理中にボタンを押せないテスト (5) npm test・typecheck・lint
     ※申し送り(3-5c-2a): 作り直し後はサーバーのトランザクションで作るため、同時に2回呼ばれても created / existing を返すだけで例外にならない(1回目の申し送りは解消)。処理中はボタンを押せないようにし、失敗は通常の失敗として表示して、もう一度押せば進めることをテストで確かめる
+    ※完了(2026-11-24): 3回目のレビューで PASS(1回目 FAIL: オフラインの保存が「そのほか」・users 作成の失敗を一律「通信できない」、2回目 FAIL: Callable の本当のオフラインが unknown)。registerGoalFlow(ログイン中なら Apple を飛ばす → ensureUserDocument → saveGoal → ensureDeviceToken → /paywall)、失敗の振り分けは unavailable・deadline-exceeded(Callable は unknown も)を通信、permission-denied を日付、ほかは「そのほか」。対象ファイルの jest 64件・lint PASS(全体の typecheck・jest の失敗は作業中の 3-5c-2d の変更だけ)
 
 [ ] 3-5c-3 「OK、登録する」で登録済みの目標があったときの確認(requirements 4-5)
     ※開始前確認: 3-5c-2 完了
