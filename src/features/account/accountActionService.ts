@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { connectFirebaseEmulatorsIfNeeded, getCurrentUid } from '@/config/firebase';
 
 import type { AccountOperationBlock } from '../../../modules/study-sync/src/StudySync.types';
-import { callAccountAction } from './accountActionApi';
+import { callAccountAction, checkAccountDeletionStatus } from './accountActionApi';
 import {
   clearAccountActionCheckpoint,
   saveAccountActionCheckpoint,
@@ -88,6 +88,8 @@ export type AccountActionServiceDeps = Readonly<{
   reauthenticateAndRevoke: (expectedUid: string) => Promise<void>;
   /** Must resolve only after the actual Cloud API verifies UID/action success. */
   authAccountAction: (expectedUid: string, action: AccountAction) => Promise<void>;
+  /** Must resolve only after the actual Cloud API verifies this exact UID's Auth state. */
+  checkDeletionStatus: (expectedUid: string) => Promise<boolean>;
   signOut: (expectedUid: string) => Promise<void>;
 }>;
 
@@ -272,6 +274,26 @@ export function createAccountActionService(
     uid: string,
     action: AccountAction,
   ): Promise<boolean> {
+    // A null current UID retrying an already-persisted cloud-pending delete
+    // checkpoint is treated as confirmed server-side deletion (P-187): the
+    // Auth user's removal can force this cached session to sign out locally
+    // before the actual success response is ever recorded. Record that
+    // evidence here, strictly from durable checkpoint content, before
+    // acquireAccount's own null-auth gate below (which already requires it;
+    // accountOperationGate.ts: "Only account permits accept null auth with
+    // current completion evidence"). The flow only ever calls this with a
+    // null current UID for that exact, already-validated scenario.
+    if (
+      action === 'delete' && deps.getCurrentUid() === null &&
+      !deps.runtime.getAccountCompletionConfirmed(uid)
+    ) {
+      const saved = await deps.runtime.loadPendingCheckpoint();
+      if (saved !== null && sameIdentity(saved, uid, action) && saved.phase === 'cloud-pending') {
+        deps.runtime.rememberCloudSuccess(uid);
+        cloudEvidence = { uid, action };
+      }
+    }
+
     const permit = await deps.runtime.accountOperationGate.acquireAccount(uid);
     let native: AccountActionNativePort;
     try {
@@ -408,6 +430,18 @@ export function createAccountActionService(
       deps.runtime.rememberCloudSuccess(uid);
       cloudEvidence = { uid, action };
       nativeBound(uid, action);
+    },
+    checkDeletionStatus: async (uid) => {
+      nativeBound(uid, 'delete');
+      const deleted = await deps.checkDeletionStatus(uid);
+      if (deleted === true) {
+        // Keep actual verified API evidence before any fallible post-await
+        // check, mirroring authAccountAction's own success-recording order.
+        deps.runtime.rememberCloudSuccess(uid);
+        cloudEvidence = { uid, action: 'delete' };
+      }
+      nativeBound(uid, 'delete');
+      return deleted;
     },
     cleanupLocalData: async (uid) => {
       const held = nativeBound(uid);
@@ -546,6 +580,7 @@ const defaultDeps: AccountActionServiceDeps = {
   },
   reauthenticateAndRevoke: appleAccountAdapter.reauthenticateAndRevoke,
   authAccountAction: callAccountAction,
+  checkDeletionStatus: checkAccountDeletionStatus,
   signOut: async (uid) => {
     connectFirebaseEmulatorsIfNeeded();
     // eslint-disable-next-line @typescript-eslint/no-require-imports

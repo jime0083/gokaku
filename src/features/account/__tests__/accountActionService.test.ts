@@ -53,10 +53,12 @@ function harness() {
     failFinish: boolean;
     failClear: boolean;
     unknownAfterCheckpoint: boolean;
+    serverDeleted: boolean;
   } = {
     uid: UID, block: null, permit: null, measuring: false, nativePending: true,
     failRead: false, failSave: false, failCleanup: false,
     failFinish: false, failClear: false, unknownAfterCheckpoint: false,
+    serverDeleted: false,
   };
   const data = new Map<string, string>([
     [SESSIONS, JSON.stringify([session(UID), session(OTHER)])],
@@ -196,12 +198,18 @@ function harness() {
     trace.push('sdk-signout');
     state.uid = null;
   });
+  const checkDeletionStatus = jest.fn(async (uid: string) => {
+    expect(uid).toBe(UID);
+    trace.push('check-deleted');
+    return state.serverDeleted;
+  });
   const deps: AccountActionServiceDeps = {
     store, runtime, getCurrentUid: () => state.uid,
     getNative: () => native,
     flushPendingRecords: flush,
     reauthenticateAndRevoke: apple,
     authAccountAction: cloud,
+    checkDeletionStatus,
     signOut,
   };
   const service = createAccountActionService(deps);
@@ -216,7 +224,7 @@ function harness() {
   };
   return {
     data, store, state, trace, gate, runtime, native, flush, apple, cloud,
-    signOut, service, options, deps,
+    checkDeletionStatus, signOut, service, options, deps,
   };
 }
 
@@ -331,6 +339,65 @@ it('remembers verified Cloud success before a failing save and retries partial c
     expect(h.runtime.rememberCloudSuccess).toHaveBeenCalledTimes(1);
     expect(JSON.parse(h.data.get(SESSIONS)!)).toEqual([session(OTHER)]);
   }
+});
+
+// 3-5c-2d(problem P-187・requirements 4-7): サーバーの応答が失われた後の削除の再試行で、
+// checkDeletionStatus 経由のサーバー確認(ログイン中)または currentUid の消失(ログアウト状態)に
+// よって、再認証・cloud の呼び出しを繰り返さずに端末の消去・launch まで進む配線を確認する
+it('retries a lost delete response via server confirmation (P-187) without repeating Apple/Cloud when confirmed', async () => {
+  for (const scenario of ['null-uid', 'signed-in-deleted'] as const) {
+    const h = harness();
+    h.cloud.mockImplementationOnce(async () => {
+      h.trace.push('cloud');
+      if (scenario === 'null-uid') h.state.uid = null;
+      throw new Error('response-lost');
+    });
+
+    const first = await h.service.perform('delete', UID, h.options);
+    expect(first).toMatchObject({ result: { status: 'incomplete' }, retryOnly: true });
+    expect(JSON.parse(h.data.get(CP)!)).toEqual({ uid: UID, action: 'delete', phase: 'cloud-pending' });
+    expect(h.apple).toHaveBeenCalledTimes(1);
+    expect(h.cloud).toHaveBeenCalledTimes(1);
+    expect(h.checkDeletionStatus).not.toHaveBeenCalled();
+
+    if (scenario === 'signed-in-deleted') h.state.serverDeleted = true;
+    const retry = await h.service.perform('delete', UID, h.options);
+
+    expect(retry).toEqual({ result: { status: 'complete' }, retryOnly: false });
+    // Neither Apple reauthentication nor the Cloud action repeats once the server's
+    // deletion is confirmed (directly inferred for null-uid, or via checkDeletionStatus
+    // while still signed in).
+    expect(h.apple).toHaveBeenCalledTimes(1);
+    expect(h.cloud).toHaveBeenCalledTimes(1);
+    if (scenario === 'signed-in-deleted') {
+      expect(h.checkDeletionStatus).toHaveBeenCalledTimes(1);
+      expect(h.checkDeletionStatus).toHaveBeenCalledWith(UID);
+    } else {
+      expect(h.checkDeletionStatus).not.toHaveBeenCalled();
+    }
+    expect(h.data.has(CP)).toBe(false);
+    expect(JSON.parse(h.data.get(SESSIONS)!)).toEqual([session(OTHER)]);
+    expect(h.runtime.clearCompletionAfterSuccessfulFinalization).toHaveBeenCalledTimes(1);
+  }
+});
+
+it('reauthenticates and calls Cloud again when checkDeletionStatus reports not deleted yet', async () => {
+  const h = harness();
+  h.cloud.mockImplementationOnce(async () => {
+    h.trace.push('cloud');
+    throw new Error('response-lost');
+  });
+  const first = await h.service.perform('delete', UID, h.options);
+  expect(first).toMatchObject({ result: { status: 'incomplete' }, retryOnly: true });
+
+  h.state.serverDeleted = false;
+  const retry = await h.service.perform('delete', UID, h.options);
+
+  expect(retry).toEqual({ result: { status: 'complete' }, retryOnly: false });
+  expect(h.checkDeletionStatus).toHaveBeenCalledTimes(1);
+  expect(h.apple).toHaveBeenCalledTimes(2);
+  expect(h.cloud).toHaveBeenCalledTimes(2);
+  expect(h.data.has(CP)).toBe(false);
 });
 
 it('stops awaited UID changes before cleanup and never uses another UID to cancel or sign out', async () => {

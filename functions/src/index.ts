@@ -1,4 +1,5 @@
 export { authAccountAction } from './account/authAccountAction';
+export { checkAccountDeletionStatus } from './account/checkAccountDeletionStatusCallable';
 export { appleServerNotification } from './applePurchase/appleServerNotification';
 export { verifyApplePurchase } from './applePurchase/verifyApplePurchase';
 export { dailyStudyJudgement } from './dailyJudgement/dailyJudgementSchedule';

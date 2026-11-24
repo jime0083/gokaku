@@ -5,7 +5,7 @@ import { FUNCTIONS_REGION } from '@shared/index';
 
 import { connectFirebaseEmulatorsIfNeeded } from '@/config/firebase';
 
-import { callAccountAction } from '../accountActionApi';
+import { callAccountAction, checkAccountDeletionStatus } from '../accountActionApi';
 
 jest.mock('@react-native-firebase/app', () => ({ getApp: jest.fn() }));
 jest.mock('@react-native-firebase/auth', () => ({ getAuth: jest.fn(), getIdToken: jest.fn() }));
@@ -188,6 +188,131 @@ it.each(['connect', 'auth', 'functions', 'factory', 'token', 'call'] as const)(
   },
 );
 
+/**
+ * 3-5c-2d(problem P-187): checkAccountDeletionStatus(アカウント削除のやり直しで、サーバーに
+ * 「request.auth.uid の Firebase Auth アカウントが削除済みか」を確かめる)のテスト。
+ * callAccountAction と同じ境界(同じ app・ログイン中の本人 uid・レスポンスの検証)を守ることを確かめる
+ */
+describe('checkAccountDeletionStatus', () => {
+  const CHECK_ERROR = 'check-deletion-status-api-failed';
+
+  beforeEach(() => {
+    callable.mockImplementation(async () => ({ data: { deleted: false } }));
+  });
+
+  it('binds to the same app and captured UID, with no payload', async () => {
+    await expect(checkAccountDeletionStatus(UID)).resolves.toBe(false);
+    expect(connectFirebaseEmulatorsIfNeeded).toHaveBeenCalledTimes(1);
+    expect(Auth.getAuth).toHaveBeenCalledWith(app);
+    expect(Functions.getFunctions).toHaveBeenCalledWith(app, FUNCTIONS_REGION);
+    expect(Functions.httpsCallable).toHaveBeenCalledWith(functions, 'checkAccountDeletionStatus');
+    expect(callable).toHaveBeenCalledTimes(1);
+    expect(callable).toHaveBeenCalledWith({});
+    expect(Auth.getIdToken).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('returns the verified deleted value: %j', async (deleted) => {
+    callable.mockImplementationOnce(async () => ({ data: { deleted } }));
+    await expect(checkAccountDeletionStatus(UID)).resolves.toBe(deleted);
+  });
+
+  it.each([null, { uid: 'other' }])('rejects an initial UID mismatch: %j', async (user) => {
+    auth.currentUser = user;
+    await expect(checkAccountDeletionStatus(UID)).rejects.toThrow(CHECK_ERROR);
+    expect(callable).not.toHaveBeenCalled();
+  });
+
+  it.each(['', null, 123])('rejects invalid expectedUid %j', async (uid) => {
+    await expect(checkAccountDeletionStatus(uid as string)).rejects.toThrow(CHECK_ERROR);
+    expect(App.getApp).not.toHaveBeenCalled();
+    expect(callable).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different UID appearing during the response', async () => {
+    callable.mockImplementationOnce(async () => {
+      auth.currentUser = { uid: 'other' };
+      return { data: { deleted: false } };
+    });
+    await expect(checkAccountDeletionStatus(UID)).rejects.toThrow(CHECK_ERROR);
+  });
+
+  it('accepts a confirmed deletion after auth disappears', async () => {
+    callable.mockImplementationOnce(async () => {
+      auth.currentUser = null;
+      return { data: { deleted: true } };
+    });
+    await expect(checkAccountDeletionStatus(UID)).resolves.toBe(true);
+    expect(callable).toHaveBeenCalledWith({});
+  });
+
+  it('accepts auth disappearing even when the server reports not yet deleted', async () => {
+    // Only the boolean payload is evidence; disappearance itself is handled by the caller
+    // (accountActionFlow), not by this API boundary.
+    callable.mockImplementationOnce(async () => {
+      auth.currentUser = null;
+      return { data: { deleted: false } };
+    });
+    await expect(checkAccountDeletionStatus(UID)).resolves.toBe(false);
+  });
+
+  it.each([undefined, null, [], {}, { deleted: 'true' }, { deleted: 1 }, { deleted: 0 }])(
+    'does not infer a result from auth disappearing with an invalid response: %j',
+    async (data) => {
+      auth.currentUser = { uid: UID };
+      callable.mockImplementationOnce(async () => {
+        auth.currentUser = null;
+        return { data };
+      });
+      await expect(checkAccountDeletionStatus(UID)).rejects.toThrow(CHECK_ERROR);
+    },
+  );
+
+  it('does not infer a result from auth disappearing on HTTP failure', async () => {
+    callable.mockImplementationOnce(async () => {
+      auth.currentUser = null;
+      throw new Error('mock-http-failure');
+    });
+    await expect(checkAccountDeletionStatus(UID)).rejects.toThrow(CHECK_ERROR);
+  });
+
+  it.each([undefined, null, [], {}, { deleted: 'true' }, { deleted: 1 }])(
+    'strictly rejects malformed results: %j',
+    async (data) => {
+      callable.mockResolvedValueOnce({ data });
+      await expect(checkAccountDeletionStatus(UID)).rejects.toThrow(CHECK_ERROR);
+    },
+  );
+
+  it.each(['connect', 'auth', 'functions', 'factory', 'call'] as const)(
+    'sanitizes %s errors without logging or returning secrets', async (stage) => {
+      const secret = Object.assign(new Error('mock-secret-id-token'), { details: 'secret', code: 'secret' });
+      const fail = () => { throw secret; };
+      if (stage === 'connect') jest.mocked(connectFirebaseEmulatorsIfNeeded).mockImplementationOnce(fail);
+      if (stage === 'auth') jest.mocked(Auth.getAuth).mockImplementationOnce(fail);
+      if (stage === 'functions') jest.mocked(Functions.getFunctions).mockImplementationOnce(fail);
+      if (stage === 'factory') jest.mocked(Functions.httpsCallable).mockImplementationOnce(fail);
+      if (stage === 'call') callable.mockRejectedValueOnce(secret);
+      const spies = (['log', 'warn', 'error', 'info', 'debug'] as const)
+        .map((method) => jest.spyOn(console, method).mockImplementation(() => undefined));
+      try {
+        const error = await checkAccountDeletionStatus(UID).catch((reason: unknown) => reason);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(CHECK_ERROR);
+        expect(error).not.toHaveProperty('cause');
+        expect(error).not.toHaveProperty('code');
+        expect(error).not.toHaveProperty('details');
+        for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    },
+  );
+
+});
+
+// Kept as the very last test in the file: jest.dontMock here permanently reverts the
+// hoisted top-level jest.mock() for these native SDK module names in this file's shared
+// registry, so any test placed after this one would hit the real (unmocked) native module.
 it('does not load native SDKs when importing the module', () => {
   jest.isolateModules(() => {
     for (const name of ['@react-native-firebase/app', '@react-native-firebase/auth',
@@ -196,7 +321,9 @@ it('does not load native SDKs when importing the module', () => {
     }
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      expect(require('../accountActionApi').callAccountAction).toEqual(expect.any(Function));
+      const required = require('../accountActionApi') as typeof import('../accountActionApi');
+      expect(required.callAccountAction).toEqual(expect.any(Function));
+      expect(required.checkAccountDeletionStatus).toEqual(expect.any(Function));
     } finally {
       jest.dontMock('@react-native-firebase/app');
       jest.dontMock('@react-native-firebase/auth');

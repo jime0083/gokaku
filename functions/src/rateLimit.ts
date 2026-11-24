@@ -32,7 +32,8 @@ export type RateLimitKind =
   | 'purchase-verify'
   | 'history-initialize'
   | 'x-notice-ack'
-  | 'account-ensure';
+  | 'account-ensure'
+  | 'account-deletion-status';
 
 /** 種類ごとの1分あたりの呼び出し回数の上限(requirements 3-2。2026-10-10 決定の目安をそのまま採用) */
 export const RATE_LIMITS: Readonly<Record<RateLimitKind, number>> = {
@@ -45,6 +46,9 @@ export const RATE_LIMITS: Readonly<Record<RateLimitKind, number>> = {
   // users/{uid} の初回作成(ensureUserAccount。3-5c-2a)専用。新規登録の直前は users/{uid} が
   // まだ存在しないのが正常なケースなので、requireExistingAccount: false で数える(下記)。
   'account-ensure': 10,
+  // アカウント削除済みかの確認(checkAccountDeletionStatus。3-5c-2d・problem P-187)専用。
+  // 削除済みなら users/{uid} が無いのが正常なケースなので、requireExistingAccount: false で数える。
+  'account-deletion-status': 10,
 };
 
 const RATE_LIMIT_WINDOW_MS = 60_000;

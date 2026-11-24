@@ -2520,7 +2520,7 @@
 
 ## P-187: アカウント削除が Auth の削除の後で失敗すると、アプリからのやり直しが uid-changed で止まりやすい
 - 記録日: 2026-11-23
-- 状態: 修正中(3-5c-2b の review・security で指摘。既存の性質)
+- 状態: 解決済み(2026-11-25。3-5c-2d)
 - 発生箇所: src/features/account/accountActionFlow.ts(cloud-pending の再試行のたびに Apple の再認証 reauthenticateAndRevoke を行い、assertUid で uid の一致を確かめる)、functions/src/account/accountAction.ts の最後の段階
 - 問題内容: サーバーで Auth の削除まで終わった後に最後の段階が失敗したり応答が失われたりすると、アプリのやり直しは Apple の再認証で新しい uid になり、uid-changed で止まる可能性がある。利用者には削除の失敗のまま詰んだように見えるおそれがある。また、作り直しと最後の削除の失敗が重なった場合は空の users/{uid} が残り、自動では掃除されない
 - 原因調査(3-5c-2c、2026-11-23。コード読解。調査レビュー PASS):
@@ -2532,3 +2532,14 @@
 - 対応方針の案: (a) Auth が存在しない uid の users/{uid} を定期的に消す軽い定時処理 (b) アプリ側で、サーバー側の削除が完了済みと確かめられる場合は端末の消去へ進める
 - 対応方針(2026-11-23 ユーザー決定): 再試行のときはまずサーバーで削除済みかを確かめ、削除済みなら Apple の本人確認を飛ばして端末の消去へ進む(残ったデータはその確認で消す)。requirements 4-7
 - 切り出したタスク: 3-5c-2c(調査)、3-5c-2d(修正)
+- 解決(2026-11-25): 3-5c-2d で、既存の cloud-pending の削除のやり直しは、currentUser が null なら削除済みとみなし、ログイン中なら checkAccountDeletionStatus でサーバーに確かめ(Auth になければ残った users/{uid} も消す)、削除済みなら Apple の再認証を飛ばして端末の消去へ進む。review・security PASS
+
+## P-188: 有効な契約がある人が「OK、登録する」から課金画面に進むと、課金画面のまま止まる
+- 記録日: 2026-11-24
+- 状態: 修正中(3-5c-3 の review で発見)
+- 発生箇所: src/features/billing/SubscriptionBoundary.tsx の check()(158行の mode の決め方・186-206行の行き先の分岐・216行の completedUid の確定・248-260行のログイン状態のリスナー)
+- 問題内容: 有効な契約がある Apple アカウントで「OK、登録する」→ 登録済みの目標の確認 →「今の目標のまま続ける」(または「入れ替える」)を選ぶと、router.replace('/paywall') の後もホーム/X連携画面へ進まず、課金画面に留まる。要件(requirements 4-1「有効かつX未連携ならX連携画面、有効かつX連携済みならホーム」・4-5)と食い違う
+- 再現手順(review、renderRouter): register.test.tsx で subscribeSubscriptionAuth を本物どおりにリスナーへ通知する形にし、signInWithApple で uid が変わると通知する。access: 'allowed' で「今の目標のまま続ける」を押すと pathname が /paywall のまま。AppState を background→active にしても変わらない
+- 原因(review の調査をメインエージェントがコードで確認): Sign in with Apple の成功でログイン状態のリスナーが動き、最初の check() は /onboarding/pace の上で mode='startup' として走る。この画面ではどの分岐にも当たらず行き先は null だが、216行で completedUid が確定する。その後 /paywall に移っても以後の check() は mode='foreground' になり、foreground では「/paywall にいて利用できる」場合の行き先の分岐がないため動かない。新規登録(3-5c-2)は必ず locked なので表に出なかった
+- 対応方針: 課金画面にいて、登録済みかつ利用できる(locked でない)と分かったときは、mode によらず X連携画面/ホームへ進める(課金画面は利用できない人だけの画面のため)。locked の判定・購入時の流れは変えない
+- 切り出したタスク: 3-5c-3a

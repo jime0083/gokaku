@@ -16,6 +16,7 @@ function harness() {
   let measuring = false;
   let ownership: 'known' | 'unknown' = 'known';
   let pendingRecords = false;
+  let serverDeleted = false;
   const events: string[] = [];
   const local = new Map([[UID, 'owner-data'], [OTHER, 'other-data']]);
 
@@ -66,6 +67,12 @@ function harness() {
       requireBlock();
       events.push(`cloud:${action}`);
     }),
+    checkDeletionStatus: jest.fn(async (uid: string) => {
+      bound(uid);
+      requireBlock();
+      events.push('check-deleted');
+      return serverDeleted;
+    }),
     cleanupLocalData: jest.fn(async (uid: string) => {
       bound(uid, true);
       requireBlock();
@@ -110,6 +117,7 @@ function harness() {
       pendingRecords = state.pendingRecords ?? pendingRecords;
     },
     setCheckpoint: (record: AccountActionCheckpoint) => { checkpoint = { ...record }; },
+    setServerDeleted: (value: boolean) => { serverDeleted = value; },
     checkpoint: () => checkpoint ? { ...checkpoint } : null,
     blocked: () => blocked,
     normalWritersBlocked: () => normalWritersBlocked,
@@ -272,19 +280,132 @@ it('accepts null only after a successful bound cloud response', async () => {
   expect(h.deps.cleanupLocalData).toHaveBeenCalledWith(UID);
 });
 
-it('does not infer success from null after a lost server response', async () => {
+it('does not infer success merely from the lost response itself (no UID change)', async () => {
+  const h = harness();
+  h.deps.authAccountAction.mockImplementationOnce(async () => {
+    throw new Error('response-lost');
+  });
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  await expect(createAccountActionFlow(h.deps).resume())
+    .resolves.toMatchObject({ status: 'incomplete' });
+  expect(h.deps.checkDeletionStatus).not.toHaveBeenCalled();
+  expect(h.deps.authAccountAction).toHaveBeenCalledTimes(1);
+  expect(h.deps.cleanupLocalData).not.toHaveBeenCalled();
+  expect(h.deps.launch).not.toHaveBeenCalled();
+});
+
+// P-187(requirements 4-7 「ログイン状態が切れていた場合」2026-11-24決定): サーバーで Auth の削除が
+// 終わった後に応答が失われても、この仕組みではその後 currentUid が強制的に null になる(最長1時間ほど)。
+// 既に持続化された cloud-pending の delete を再試行する際に currentUid が null なら、サーバーへの確認
+// (checkDeletionStatus)なしで削除済みとみなし、端末の消去・初回起動画面まで進む
+it('treats a null current UID as confirmed deletion when retrying an already-persisted cloud-pending delete', async () => {
   const h = harness();
   h.deps.authAccountAction.mockImplementationOnce(async () => {
     h.setUid(null);
     throw new Error('response-lost');
   });
+
+  // First attempt: a fresh request always reauthenticates unconditionally and only then
+  // calls the server; losing the response here does not call checkDeletionStatus.
   await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
-  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  expect(h.deps.reauthenticateAndRevoke).toHaveBeenCalledTimes(1);
+  expect(h.deps.checkDeletionStatus).not.toHaveBeenCalled();
+  expect(h.checkpoint()?.phase).toBe('cloud-pending');
+
+  // Explicit retry of the same already-persisted cloud-pending delete, with currentUid
+  // now null: treated as confirmed deletion directly (there is no signed-in user left to
+  // make the authenticated checkDeletionStatus call with), skipping reauthentication and
+  // the cloud call entirely, and proceeding straight to local cleanup/sign-out/launch.
+  await expect(h.flow.run('delete', UID)).resolves.toEqual({ status: 'complete' });
+  expect(h.deps.checkDeletionStatus).not.toHaveBeenCalled();
+  expect(h.deps.authAccountAction).toHaveBeenCalledTimes(1);
+  expect(h.deps.reauthenticateAndRevoke).toHaveBeenCalledTimes(1);
+  expect(h.deps.syncPendingRecords).toHaveBeenCalledTimes(1);
+  expect(h.deps.cleanupLocalData).toHaveBeenCalledWith(UID);
+  expect(h.deps.launch).toHaveBeenCalledTimes(1);
+  expect(h.checkpoint()).toBeNull();
+
+  // The checkpoint already cleared; a fresh automatic resume has nothing left to recover.
   await expect(createAccountActionFlow(h.deps).resume())
     .resolves.toMatchObject({ status: 'incomplete' });
+});
+
+it('confirms deletion via checkDeletionStatus and skips reauthentication while still signed in', async () => {
+  const h = harness();
+  h.deps.authAccountAction.mockRejectedValueOnce(new Error('response-lost'));
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  expect(h.checkpoint()?.phase).toBe('cloud-pending');
+
+  // Still signed in as the same UID; the server confirms the Auth account is already gone.
+  h.setServerDeleted(true);
+  await expect(h.flow.run('delete', UID)).resolves.toEqual({ status: 'complete' });
+
+  expect(h.deps.checkDeletionStatus).toHaveBeenCalledTimes(1);
+  expect(h.deps.checkDeletionStatus).toHaveBeenCalledWith(UID);
+  // No second reauthentication/cloud call once the server confirms deletion.
+  expect(h.deps.reauthenticateAndRevoke).toHaveBeenCalledTimes(1);
   expect(h.deps.authAccountAction).toHaveBeenCalledTimes(1);
+  expect(h.deps.syncPendingRecords).toHaveBeenCalledTimes(1);
+  expect(h.deps.cleanupLocalData).toHaveBeenCalledWith(UID);
+  expect(h.deps.launch).toHaveBeenCalledTimes(1);
+  expect(h.checkpoint()).toBeNull();
+});
+
+it('reauthenticates again when checkDeletionStatus reports not deleted yet', async () => {
+  const h = harness();
+  h.deps.authAccountAction.mockRejectedValueOnce(new Error('response-lost'));
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+
+  h.setServerDeleted(false);
+  await expect(h.flow.run('delete', UID)).resolves.toEqual({ status: 'complete' });
+
+  expect(h.deps.checkDeletionStatus).toHaveBeenCalledTimes(1);
+  // Not yet deleted: today's full retry path runs again (reauth + cloud call once more).
+  expect(h.deps.reauthenticateAndRevoke).toHaveBeenCalledTimes(2);
+  expect(h.deps.authAccountAction).toHaveBeenCalledTimes(2);
+  expect(h.deps.cleanupLocalData).toHaveBeenCalledWith(UID);
+  expect(h.checkpoint()).toBeNull();
+});
+
+it('does not call checkDeletionStatus for a fresh delete request or for logout', async () => {
+  const h = harness();
+  h.setServerDeleted(true);
+  await expect(h.flow.run('delete', UID)).resolves.toEqual({ status: 'complete' });
+  expect(h.deps.checkDeletionStatus).not.toHaveBeenCalled();
+
+  const h2 = harness();
+  h2.setServerDeleted(true);
+  h2.deps.authAccountAction.mockRejectedValueOnce(new Error('response-lost'));
+  await expect(h2.flow.run('logout', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  await expect(h2.flow.run('logout', UID)).resolves.toEqual({ status: 'complete' });
+  expect(h2.deps.checkDeletionStatus).not.toHaveBeenCalled();
+});
+
+it('never lets another UID be confirmed or acted on via checkDeletionStatus', async () => {
+  const h = harness();
+  h.deps.authAccountAction.mockRejectedValueOnce(new Error('response-lost'));
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+
+  // A different, still-signed-in UID appearing before the retry's confirmation step stops
+  // the flow as uid-changed; checkDeletionStatus is never consulted for that other UID.
+  h.setUid(OTHER);
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  expect(h.deps.checkDeletionStatus).not.toHaveBeenCalled();
   expect(h.deps.cleanupLocalData).not.toHaveBeenCalled();
-  expect(h.deps.launch).not.toHaveBeenCalled();
+  expect(h.local.get(OTHER)).toBe('other-data');
+
+  // A different UID appearing only while checkDeletionStatus itself is awaited (it was
+  // called bound to UID) still stops the flow before any local cleanup, even if the
+  // adapter were to resolve true for that in-flight call.
+  h.setUid(UID);
+  h.deps.checkDeletionStatus.mockImplementationOnce(async (uid: string) => {
+    expect(uid).toBe(UID);
+    h.setUid(OTHER);
+    return true;
+  });
+  await expect(h.flow.run('delete', UID)).resolves.toMatchObject({ status: 'incomplete' });
+  expect(h.deps.cleanupLocalData).not.toHaveBeenCalled();
+  expect(h.local.get(OTHER)).toBe('other-data');
 });
 
 it('permits explicit same-UID retry of an unconfirmed idempotent server action', async () => {

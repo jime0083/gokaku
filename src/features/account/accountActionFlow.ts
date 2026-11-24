@@ -63,6 +63,14 @@ export type AccountLocalState = Readonly<{
  *   this gate and must not enable normal measurement or writing by navigation.
  * - authAccountAction resolves only on a verified success response for this UID
  *   and action. It is idempotent. Auth disappearing is not success evidence.
+ * - checkDeletionStatus is consulted only when retrying a delete whose
+ *   cloud-pending checkpoint was already durably persisted by an earlier
+ *   attempt (never on a fresh request, which always reauthenticates with
+ *   Apple unconditionally). A null current UID at that point is treated as
+ *   confirmed server-side deletion without calling it (P-187: removing the
+ *   Auth user eventually forces the cached session to sign out locally). A
+ *   non-null UID that no longer matches the checkpoint still stops as
+ *   uid-changed, whether discovered before or after awaiting the check.
  * - Checkpoints are durable non-secret metadata only. Saving cannot overwrite
  *   another UID/action's unfinished operation. Cleanup must preserve checkpoints.
  * - cleanup, signOut and launch are retryable/idempotent, including after partial
@@ -80,6 +88,8 @@ export type AccountActionFlowDeps = Readonly<{
   syncPendingRecords: (expectedUid: string) => Promise<void>;
   reauthenticateAndRevoke: (expectedUid: string) => Promise<void>;
   authAccountAction: (expectedUid: string, action: AccountAction) => Promise<void>;
+  /** true only when the server confirms this UID's Auth account no longer exists. */
+  checkDeletionStatus: (expectedUid: string) => Promise<boolean>;
   cleanupLocalData: (expectedUid: string) => Promise<void>;
   signOut: (expectedUid: string) => Promise<void>;
   launch: () => Promise<void>;
@@ -130,9 +140,19 @@ export function createAccountActionFlow(deps: AccountActionFlowDeps): AccountAct
   // Never replace confirmed in-memory progress with a stale durable checkpoint.
   let remembered: AccountActionCheckpoint | null = null;
 
-  function assertUid(record: AccountActionCheckpoint): void {
+  /**
+   * treatPendingDeleteAsConfirmed only matters while record.phase is still
+   * 'cloud-pending' and record.action is 'delete': it lets a null current UID
+   * pass for a checkpoint that an earlier attempt already durably persisted
+   * (loadedExistingCloudPending in attempt()), never for a fresh request.
+   */
+  function assertUid(
+    record: AccountActionCheckpoint,
+    treatPendingDeleteAsConfirmed = false,
+  ): void {
     const currentUid = deps.getCurrentUid();
-    const confirmed = record.phase !== 'cloud-pending';
+    const confirmed = record.phase !== 'cloud-pending' ||
+      (treatPendingDeleteAsConfirmed && record.action === 'delete');
     if (currentUid !== record.uid && !(confirmed && currentUid === null)) {
       throw new FlowStopped('uid-changed');
     }
@@ -200,6 +220,12 @@ export function createAccountActionFlow(deps: AccountActionFlowDeps): AccountAct
         }
       }
 
+      // True only when an earlier attempt already reached the point of durably
+      // persisting a cloud-pending checkpoint (remembered or on disk). A fresh
+      // request always creates its own cloud-pending record below and must
+      // always reauthenticate with Apple unconditionally (P-187).
+      const loadedExistingCloudPending = record !== null && record.phase === 'cloud-pending';
+
       if (!record) {
         if (!request) throw new FlowStopped('retry-required');
         record = { ...request, phase: 'cloud-pending' };
@@ -214,37 +240,66 @@ export function createAccountActionFlow(deps: AccountActionFlowDeps): AccountAct
       if (uidBeforeLoad !== null && uidBeforeLoad !== record.uid) {
         throw new FlowStopped('uid-changed');
       }
-      assertUid(record);
+      assertUid(record, loadedExistingCloudPending);
 
       // Automatic restart recovery cannot establish success from pending metadata.
       if (!request && record.phase === 'cloud-pending') {
         throw new FlowStopped('retry-required');
       }
 
-      assertUid(record);
+      assertUid(record, loadedExistingCloudPending);
       const acquired = await deps.acquireOperationBlock(record.uid, record.action);
       // Record acquisition before checking identity so finally can release it.
       if (acquired !== true) throw new FlowStopped('retry-required');
       acquiredUid = record.uid;
-      assertUid(record);
+      assertUid(record, loadedExistingCloudPending);
 
       if (record.phase === 'cloud-pending') {
-        await inspect(record, false);
-        await boundCall(record, () => deps.syncPendingRecords(record!.uid));
-        await inspect(record, true);
-
-        if (record.action === 'delete') {
-          await boundCall(record, () => deps.reauthenticateAndRevoke(record!.uid));
-          await inspect(record, true);
+        // Retrying an already-persisted delete checkpoint: the server may have
+        // finished the Auth deletion even though the response that would have
+        // advanced the local phase was lost (P-187). Confirm with the server
+        // (or, if this session's cached Auth user is already gone as a direct
+        // consequence of that deletion, infer it) before touching local
+        // pending records or repeating Apple reauthentication for an Auth
+        // user that may no longer exist to reauthenticate. A fresh request
+        // (loadedExistingCloudPending false) never takes this branch and
+        // always proceeds through the unconditional steps below.
+        let serverAlreadyDeleted = false;
+        if (record.action === 'delete' && loadedExistingCloudPending) {
+          if (deps.getCurrentUid() === null) {
+            serverAlreadyDeleted = true;
+          } else {
+            assertUid(record);
+            const deleted = await deps.checkDeletionStatus(record.uid);
+            const uidAfterCheck = deps.getCurrentUid();
+            if (uidAfterCheck !== null && uidAfterCheck !== record.uid) {
+              throw new FlowStopped('uid-changed');
+            }
+            if (deleted !== true && deleted !== false) {
+              throw new FlowStopped('retry-required');
+            }
+            serverAlreadyDeleted = deleted || uidAfterCheck === null;
+          }
         }
 
-        await persist(record);
-        await inspect(record, true);
-        assertUid(record);
+        if (!serverAlreadyDeleted) {
+          await inspect(record, false);
+          await boundCall(record, () => deps.syncPendingRecords(record!.uid));
+          await inspect(record, true);
 
-        // This call can remove the Auth user. Store success before the post-await
-        // UID check, so null is allowed and a different UID still stops cleanup.
-        await deps.authAccountAction(record.uid, record.action);
+          if (record.action === 'delete') {
+            await boundCall(record, () => deps.reauthenticateAndRevoke(record!.uid));
+            await inspect(record, true);
+          }
+
+          await persist(record);
+          await inspect(record, true);
+          assertUid(record);
+
+          // This call can remove the Auth user. Store success before the post-await
+          // UID check, so null is allowed and a different UID still stops cleanup.
+          await deps.authAccountAction(record.uid, record.action);
+        }
         record = { ...record, phase: 'local-cleanup' };
         await persist(record);
       } else {

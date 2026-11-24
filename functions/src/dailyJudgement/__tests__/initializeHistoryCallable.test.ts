@@ -279,6 +279,7 @@ describe('history initialization production factory / real Firestore Emulator', 
   test('history kind is 10/min; existing kind limits remain 60/10', async () => {
     expect(RATE_LIMITS).toEqual({
       'study-event': 60, 'purchase-verify': 10, 'history-initialize': 10, 'x-notice-ack': 10, 'account-ensure': 10,
+      'account-deletion-status': 10,
     });
     const ref = await user();
     const other = await user();
