@@ -260,10 +260,11 @@ Phase 3: オンボーディング・認証
     ※申し送り(3-5c-2a): 作り直し後はサーバーのトランザクションで作るため、同時に2回呼ばれても created / existing を返すだけで例外にならない(1回目の申し送りは解消)。処理中はボタンを押せないようにし、失敗は通常の失敗として表示して、もう一度押せば進めることをテストで確かめる
     ※完了(2026-11-24): 3回目のレビューで PASS(1回目 FAIL: オフラインの保存が「そのほか」・users 作成の失敗を一律「通信できない」、2回目 FAIL: Callable の本当のオフラインが unknown)。registerGoalFlow(ログイン中なら Apple を飛ばす → ensureUserDocument → saveGoal → ensureDeviceToken → /paywall)、失敗の振り分けは unavailable・deadline-exceeded(Callable は unknown も)を通信、permission-denied を日付、ほかは「そのほか」。対象ファイルの jest 64件・lint PASS(全体の typecheck・jest の失敗は作業中の 3-5c-2d の変更だけ)
 
-[ ] 3-5c-3a 課金画面で利用できると分かったらホーム/X連携画面へ進める(problem P-188)  【セキュリティ確認】
+[x] 3-5c-3a 課金画面で利用できると分かったらホーム/X連携画面へ進める(problem P-188)  【セキュリティ確認】
     ※3-5c-3 の review で発見。3-5c-3 はこのタスクの PASS 後に再レビュー
     内容: src/features/billing/SubscriptionBoundary.tsx で、/paywall にいて、登録済みかつ access が locked でないと分かったときは、起動時か復帰時か(mode)によらず xLinked なら /home、未連携なら /x-link へ進める。locked の判定・購入時(mode='purchase')の流れ・ほかの画面にいるときの動きは変えない
     完了条件: (1) ログイン(uid の変化)の後に別の画面から /paywall に移り、利用できる場合に /home・/x-link へ進むテスト(SubscriptionBoundary.test.tsx の switchAuthUid の方法) (2) locked なら /paywall に留まるテスト (3) 既存の SubscriptionBoundary のテストが PASS (4) npm test・typecheck・lint
+    ※完了(2026-11-25): review・security とも PASS。readDecision の /paywall の分岐を mode 不問にし、ログイン中に別の画面から /paywall へ移ったとき(SubscriptionBoundary 自身の遷移は除く)に check() を呼ぶ。locked の強制は変えない。SubscriptionBoundary.test.tsx 58件・typecheck・lint PASS(全体の jest の失敗は作業中の 3-5c-3 の register.test.tsx だけ)
 
 [ ] 3-5c-3 「OK、登録する」で登録済みの目標があったときの確認(requirements 4-5)
     ※開始前確認: 3-5c-2 完了

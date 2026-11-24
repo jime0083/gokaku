@@ -88,6 +88,10 @@ export function SubscriptionBoundary({
   const completedUid = useRef<string | null | undefined>(undefined);
   const recoveryStarted = useRef<string | null>(null);
   const launchInspection = useRef<LaunchInspection | null>(null);
+  const previousPathname = useRef(pathname);
+  // destination effectが自ら/paywallへ送った遷移かどうかの目印(problem P-188)。
+  // 自分で送った遷移では再度checkを呼ばない(既に最新の判定結果のため)。
+  const selfNavigatedTo = useRef<string | null>(null);
   const [inspection, setInspection] = useState<LaunchInspection | null>(null);
   const environment = useRef({ pathname, navigationKey, accountActions, now });
 
@@ -200,7 +204,9 @@ export function SubscriptionBoundary({
           if (inspected && !inspection.result) {
             target = session.xLinked ? '/home' : '/x-link';
           }
-        } else if (mode === 'startup' && path === '/paywall') {
+        } else if (path === '/paywall') {
+          // 課金画面は利用できない人だけの画面。mode(startup/foreground)に関わらず、
+          // ログイン直後にこの画面へ移って初めて利用できると分かった場合も進める(problem P-188)
           target = session.xLinked ? '/home' : '/x-link';
         }
       }
@@ -303,11 +309,25 @@ export function SubscriptionBoundary({
   useEffect(() => {
     if (!ready) return;
     if (destination && pathname !== destinationPath) {
+      selfNavigatedTo.current = destinationPath ?? null;
       router.replace(destination === '/home' ? '/(tabs)/home' : destination);
     } else if (state.target) {
       publish({ ...state, target: null });
     }
   }, [destination, destinationPath, pathname, publish, ready, router, state]);
+
+  // ログイン中に別の画面から/paywallへ移ったときは、その時点の最新の判定を取り直す(problem P-188)。
+  // 自分(destination effect)が送った遷移はここでは再チェックしない(直前の結果がそのまま最新のため)。
+  useEffect(() => {
+    const previous = previousPathname.current;
+    previousPathname.current = pathname;
+    if (previous === pathname) return;
+    const selfNavigated = selfNavigatedTo.current === pathname;
+    selfNavigatedTo.current = null;
+    if (!selfNavigated && pathname === '/paywall' && getCurrentUid() !== null) {
+      void check();
+    }
+  }, [pathname, check]);
 
   const afterPurchase = useCallback(() => check('purchase'), [check]);
   // Contextの更新でLaunchScreenも最新UIDを観測する。

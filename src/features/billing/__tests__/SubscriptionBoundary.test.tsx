@@ -1022,3 +1022,44 @@ describe('3-5b-2 初回起動画面の Apple ログイン導線', () => {
     expect(signInWithApple).not.toHaveBeenCalled();
   });
 });
+
+describe('3-5c-3a ログイン後にpaywallへ移った場合の行き先(problem P-188)', () => {
+  it.each([
+    { xLinked: true, destination: '/home' },
+    { xLinked: false, destination: '/x-link' },
+  ])('paywall以外の画面でのログイン後にpaywallへ移ると、利用できれば $destination へ進む', async ({ xLinked, destination }) => {
+    await open('/onboarding/pace');
+    await settled('/onboarding/pace');
+
+    // pace.tsx での Sign in with Apple 相当(ここでは switchAuthUid で uid の変化だけを模す)。
+    // 最初の check() は /onboarding/pace の上で mode='startup' として走り、どの分岐にも当たらない
+    const newUid = 'subscription-user-after-login';
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: newUid, access: 'allowed', xLinked }),
+    );
+    await act(async () => { switchAuthUid(newUid); });
+    await settled('/onboarding/pace');
+
+    // pace.tsx の register() が router.replace('/paywall') するのと同じ遷移。
+    // 以後の check() は mode='foreground'(completedUid が確定済み)。
+    // P-188 ではAppStateの復帰を経ないとここで止まったままだった
+    await act(async () => { router.replace('/paywall'); });
+    await settled(destination);
+  });
+
+  it('paywall以外の画面でのログイン後にpaywallへ移っても、lockedなら留まる', async () => {
+    await open('/onboarding/pace');
+    await settled('/onboarding/pace');
+
+    const newUid = 'subscription-user-locked-after-login';
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: newUid, access: 'locked' }),
+    );
+    await act(async () => { switchAuthUid(newUid); });
+    await settled('/paywall');
+
+    // pace.tsx の register() が router.replace('/paywall') するのと同じ遷移(既に/paywallだが同じ呼び出しを模す)
+    await act(async () => { router.replace('/paywall'); });
+    await settled('/paywall');
+  });
+});
