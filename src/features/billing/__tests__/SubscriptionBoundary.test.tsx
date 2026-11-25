@@ -2,7 +2,7 @@ import {
   act, cleanup, fireEvent, renderRouter, screen, waitFor,
 } from 'expo-router/testing-library';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, Text, TextInput, type AppStateStatus } from 'react-native';
 
 import RootLayout from '@/app/_layout';
@@ -25,7 +25,7 @@ import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
 
 import { recoverStartupPurchases } from '../recoverPendingPurchases';
-import { useSubscriptionAccess } from '../SubscriptionBoundary';
+import { useRegistrationPaywallHold, useSubscriptionAccess } from '../SubscriptionBoundary';
 import {
   loadSubscriptionSession, subscribeSubscriptionAuth,
 } from '../subscriptionRepository';
@@ -128,6 +128,22 @@ function Timer() {
   return <TextInput testID="timer-input" value={value} onChangeText={setValue} />;
 }
 
+/** pace.tsx と同じ使い方で「登録の処理中」の印を付け、画面が外れたら外す(problem P-189) */
+function RegistrationPace() {
+  const hold = useRegistrationPaywallHold();
+  const release = useRef<(() => void) | null>(null);
+  useEffect(() => () => { release.current?.(); }, []);
+  return <>
+    <Text>replacement pace</Text>
+    <Pressable testID="hold-registration" onPress={() => {
+      release.current?.();
+      release.current = hold();
+    }}>
+      <Text>hold</Text>
+    </Pressable>
+  </>;
+}
+
 function RelinkMode() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   return <Text testID="relink-mode">{mode ?? 'initial'}</Text>;
@@ -145,7 +161,7 @@ async function open(url = '/', realX = false) {
         router.replace('/(tabs)/home');
       }}><Text>x-link</Text></Pressable>,
       'onboarding/index': () => <Text>onboarding</Text>,
-      'onboarding/pace': () => <Text>replacement pace</Text>,
+      'onboarding/pace': RegistrationPace,
     }, { initialUrl: url });
   });
 }
@@ -1060,6 +1076,60 @@ describe('3-5c-3a ログイン後にpaywallへ移った場合の行き先(proble
 
     // pace.tsx の register() が router.replace('/paywall') するのと同じ遷移(既に/paywallだが同じ呼び出しを模す)
     await act(async () => { router.replace('/paywall'); });
+    await settled('/paywall');
+  });
+});
+
+describe('3-5c-3b 「登録の処理中」の印(problem P-189)', () => {
+  /** pace で印を付けた後に、ログイン済みの人の契約が locked と分かった状態にする */
+  async function holdThenLocked() {
+    await open('/onboarding/pace');
+    await settled('/onboarding/pace');
+    await fireEvent.press(screen.getByTestId('hold-registration'));
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(session({ access: 'locked' }));
+    await appState('background');
+    await appState('active');
+    await waitFor(() => expect(loadSubscriptionSession).toHaveBeenCalledTimes(2));
+    await settled('/onboarding/pace');
+  }
+
+  it('印のあるpaceでは登録済みlockedでもpaywallへ移さない', async () => {
+    await holdThenLocked();
+    expect(screen.getByText('replacement pace')).toBeTruthy();
+  });
+
+  it('印のあるpaceから別画面へ移るとpaywallへ戻し、paceへ戻っても印は残らない', async () => {
+    await holdThenLocked();
+    // paceを残したまま別の画面へ移っても、pace以外では強制する
+    await act(async () => { router.push('/timer'); });
+    await settled('/paywall');
+    // paceへ戻っても、離れた時点で印は外れている
+    await act(async () => { router.back(); });
+    await settled('/paywall');
+  });
+
+  it('印を付けたpaceが外れるとlockedの強制に戻り、新しいpaceでもpaywallへ移す', async () => {
+    await holdThenLocked();
+    await act(async () => { router.replace('/onboarding'); });
+    await settled('/paywall');
+    await act(async () => { router.replace('/onboarding/pace'); });
+    await settled('/paywall');
+  });
+
+  it('pace以外で印を付けても効かない(印はpaceだけのもの)', async () => {
+    function Holder() {
+      const hold = useRegistrationPaywallHold();
+      useEffect(() => hold(), [hold]);
+      return <Text>holder</Text>;
+    }
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(session({ access: 'locked' }));
+    await act(async () => {
+      result = renderRouter({
+        _layout: RootLayout,
+        timer: Holder,
+        paywall: Paywall,
+      }, { initialUrl: '/timer' });
+    });
     await settled('/paywall');
   });
 });

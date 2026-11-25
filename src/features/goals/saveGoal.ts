@@ -7,11 +7,18 @@ import { buildGoalDocument } from './buildGoalDocument';
 import type { OnboardingDraft } from '../onboarding/types';
 import type { GoalDocument } from './types';
 
-/** 既に有効な目標を持つユーザーが登録しようとした場合のエラー(新規ユーザーのみを対象とする。既存目標の扱いは Phase 6) */
+/**
+ * 既に有効な目標を持つユーザーが登録しようとした場合のエラー(requirements 4-5。3-5c-3)。
+ * existingGoalId はトランザクション内で読んだ users/{uid}.activeGoalId の値(文字列でなければ null)。
+ * 呼び出し側(registerGoalFlow.ts)が、登録済みの目標があったときの確認(入れ替え/今の目標のまま続ける)に使う
+ */
 export class ActiveGoalAlreadyExistsError extends Error {
-  constructor() {
+  readonly existingGoalId: string | null;
+
+  constructor(existingGoalId: string | null = null) {
     super('既に有効な目標が設定されています');
     this.name = 'ActiveGoalAlreadyExistsError';
+    this.existingGoalId = existingGoalId;
   }
 }
 
@@ -143,7 +150,7 @@ function initialGoalRevisions<Ref>(
 /**
  * draft(受験・資格)から goals/{goalId} を作り、users/{uid} の activeGoalId を設定する(requirements 4-5, 5)。
  * - 既に有効な目標がある(users/{uid}.activeGoalId が設定済み)場合は何も書き込まず ActiveGoalAlreadyExistsError を投げる
- *   (このタスクでは新規ユーザーのみを対象とする。既存目標がある場合の扱いは Phase 6)
+ *   (登録済みの目標があった場合の確認(入れ替え/今の目標のまま続ける)は呼び出し側(registerGoalFlow.ts。3-5c-3)が行う)
  * - goals の作成と users.activeGoalId の更新は1つのトランザクションで行い、
  *   途中で失敗して goals だけ残る状態を作らない
  * - 保存に成功したら一時保存(3-1)を消す
@@ -178,7 +185,9 @@ export async function saveGoal<Ref>(
       const user = userSnapshot.exists() ? userSnapshot.data() ?? {} : {};
       const existingActiveGoalId = user.activeGoalId ?? null;
       if (existingActiveGoalId) {
-        throw new ActiveGoalAlreadyExistsError();
+        throw new ActiveGoalAlreadyExistsError(
+          typeof existingActiveGoalId === 'string' ? existingActiveGoalId : null,
+        );
       }
 
       const revisions = initialGoalRevisions(user, deps.history);

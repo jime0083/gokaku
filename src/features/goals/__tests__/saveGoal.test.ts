@@ -102,16 +102,26 @@ describe('saveGoal', () => {
     expect(deps.users[UID]?.activeGoalId).toBe(result.goalId);
   });
 
-  it('既に有効な目標がある場合は ActiveGoalAlreadyExistsError を投げ、何も書き込まず一時保存も消さない', async () => {
+  it('既に有効な目標がある場合は ActiveGoalAlreadyExistsError(既存の goalId 付き)を投げ、何も書き込まず一時保存も消さない', async () => {
     const deps = createFakeDeps({ [UID]: { activeGoalId: 'existing-goal' } });
 
-    await expect(saveGoal(deps, { uid: UID, draft: examDraft(), now: NOW })).rejects.toBeInstanceOf(
-      ActiveGoalAlreadyExistsError,
-    );
+    await expect(saveGoal(deps, { uid: UID, draft: examDraft(), now: NOW })).rejects.toMatchObject({
+      constructor: ActiveGoalAlreadyExistsError,
+      existingGoalId: 'existing-goal',
+    });
 
     expect(Object.keys(deps.goals)).toHaveLength(0);
     expect(deps.users[UID]).toEqual({ activeGoalId: 'existing-goal' });
     expect(deps.clearOnboardingDraftCallCount).toBe(0);
+  });
+
+  it('activeGoalId が文字列でない(データ不整合)場合は existingGoalId が null になる', async () => {
+    const deps = createFakeDeps({ [UID]: { activeGoalId: 123 } });
+
+    await expect(saveGoal(deps, { uid: UID, draft: examDraft(), now: NOW })).rejects.toMatchObject({
+      constructor: ActiveGoalAlreadyExistsError,
+      existingGoalId: null,
+    });
   });
 
   it('draft が不正な場合は Firestore に触れずに RangeError を投げる', async () => {

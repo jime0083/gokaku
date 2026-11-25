@@ -10,14 +10,18 @@ import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocum
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { clearOnboardingDraft } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
+import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 
 import { createGoalFirestoreDeps } from '../goalFirestoreDeps';
+import { ReplacementMeasuringError, submitGoalReplacement } from '../goalReplacementFlow';
 import {
   REGISTER_COMMUNICATION_ERROR,
   REGISTER_DATE_ERROR,
   REGISTER_OTHER_ERROR,
   RegisterGoalError,
+  keepExistingGoal,
   registerGoal,
+  replaceGoalOnConflict,
 } from '../registerGoalFlow';
 import { ActiveGoalAlreadyExistsError, GoalRejectedByServerError, saveGoal } from '../saveGoal';
 
@@ -31,6 +35,10 @@ jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUser
 jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
 jest.mock('@/features/onboarding/storage', () => ({ clearOnboardingDraft: jest.fn() }));
 jest.mock('../goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
+jest.mock('../goalReplacementFlow', () => {
+  const actual = jest.requireActual('../goalReplacementFlow');
+  return { ...actual, submitGoalReplacement: jest.fn() };
+});
 jest.mock('../saveGoal', () => {
   const actual = jest.requireActual('../saveGoal');
   return { ...actual, saveGoal: jest.fn() };
@@ -169,13 +177,13 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     });
   });
 
-  it('保存の失敗(既存の目標がある等。ActiveGoalAlreadyExistsError)はそのほかの文言にする(新規保存で上書きしない)', async () => {
+  it('保存の失敗(既存の目標がある。ActiveGoalAlreadyExistsError)はラップせずそのまま投げる(画面側が確認を表示する。3-5c-3)', async () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
-    jest.mocked(saveGoal).mockRejectedValue(new ActiveGoalAlreadyExistsError());
+    jest.mocked(saveGoal).mockRejectedValue(new ActiveGoalAlreadyExistsError('existing-goal'));
 
     await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
-      constructor: RegisterGoalError,
-      message: REGISTER_OTHER_ERROR,
+      constructor: ActiveGoalAlreadyExistsError,
+      existingGoalId: 'existing-goal',
     });
   });
 
@@ -221,5 +229,67 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
 
     await expect(registerGoal(draft, NOW)).resolves.toBeUndefined();
+  });
+});
+
+const replacementRecord: GoalReplacementDraft = { uid: UID, expectedGoalId: 'existing-goal', draft };
+
+describe('replaceGoalOnConflict(3-5c-3。requirements 4-5「入れ替える」)', () => {
+  beforeEach(() => {
+    jest.mocked(submitGoalReplacement).mockResolvedValue(undefined);
+  });
+
+  it('成功したら一時保存を消し、デバイストークンを発行する', async () => {
+    await replaceGoalOnConflict(replacementRecord, NOW);
+
+    expect(submitGoalReplacement).toHaveBeenCalledWith(replacementRecord, NOW);
+    expect(clearOnboardingDraft).toHaveBeenCalledTimes(1);
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('計測中(ReplacementMeasuringError)はそのまま投げ、一時保存を消さない', async () => {
+    jest.mocked(submitGoalReplacement).mockRejectedValue(new ReplacementMeasuringError());
+
+    await expect(replaceGoalOnConflict(replacementRecord, NOW)).rejects.toBeInstanceOf(ReplacementMeasuringError);
+    expect(clearOnboardingDraft).not.toHaveBeenCalled();
+  });
+
+  it('端末の日付・時刻のずれ(GoalRejectedByServerError)は専用の文言にする', async () => {
+    jest.mocked(submitGoalReplacement).mockRejectedValue(new GoalRejectedByServerError(new Error('permission-denied')));
+
+    await expect(replaceGoalOnConflict(replacementRecord, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_DATE_ERROR,
+    });
+  });
+
+  it.each(['firestore/unavailable', 'firestore/deadline-exceeded'])(
+    '通信できない(code=%s)は通信できないの文言にする',
+    async (code) => {
+      jest.mocked(submitGoalReplacement).mockRejectedValue(Object.assign(new Error('offline'), { code }));
+
+      await expect(replaceGoalOnConflict(replacementRecord, NOW)).rejects.toMatchObject({
+        constructor: RegisterGoalError,
+        message: REGISTER_COMMUNICATION_ERROR,
+      });
+    },
+  );
+
+  it('それ以外(code を持たない想定外のエラー)はそのほかの文言にする', async () => {
+    jest.mocked(submitGoalReplacement).mockRejectedValue(new Error('unexpected'));
+
+    await expect(replaceGoalOnConflict(replacementRecord, NOW)).rejects.toMatchObject({
+      constructor: RegisterGoalError,
+      message: REGISTER_OTHER_ERROR,
+    });
+  });
+});
+
+describe('keepExistingGoal(3-5c-3。requirements 4-5「今の目標のまま続ける」)', () => {
+  it('一時保存を消し、デバイストークンを発行する', async () => {
+    await keepExistingGoal();
+
+    expect(clearOnboardingDraft).toHaveBeenCalledTimes(1);
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
   });
 });

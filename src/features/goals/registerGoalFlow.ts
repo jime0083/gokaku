@@ -11,14 +11,17 @@
  * 表示文言の振り分け:
  * - Sign in with Apple のキャンセル・失敗・通信不可は signInWithApple(appleSignIn.ts)のエラークラスの
  *   ままにする(画面側(3-5b-2 の index.tsx と同じ扱い): キャンセルは無表示、ほかは error.message を表示)
- * - 目標の保存(saveGoal。Firestore のトランザクション)の失敗は、GoalRejectedByServerError(端末の日付・
- *   時刻のずれでサーバーに拒否された)だけ専用の文言(REGISTER_DATE_ERROR)にする。それ以外は
- *   isCommunicationFailureCode(code が 'unavailable'・'deadline-exceeded' で終わるか。Firestore は
- *   `firestore/` の接頭辞付きで返る。node_modules/@react-native-firebase/firestore/ios/RNFBFirestore/
- *   RNFBFirestoreCommon.m の getCodeAndMessage で確認)で「通信できない」/「そのほか」(ActiveGoalAlready
- *   ExistsError を含む)を分ける。saveGoal は書き込み前に例外を投げるため、新規の保存で既存の目標
- *   (ActiveGoalAlreadyExistsError のケース)を上書きすることはない(登録済みの目標があった場合の
- *   確認の表示は 3-5c-3 で作る)
+ * - 目標の保存(saveGoal。Firestore のトランザクション)の失敗のうち、ActiveGoalAlreadyExistsError
+ *   (ログインした Apple アカウントに登録済みの目標があった)はラップせずそのまま投げる。
+ *   saveGoal は書き込み前に例外を投げるため、新規の保存で既存の目標を上書きすることはない。
+ *   呼び出し側(画面。src/app/onboarding/pace.tsx)が、登録済みの目標があったときの確認
+ *   (requirements 4-5。「入れ替える」/「今の目標のまま続ける」)を表示し、
+ *   replaceGoalOnConflict・keepExistingGoal(このファイルの下)のいずれかを呼ぶ
+ * - GoalRejectedByServerError(端末の日付・時刻のずれでサーバーに拒否された)だけ専用の文言
+ *   (REGISTER_DATE_ERROR)にする。それ以外は isCommunicationFailureCode(code が 'unavailable'・
+ *   'deadline-exceeded' で終わるか。Firestore は `firestore/` の接頭辞付きで返る。
+ *   node_modules/@react-native-firebase/firestore/ios/RNFBFirestore/RNFBFirestoreCommon.m の
+ *   getCodeAndMessage で確認)で「通信できない」/「そのほか」を分ける
  * - users/{uid} の作成(ensureUserDocument。Cloud Functions の Callable)の失敗は、
  *   isEnsureUserDocumentCommunicationFailure で分ける:
  *   - 「通信できない」: isCommunicationFailureCode に加えて、code が 'unknown' の場合も含む。
@@ -41,10 +44,12 @@ import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { clearOnboardingDraft } from '@/features/onboarding/storage';
+import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 import type { OnboardingDraft } from '@/features/onboarding/types';
 
+import { ReplacementMeasuringError, submitGoalReplacement } from './goalReplacementFlow';
 import { createGoalFirestoreDeps } from './goalFirestoreDeps';
-import { GoalRejectedByServerError, saveGoal } from './saveGoal';
+import { ActiveGoalAlreadyExistsError, GoalRejectedByServerError, saveGoal } from './saveGoal';
 
 /** requirements 4-5(2026-11-23 決定)の文言そのまま */
 export const REGISTER_COMMUNICATION_ERROR = '通信できませんでした。電波の良い場所で再度お試しください';
@@ -71,7 +76,7 @@ export class RegisterGoalError extends Error {
  * saveGoal.ts の isPermissionDeniedError と同じ理由)、Functions(@react-native-firebase/functions)の
  * HttpsError は接頭辞なし(例: 'unavailable')で返る。どちらも suffix 一致で検出できる
  */
-function isCommunicationFailureCode(error: unknown): boolean {
+export function isCommunicationFailureCode(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' && (code.endsWith('unavailable') || code.endsWith('deadline-exceeded'));
 }
@@ -115,6 +120,10 @@ export async function registerGoal(draft: OnboardingDraft, now: number): Promise
       { uid, draft, now },
     );
   } catch (error) {
+    if (error instanceof ActiveGoalAlreadyExistsError) {
+      // 登録済みの目標があった(requirements 4-5)。画面側が確認を表示する(ラップしない)
+      throw error;
+    }
     if (error instanceof GoalRejectedByServerError) {
       throw new RegisterGoalError(REGISTER_DATE_ERROR, error);
     }
@@ -124,5 +133,44 @@ export async function registerGoal(draft: OnboardingDraft, now: number): Promise
     );
   }
 
+  await ensureDeviceToken();
+}
+
+/**
+ * requirements 4-5(2026-11-23 決定)の「入れ替える」: 既存の目標の入れ替えの処理
+ * (goalReplacementFlow.ts の submitGoalReplacement。6-3a と同じコア)で今回の入力を新しい目標にする。
+ * 計測中かの判定(assertReplacementStopped)・途中失敗からの再開(record.committedGoalId)は
+ * submitGoalReplacement の既存の前提のまま。失敗時は呼び出し側(画面)が record をそのまま保持して
+ * 再試行できるよう、受け取った record を変更せず(submitGoalReplacement 自身が record を書き換える)、
+ * 失敗の文言だけを 3-5c-2 の保存の失敗と同じ3種(通信・日付・そのほか)に振り分ける。
+ * 計測中(ReplacementMeasuringError)はそのまま投げる(既存の前提の文言を画面にそのまま出す)
+ */
+export async function replaceGoalOnConflict(record: GoalReplacementDraft, now: number): Promise<void> {
+  try {
+    await submitGoalReplacement(record, now);
+  } catch (error) {
+    if (error instanceof ReplacementMeasuringError) {
+      throw error;
+    }
+    if (error instanceof GoalRejectedByServerError) {
+      throw new RegisterGoalError(REGISTER_DATE_ERROR, error);
+    }
+    throw new RegisterGoalError(
+      isCommunicationFailureCode(error) ? REGISTER_COMMUNICATION_ERROR : REGISTER_OTHER_ERROR,
+      error,
+    );
+  }
+
+  await clearOnboardingDraft();
+  await ensureDeviceToken();
+}
+
+/**
+ * requirements 4-5 の「今の目標のまま続ける」: 今回の入力(一時保存)を端末から消し、
+ * デバイストークンを発行する。行き先(ホーム/課金画面)は呼び出し側(画面)が
+ * router.replace('/paywall') を呼び、既存の起動時の判定(SubscriptionBoundary)に任せる
+ */
+export async function keepExistingGoal(): Promise<void> {
+  await clearOnboardingDraft();
   await ensureDeviceToken();
 }

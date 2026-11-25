@@ -2536,10 +2536,22 @@
 
 ## P-188: 有効な契約がある人が「OK、登録する」から課金画面に進むと、課金画面のまま止まる
 - 記録日: 2026-11-24
-- 状態: 修正中(3-5c-3 の review で発見)
+- 状態: 解決済み(2026-11-25。3-5c-3a・3-5c-3)
 - 発生箇所: src/features/billing/SubscriptionBoundary.tsx の check()(158行の mode の決め方・186-206行の行き先の分岐・216行の completedUid の確定・248-260行のログイン状態のリスナー)
 - 問題内容: 有効な契約がある Apple アカウントで「OK、登録する」→ 登録済みの目標の確認 →「今の目標のまま続ける」(または「入れ替える」)を選ぶと、router.replace('/paywall') の後もホーム/X連携画面へ進まず、課金画面に留まる。要件(requirements 4-1「有効かつX未連携ならX連携画面、有効かつX連携済みならホーム」・4-5)と食い違う
 - 再現手順(review、renderRouter): register.test.tsx で subscribeSubscriptionAuth を本物どおりにリスナーへ通知する形にし、signInWithApple で uid が変わると通知する。access: 'allowed' で「今の目標のまま続ける」を押すと pathname が /paywall のまま。AppState を background→active にしても変わらない
 - 原因(review の調査をメインエージェントがコードで確認): Sign in with Apple の成功でログイン状態のリスナーが動き、最初の check() は /onboarding/pace の上で mode='startup' として走る。この画面ではどの分岐にも当たらず行き先は null だが、216行で completedUid が確定する。その後 /paywall に移っても以後の check() は mode='foreground' になり、foreground では「/paywall にいて利用できる」場合の行き先の分岐がないため動かない。新規登録(3-5c-2)は必ず locked なので表に出なかった
 - 対応方針: 課金画面にいて、登録済みかつ利用できる(locked でない)と分かったときは、mode によらず X連携画面/ホームへ進める(課金画面は利用できない人だけの画面のため)。locked の判定・購入時の流れは変えない
 - 切り出したタスク: 3-5c-3a
+- 解決(2026-11-25): 3-5c-3a で、/paywall の分岐を mode 不問にし、別の画面から /paywall へ移ったときに check() を呼ぶ。3-5c-3 で「今の目標のまま続ける」「入れ替える」の後に契約が有効なら /home・/x-link へ進むことを確認。review・security PASS
+
+## P-189: 契約が切れた登録済みの人が「OK、登録する」からログインすると、登録済みの確認が出る前に課金画面へ移される
+- 記録日: 2026-11-25
+- 状態: 解決済み(2026-11-25。3-5c-3b)
+- 発生箇所: src/features/billing/SubscriptionBoundary.tsx の readDecision(session.registered かつ access === 'locked' なら、今いる画面によらず target = '/paywall')。registered は users/{uid}.activeGoalId があること(subscriptionRepository.ts:107)
+- 問題内容: 登録済みの目標がある(= registered: true)人のうち契約が切れている人が、ペース確認の「OK、登録する」で Sign in with Apple すると、ログインの通知で check() が走り、保存の衝突(登録済みの確認)が表示される前に /paywall へ移される。requirements 4-5 の確認(「入れ替える」「今の目標のまま続ける」)が出ず、今回の入力も一時保存に残る。契約が有効な人は pace 上ではどの分岐にも当たらないため起きない
+- 補足: 3-5c-3 の差し戻しで register.test.tsx の loadSubscriptionSession の既定値を registered: false にして、この衝突を避けていた。登録済みの目標がある場合は実際には registered: true になるため、この既定値では起きる問題がテストに出ない(テストデータで回避した状態。問題修正プロセスに乗せる)
+- 未決定: 契約が切れた登録済みの人に、確認を先に出して入れ替えまでさせるか(課金画面より前)、確認を出さずに課金画面へ進めるか(その場合の今回の入力の扱い)
+- 対応方針(2026-11-25 ユーザー決定、requirements 4-5): 契約が切れている登録済みの人にも、課金画面より先に確認を出す。「入れ替える」も契約なしで行え、その後に課金画面へ進む
+- 切り出したタスク: 3-5c-3b
+- 解決(2026-11-25): 3-5c-3b で、「OK、登録する」を押してから pace を離れるまで locked でも /paywall へ移さない印を足し、契約が切れた登録済みの人にも確認を先に出す。テストは registered: true で確認。review・security PASS。残る点: 確認・失敗の表示中にアプリを終了して起動し直すと、確認は出ずに課金画面へ進む(pace を離れた扱い)

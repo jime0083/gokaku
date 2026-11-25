@@ -28,6 +28,12 @@ export type SubscriptionAccess = Readonly<{
     result: boolean | { phase: 'checking' | 'error'; retry: () => void },
     replacementRoute?: LaunchResumeRoute,
   ) => void;
+  /**
+   * ペース確認の「OK、登録する」の処理中の印を付け、外す関数を返す(problem P-189・requirements 4-5)。
+   * 印が付いていて、かつ今いる画面が REGISTRATION_PATH の間だけ、登録済みかつ locked でも
+   * /paywall へ移さない。効果は「/paywall へ移さない」だけで、ほかの行き先は作らない
+   */
+  holdPaywallForRegistration: () => () => void;
 }>;
 
 /** Paywallの単体テストでも、実routerを保ったProviderを使用できる。 */
@@ -37,6 +43,18 @@ export function useSubscriptionAccess(): SubscriptionAccess {
   const value = useContext(SubscriptionAccessContext);
   if (!value) throw new Error('SubscriptionBoundary is required');
   return value;
+}
+
+/** 印を付けられる画面(ペース確認)。ここを離れた時点で印は効かなくなり、外れる */
+const REGISTRATION_PATH = '/onboarding/pace';
+const noRegistrationHold = () => () => {};
+
+/**
+ * ペース確認だけが使う「登録の処理中」の印(problem P-189)。
+ * Boundary の外(ペース確認の単体の画面テスト)では、/paywall へ移す判定自体がないため何もしない
+ */
+export function useRegistrationPaywallHold(): () => () => void {
+  return useContext(SubscriptionAccessContext)?.holdPaywallForRegistration ?? noRegistrationHold;
 }
 
 type Session = Awaited<ReturnType<typeof loadSubscriptionSession>>;
@@ -93,6 +111,11 @@ export function SubscriptionBoundary({
   // 自分で送った遷移では再度checkを呼ばない(既に最新の判定結果のため)。
   const selfNavigatedTo = useRef<string | null>(null);
   const [inspection, setInspection] = useState<LaunchInspection | null>(null);
+  // 「登録の処理中」の印(problem P-189)。付けるたびに新しい目印にし、古い解除で新しい印を外さない
+  const [registrationHold, setRegistrationHold] = useState<object | null>(null);
+  // ペース確認を離れたら印を外す(画面が外れる前の離れ方でも、戻ってきたときに残さない。problem P-189)。
+  // 描画中に外し、離れた後の描画で印が使われないようにする
+  if (registrationHold !== null && pathname !== REGISTRATION_PATH) setRegistrationHold(null);
   const environment = useRef({ pathname, navigationKey, accountActions, now });
 
   useLayoutEffect(() => {
@@ -292,8 +315,11 @@ export function SubscriptionBoundary({
     void check();
   }, [pathname, state.waitForLaunch, check]);
 
+  // 登録済みかつ locked の強制(/paywall)を止めるのは、印があり、かつペース確認にいる間だけ。
+  // その間も行き先は null(どこへも移さない)で、ほかの画面へ進める経路は作らない(problem P-189)
+  const registrationHeld = registrationHold !== null && pathname === REGISTRATION_PATH;
   const destination = state.session?.registered && state.session.access === 'locked'
-    ? '/paywall'
+    ? registrationHeld ? null : '/paywall'
     : state.target;
   const destinationPath = destination?.split('?')[0];
   const currentInspection = inspection?.uid === getCurrentUid() &&
@@ -329,10 +355,18 @@ export function SubscriptionBoundary({
     }
   }, [pathname, check]);
 
+  const holdPaywallForRegistration = useCallback(() => {
+    const token = {};
+    setRegistrationHold(token);
+    return () => {
+      setRegistrationHold((currentHold) => (currentHold === token ? null : currentHold));
+    };
+  }, []);
+
   const afterPurchase = useCallback(() => check('purchase'), [check]);
   // Contextの更新でLaunchScreenも最新UIDを観測する。
   // メソッド自体は安定しているため、canonical再読込ではlookupを再実行しない。
-  const value = { afterPurchase, reportLaunchInspection };
+  const value = { afterPurchase, reportLaunchInspection, holdPaywallForRegistration };
   const blocked = !ready || Boolean(destination && pathname !== destinationPath);
 
   // 子を確認中にアンマウントしない。タイマー・記録・nativeへの操作は行わない。
