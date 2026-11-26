@@ -10,9 +10,6 @@ appId: ${APP_ID}
 - tapOn:
     text: "Open"
     optional: true
-- tapOn:
-    text: "Close"
-    optional: true
 - openLink: "${APP_SCHEME}:///paywall"
 - extendedWaitUntil:
     visible:

@@ -33,7 +33,7 @@ const xcodeParse = require('@bacons/xcode/json');
  */
 
 /** shared/functionsRegion.ts の FUNCTIONS_REGION・src/config/firebase-emulator.ts の FIREBASE_EMULATOR_CONFIG と同じ値 */
-const DEBUG_NATIVE_SYNC_BASE_URL = 'http://127.0.0.1:5001/demo-gokaku/asia-northeast1/nativeSync';
+const DEBUG_NATIVE_SYNC_BASE_URL = 'http://127.0.0.1:5101/demo-gokaku/asia-northeast1/nativeSync';
 /** requirements.md 7 の本番 Firebase プロジェクト(syuchyuchyu)の nativeSync */
 const RELEASE_NATIVE_SYNC_BASE_URL =
   'https://asia-northeast1-syuchyuchyu.cloudfunctions.net/nativeSync';

@@ -22,9 +22,6 @@ appId: ${APP_ID}
 - tapOn:
     text: "Open"
     optional: true
-- tapOn:
-    text: "Close"
-    optional: true
 
 # 0. 通常の順送りでの「戻る」
 - assertVisible:

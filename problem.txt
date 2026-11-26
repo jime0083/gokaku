@@ -1982,7 +1982,7 @@
 
 ## P-151 Phase7末E2Eが開始画面へ到達できない
 - 発見日: 2026-10-28(正式7-3cレビュー合格後の既定Maestro実行)
-- 状態: 再現済み・原因未確定
+- 状態: 解決済み(2026-11-26。3-E2E-0)
 - 再現: SE home_screenが合格ウォッチ/Close表示待ちで失敗。実hierarchyは「プランを読み込めませんでした」「再読み込み」の画面。続くonboarding_exam_route_errorsもonboarding-start-buttonがなく失敗。新通知の表示以前の開始状態で停止している。
 - 証跡: .maestro/output/iphone-se-3rd-generation/2026-10-28_184636 配下のcommands.json/screen-hierarchy/logs。
 - 対応境界: 契約・初期ルート・StoreKit設定・保存データのどれが影響したか未確定。既存のアカウント/課金/フローや保存データを消して回避せず、既定の一度の2機種実行結果を残す。P-016/P-085等と同一原因と断定しない。7-3cの独立UI76件・全体Jest/Emulatorの合格と、ネイティブE2E未合格を区別する。
@@ -1991,6 +1991,9 @@
 - 原因調査(2026-10-28): 両機種の保存ログはindex→Firestore接続失敗→paywall→StoreKit商品0件の順。接続URLにpaywall指定はなく、SubscriptionBoundaryのregistered/locked判定とRepositoryの通信失敗時fallbackで課金画面へ移る経路を確認。商品0件は遷移後の読込エラーの原因であり、課金画面への遷移原因とは分ける。ハーネスはMetroだけを起動し、Emulator稼働・未ログイン状態を保証していない。Auth Emulator9099の接続拒否も記録されている。
 - 未確定事項: 実際に残った認証状態・契約期限・cache欠損/読込不能の内訳は未確認。Keychain/認証/cacheの内容は読まず、製品の購読制御変更・保存データ消去は行わない。限定修正案はE2E開始前の前提状態検査と理由表示であり、現時点で製品バグやP-016/P-085との同一原因とは断定しない。
 - 調査の独立検証(2026-10-28): 4項目の調査条件についてreview PASS。P-151自体の解決や全原因確定・E2E合格とは扱わない。ユーザー承認の順序で8-0へ進む。
+- 対応方針(2026-11-25 ユーザー決定): npm run e2e を、毎回まっさらな状態で流す形にする(ポートの確認、gokaku の Emulator の起動・終了、各シミュレータのアプリの入れ直しと未ログインからの開始)。3-E2E の1回目では、別プロジェクトの Emulator・Metro がポートを使っていても e2e.js が取り違えるおそれも分かった
+- 切り出したタスク: 3-E2E-0
+- 解決(2026-11-26): npm run e2e が毎回、ポートの確認・gokaku の Emulator の起動と終了・アプリの入れ直しとキーチェーンの消去を行い、未ログインの状態から始まるようにした。home_screen が2機種で PASS。残りのフローの失敗は 3-E2E で扱う
 
 
 ## P-152 Releaseルート新テストのasync helperでrouter検査APIを保持できない
@@ -2554,4 +2557,28 @@
 - 未決定: 契約が切れた登録済みの人に、確認を先に出して入れ替えまでさせるか(課金画面より前)、確認を出さずに課金画面へ進めるか(その場合の今回の入力の扱い)
 - 対応方針(2026-11-25 ユーザー決定、requirements 4-5): 契約が切れている登録済みの人にも、課金画面より先に確認を出す。「入れ替える」も契約なしで行え、その後に課金画面へ進む
 - 切り出したタスク: 3-5c-3b
-- 解決(2026-11-25): 3-5c-3b で、「OK、登録する」を押してから pace を離れるまで locked でも /paywall へ移さない印を足し、契約が切れた登録済みの人にも確認を先に出す。テストは registered: true で確認。review・security PASS。残る点: 確認・失敗の表示中にアプリを終了して起動し直すと、確認は出ずに課金画面へ進む(pace を離れた扱い)
+- 解決(2026-11-25): 3-5c-3b で、「OK、登録する」を押してから pace を離れるまで locked でも /paywall へ移さない印を足し、契約が切れた登録済みの人にも確認を先に出す。テストは registered: true で確認。review・security PASS。残る点: 確認・失敗の表示中にアプリを終了して起動し直すと、確認は出ずに課金画面へ進む(pace を離れた扱い)。2026-11-25 ユーザー決定: この動きのままでよい(requirements 4-5)
+
+## P-190: 別プロジェクト(sokumeishi)と Emulator・Metro のポートが重なり、gokaku の確認が止まる
+- 記録日: 2026-11-26
+- 状態: 解決済み(2026-11-26。3-E2E-0b)
+- 発生箇所: firebase.json の emulators(auth 9099・firestore 8080・functions 5001・ui 4000、hub・logging・firestore の websocket は既定の 4400・4500・9150)、src/config/firebase-emulator.ts、plugins/withNativeSyncBaseURL.js、scripts/e2e.js(Metro 8081)
+- 問題内容: /Users/jime0083/sokumeishi の Emulator(auth 9099・firestore 8080 ほか既定)と Metro(8081)が同じポートを使うため、どちらかが動いている間は gokaku の test:functions・test:rules・E2E を流せない(3-5c-2d のレビュー、3-E2E、3-E2E-0 のレビューで3回止まった)。気づかずに流すと、別プロジェクトの Emulator・Metro につながるおそれもある
+- 対応方針(2026-11-26 ユーザー決定): gokaku の Emulator と Metro のポートを、sokumeishi と重ならない番号に変える
+- 切り出したタスク: 3-E2E-0b
+- 解決(2026-11-26): gokaku の Emulator・Metro を 9199・8180・5101・5150・4100・4410・4510・9250・8181 に変え、sokumeishi が動いている状態で test:functions・test:rules・home_screen の E2E が通ることを確認
+
+
+## P-191: npm run e2e -- home_screen.yaml が、開発メニューのシートが開いたままで2機種とも失敗する
+- 記録日: 2026-11-26
+- 状態: 解決済み(2026-11-26。3-E2E-0b)
+- 発生箇所: .maestro/flows/home_screen.yaml(「合格ウォッチ|Close」を待ち、「Close」を押す)、scripts/e2e.js(入れ直しの後に EXDevMenuIsOnboardingFinished を書く)
+- 問題内容: 3-E2E-0b(ポートの変更)の後、npm run e2e -- home_screen.yaml が SE・16 Pro Max とも失敗。開発メニューのシートが開始画面の上に開いたまま。シミュレータの言語が ja-JP で閉じるボタンが「閉じる」のため「Close」の待ち・タップに一致せず、シートの下の「合格ウォッチ」は要素一覧に出ない(証跡: scratchpad の e2e-run1.log・evidence-run1/)
+- 補足: 3-E2E-0 の実装時(2026-11-25、ポート変更前・xcodebuild でビルド)は同じフローが2機種で PASS していた。今回は SE を expo run:ios --port 8181 で作り直している。何が変わってシートが出るようになったかは未確認(実装担当の推定: 入れ直し・キーチェーンの消去による初回起動の開発メニュー)
+- 原因調査(2026-11-26): 原因は2つの重なり。
+  (1) 開発メニューのシートが出る理由: expo-dev-menu 57.0.19 は EXDevMenuShowsAtLaunch の既定が true(node_modules/expo-dev-menu/ios/Modules/DevMenuPreferences.swift の setup())で、アプリが最初に画面を出したとき(RCTContentDidAppear)に開発メニューを自動で開き、その後 false を書く(DevMenuManager.swift の updateAutoLaunchObserver・autoLaunch)。e2e.js は毎回アプリを入れ直す(フローの多くは clearState も行う)ため、毎回この既定に戻ってシートが出る。e2e.js が書いていた EXDevMenuIsOnboardingFinished はオンボーディングの案内を消すだけで、自動表示は止めない。2026-11-25 の PASS のときもシートは出ていた(~/.maestro/tests/2026-11-25_125523/maestro.log・125551 で、resource-id=xmark の要素を「Close」で押している)
+  (2) 前回は閉じられて今回は閉じられなかった理由: 閉じるボタンは SF Symbol「xmark」の画像で、名前(accessibilityText)は iOS が付ける。今回のビルドは expo prebuild --clean のやり直しで、expo-apple-authentication の設定プラグイン(withIOSMixedLocales。2026-10-20 に app.json へ追加)が Info.plist に CFBundleAllowMixedLocalizations=true を入れた(Expo の雛形 node_modules/expo/template.tgz の Info.plist にはこのキーがない)。このキーがあると iOS の部品の名前が端末の言語(ja-JP)になり「閉じる」になる。同じ .app からこのキーだけを消して入れたときは「Close」「Refresh」「Home」、元のままでは「閉じる」「更新」「ホーム」だった(scratchpad/p191/hier-A.json・hier-B.json)。シミュレータの言語(.GlobalPreferences.plist は 10/12 から変わらず ja-JP)・Maestro(2.11.0)・node_modules(11/4 から変わらず)は前回と同じ。前回の ios/ は消えていて Info.plist を直接は確かめられないが、ラベルが英語だったことから、キーのない(10/20 より前に prebuild した)ios/ を xcodebuild していたと考えられる
+  - ポートの変更・ビルドの方法(expo run:ios か xcodebuild か)そのものは原因ではない(シートは前回も出ていた。名前を変えたのは prebuild で入った Info.plist のキー)
+- 対応(2026-11-26、3-E2E-0b の中で): シートを閉じるのをやめ、出さないようにした。scripts/e2e.js の DEV_CLIENT_URL に disableAutoLaunch=1 を付ける(expo-dev-launcher が URL を開いた時点で EXDevMenuShowsAtLaunch=false・EXDevMenuIsOnboardingFinished=true を書く。EXDevLauncherURLHelper.applyDevMenuPreferencesIfNeeded)。clearState の後でも openLink のたびに効く。重複になる EXDevMenuIsOnboardingFinished の defaults write は消した。.maestro/flows の全フローから「Close」を押す手順を消し、home_screen は「合格ウォッチ」だけを待つ
+  - 確認: キーありの .app・入れ直し直後・clearState の後で、disableAutoLaunch=1 ありはシートが出ず「合格ウォッチ」が見える、なしは見えない(scratchpad/p191/maestro-flag.log・maestro-noflag.log)。npm run e2e -- home_screen.yaml は2機種 PASS(sokumeishi が止まっているとき・動いているとき(8080・9099・8081 などを使用中)の両方。e2e-home.log・e2e-home-with-sokumeishi.log)
+- 解決(2026-11-26): DEV_CLIENT_URL に disableAutoLaunch=1 を付けて開発メニューが自動で開かないようにし、フローの「Close」を押す手順を消した。review で原因の説明と直し方を確認

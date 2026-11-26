@@ -46,8 +46,8 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "ios": "expo run:ios",
+    "start": "expo start --port 8181",
+    "ios": "expo run:ios --port 8181",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit && tsc --noEmit -p tests/rules && tsc --noEmit -p tests/lint && npm --prefix functions run typecheck",
     "test": "jest && npm run test:tz",

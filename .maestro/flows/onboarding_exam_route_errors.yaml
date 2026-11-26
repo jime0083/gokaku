@@ -20,9 +20,6 @@ tags:
     text: "Open"
     optional: true
 - tapOn:
-    text: "Close"
-    optional: true
-- tapOn:
     id: "onboarding-start-button"
 - extendedWaitUntil:
     visible:

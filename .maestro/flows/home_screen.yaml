@@ -6,8 +6,9 @@ appId: ${APP_ID}
 # 自動で接続できないため、起動後に DEV_CLIENT_URL を開いて接続する
 - launchApp
 - openLink: ${DEV_CLIENT_URL}
-# 初回接続時はシミュレータの「"gokaku"で開きますか?」確認ダイアログや、接続直後の開発メニューが
-# 前面に出ることがある(出ない場合もある)。出ていれば閉じる(出ていなければ何もせず進む)
+# 初回接続時はシミュレータの「"gokaku"で開きますか?」確認ダイアログが前面に出ることがある
+# (出ない場合もある)。出ていれば閉じる(出ていなければ何もせず進む)。
+# 接続直後の開発メニューは、DEV_CLIENT_URL の disableAutoLaunch=1 で出さない(problem P-191)
 - tapOn:
     text: "開く"
     optional: true
@@ -16,10 +17,7 @@ appId: ${APP_ID}
     optional: true
 - extendedWaitUntil:
     visible:
-      text: "合格ウォッチ|Close"
+      text: "合格ウォッチ"
     timeout: 60000
-- tapOn:
-    text: "Close"
-    optional: true
 - assertVisible: "合格ウォッチ"
 - takeScreenshot: home

@@ -17,9 +17,6 @@ appId: ${APP_ID}
 - tapOn:
     text: "Open"
     optional: true
-- tapOn:
-    text: "Close"
-    optional: true
 - openLink: "${APP_SCHEME}://dev-maestro-text-probe"
 - tapOn:
     id: "probe-add-button"

@@ -155,10 +155,11 @@ manual-work.txt(手動作業)に追加
 - 実装担当は、同じ問題に2回試して解決しなければ、深追いせず「試したこと・分かったこと」を報告して止まる
 - 中断(利用上限など)から再開するときは、前の担当を再開せず、新しい担当に要点だけを渡して始める(長い文脈の引き継ぎで時間とトークンが増えるため)
 - 作業の最後に、自分が起動したプロセス(npx expo run:ios など終了しないものを含む)が残っていないことを確認する
+  - Maestro の xcodebuild から Xcode が切り離して起動する DTServiceHub(親が launchd になり、しばらくして自分で終わる)は、自分が起動したものに含めない(2026-11-26 ユーザー決定。3-E2E-0 のレビュー)
 - 担当を同時に動かすときの決まり(2026-11-18 追加。problem P-182・8-6i-2 のレビュー):
   1. Firebase Emulator を使う担当(npm run test:functions・test:rules・emulators:exec など)は、同時に2つ動かさない。
      Emulator は1つしかなく、同時に使うとテストデータが混ざって見せかけの失敗が出る。各担当は Emulator を使う前に
-     lsof でポート(8080・5001・9099・4000・4400・4500・9150)が空いていることを確かめ、使われていれば止まって報告する
+     lsof でポート(8180・5101・9199・4100・4410・4510・9250。Metro は 8181。2026-11-26 変更、problem P-190)が空いていることを確かめ、使われていれば止まって報告する
   2. 確認のためにファイルを一時的に書き換える担当(修正前に戻して RED を確かめるなど)は、同じファイルについて同時に2つ動かさない。
      片方が戻している最中の内容でもう片方がテストを流したり、写しから戻す順番が前後して修正が消えたりするため
   - このため【セキュリティ確認】のタスクは、gokaku-review → gokaku-security の順に動かす(同時に動かさない)
@@ -173,7 +174,7 @@ manual-work.txt(手動作業)に追加
      また正規表現の特殊文字(`.` `(` `)` `+` `$` `[` など)を含めない(`id` も正規表現として扱われるため)
   2. `text:` で部分一致させたい場合は、必ず `.*判定したい文字列.*` のように前後を `.*` で囲む
 - 新しい画面・フローを書いたときは、上のどちらかで実装されていることをレビューで確認する
-- 単発でスクショを撮るときも、`launchApp` だけで済ませず、`openLink` で `<scheme>://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081` を開いて Metro に接続する(launchApp だけだと dev-client が「Searching for development servers...」で止まる。1-3・3-4b-3 で確認)
+- 単発でスクショを撮るときも、`launchApp` だけで済ませず、`openLink` で `<scheme>://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8181&disableAutoLaunch=1` を開いて Metro に接続する(launchApp だけだと dev-client が「Searching for development servers...」で止まる。1-3・3-4b-3 で確認。disableAutoLaunch=1 は入れ直し・clearState の後に開発メニューが自動で開くのを止める。problem P-191)
 - 開発用の dev-* 画面を直接開くときは、まず上の URL(パスなし)で Metro につないでから、`gokaku:///<ルート名>` を openLink で開く(Metro の URL にパスを付けると読み込みに失敗する。5-3c-3 で確認)
 
 ## ユーザーへの案内ルール
@@ -198,7 +199,7 @@ manual-work.txt(手動作業)に追加
 
 | コマンド | 用途 |
 |----------|------|
-| npx expo run:ios | 開発ビルドをiOSシミュレータで起動 |
+| npm run ios | 開発ビルドをiOSシミュレータで起動(npx expo run:ios --port 8181。Metro も 8181 で起動するので、終わったら PID で止める。problem P-190) |
 | npm run typecheck | 型チェック(アプリ・functions。tsc --noEmit) |
 | npm run lint | ESLint(リポジトリ全体。生成物・node_modules を除く。警告0) |
 | npm test | ユニットテスト(Jest) |
@@ -206,5 +207,5 @@ manual-work.txt(手動作業)に追加
 | npm run test:functions | Cloud Functions のテスト(Emulator上) |
 | npm run test:rules | Firestoreセキュリティルールのテスト(Emulator上) |
 | npm run test:swift | targets/_shared の Swift の XCTest(native-tests/gokaku-shared-tests。macOS 上の swift test。ios/・prebuild の影響を受けない。ActivityKit を使うファイルは対象外) |
-| npm run e2e | Maestro E2E。.maestro/devices.json の各シミュレータで .maestro/flows/ を実行する(事前に `npx expo run:ios` でビルド・インストール済みであること。実行中は Metro を自動起動・終了する) |
+| npm run e2e | Maestro E2E。.maestro/devices.json の各シミュレータで .maestro/flows/ を実行する(事前に `npm run ios` でビルド・インストール済みであること。実行中は Metro を自動起動・終了する) |
 ※ Phase 1 で導入するまでコマンドは存在しない

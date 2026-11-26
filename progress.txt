@@ -290,7 +290,21 @@ Phase 3: オンボーディング・認証
     完了条件: (1) サーバーで削除が終わった後の応答の喪失から、再試行で端末の消去・初回起動画面まで進むテスト(ログイン中のまま/currentUser が消えた後の両方) (2) 削除が終わっていないときは今どおり再認証から行うテスト (3) 他人の uid を削除済みと判定させたり消させたりできないテスト (4) 残った users/{uid} がこの確認で消えるテスト (5) npm test・test:functions・typecheck・lint
     ※完了(2026-11-25): review・security とも PASS(1回目の review は別プロジェクトの Emulator がポートを使っていて test:functions が未実行。ポートが空いてから再実行)。Callable checkAccountDeletionStatus(request.auth.uid のみ・空の payload のみ、Auth になければ users/{uid} を recursiveDelete して deleted: true、account-deletion-status 10/分)。アプリは既存の cloud-pending の削除のやり直しだけ、currentUser が null なら削除済み、ログイン中ならサーバーで確かめて Apple の再認証を飛ばす。test:functions 1907件・src/features/account 432件・typecheck・lint PASS
 
+[x] 3-E2E-0 E2E を毎回まっさらな状態で流す(problem P-151)
+    ※2026-11-25 ユーザー決定: npm run e2e は毎回、gokaku の Emulator を自分で起動・終了し、各シミュレータのアプリを入れ直して未ログインから始める
+    内容: scripts/e2e.js を直す。(a) 始める前に Metro(8081)・Emulator のポート(8080・5001・9099・4000・4400・4500・9150)が空いていることを確かめ、使われていれば止まって理由を表示する(別プロジェクトの Metro・Emulator を自分のものと取り違えない) (b) gokaku の Emulator(demo-gokaku、データの読み込みなし)を起動し、終わったら(失敗・中断でも)自分が起動したものを PID で止める (c) 各シミュレータの gokaku のアプリを入れ直し、未ログインの状態から始める(iOS はアプリを消してもキーチェーンにログインが残るため、その対処を含む。対象は devices.json のシミュレータだけ) (d) 前提が整わないときは、フローを流さずに理由を表示して止まる
+    完了条件: (1) ポートが使われているときに流さずに止まることの確認 (2) 2機種で、まっさらな状態から home_screen(開始画面)が表示されることの確認 (3) 終了後に自分が起動した Metro・Emulator・Maestro が残らないことの確認 (4) typecheck・lint
+    ※完了(2026-11-26): 2回目の review で PASS(1回目は sokumeishi がポートを使っていて(2)(3)を確かめられず FAIL)。ポート・CLI・.app・.app の中の plist が demo-・UDID を確かめてから、devices.json のシミュレータだけ terminate → uninstall → keychain reset → install、Emulator(--import なし)と Metro を自分のプロセスグループで起動し、終了・失敗・SIGINT で PID とグループを止める。未ログインはキーチェーンの項目・コンテナ・Auth Emulator の0件で確認。Xcode が切り離して起動する DTServiceHub が機種ごとに残る件は、2026-11-26 ユーザー決定で対象外(自分が起動したものに含めない)
+
+[x] 3-E2E-0b gokaku の Emulator・Metro のポートを別プロジェクトと重ならない番号にする(problem P-190)
+    ※2026-11-26 ユーザー決定。3-E2E-0 の review(1回目)は sokumeishi がポートを使っていて完了条件(2)(3)を確かめられず FAIL(実装の指摘なし)。3-E2E-0 と同じファイル(scripts/e2e.js・e2e-env.js)を扱うため、続けて実装し、まとめてレビュー・コミットする
+    内容: 新しいポート: auth 9199・firestore 8180・functions 5101・hosting 5150・ui 4100・hub 4410・logging 4510・firestore の websocket 9250・Metro 8181。firebase.json(hub・logging・websocketPort も明示)、src/config/firebase-emulator.ts、plugins/withNativeSyncBaseURL.js、scripts/e2e.js・e2e-env.js、Metro の起動(npm scripts・npx expo run:ios の案内)、.maestro/flows の dev-client の URL、テスト内の固定値、CLAUDE.md・.claude/agents/gokaku-{impl,review,security}.md のポートの一覧と URL を揃えて直す。あわせて 3-E2E-0 の review の指摘: demo- の確認を、入れる .app の中の GoogleService-Info.plist で行う
+    完了条件: (1) 旧ポート(8080・9099・5001・4000・4400・4500・9150・8081)がリポジトリの設定・コード・文書に残っていない(意味の違う同じ数字は除く) (2) npm run test:functions・test:rules が新しいポートで緑 (3) アプリを作り直し、npm run e2e -- home_screen.yaml が2機種で緑(sokumeishi が動いていても流せる) (4) npm test・typecheck・lint
+    ※1回目の実装(2026-11-26): ポートの変更・test:functions 1907件・test:rules 629件(sokumeishi が動いている状態で)・npm test・typecheck・lint は緑。home_screen は開発メニューのシートが開いたままで2機種とも FAIL(problem P-191。原因調査してからこのタスクの中で直す)。CLAUDE.md・AGENTS.md・.claude/agents のポートの記述はメインエージェントが直した
+    ※完了(2026-11-26): review PASS。新しいポートで test:functions 1907件・test:rules 629件(sokumeishi が動いている状態)、home_screen が2機種で PASS、旧ポートの残りなし。P-191 は DEV_CLIENT_URL の disableAutoLaunch=1 とフローの「Close」の削除で直した。3-E2E-0 と同じファイルのため同じコミット
+
 [ ] 3-E2E Phase 3 の E2E まとめ
+    ※開始前確認: 3-E2E-0・3-E2E-0b 完了。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
     内容: Phase 3 の各タスクの完了条件にある E2E(正常系2機種、エラー系は SE)を npm run e2e でまとめて流し、失敗を problem.txt に記録して直す。
           P-016(npm run e2e でだけ「戻る」のフローが失敗)の扱いもここで決める(手がかり: 文字入力直後の「次へ」とキーボードの片付けの競合、2機種同時起動)
     完了条件: npm run e2e が全フロー緑、または失敗がすべて problem.txt に記録され、原因と方針が決まっている

@@ -1,23 +1,30 @@
 #!/usr/bin/env node
 /**
- * Maestro E2E の実行ハーネス(`npm run e2e`)。
+ * Maestro E2E の実行ハーネス(`npm run e2e`)。毎回まっさらな状態で流す(problem P-151・タスク 3-E2E-0)。
  *
  * - 対象シミュレータは .maestro/devices.json(機種名+iOSバージョン)で指定する。UDID はマシンごとに
  *   変わるため、実行時に `xcrun simctl list devices` から解決する(ハードコードしない)
  * - appId・接続先 URL は app.json(expo.ios.bundleIdentifier / expo.scheme)から読み、
  *   .maestro/flows/ のフローには `-e` で渡す(フロー側に直書きしない)
- * - アプリは Expo の開発ビルド(expo-dev-client。Expo Go 不可)。Debug ビルドは Metro(開発サーバー)の
- *   JS バンドルが必要なため、このスクリプトが Metro を起動し、終了時に自分が起動した PID で停止する
- *   (事前に `npx expo run:ios` 等でビルド・インストール済みであること。ビルド自体はこのスクリプトでは行わない)
+ * - 始める前に Metro・Emulator のポートが空いていることを確かめる。使われていれば、使っているプロセス
+ *   (PID・コマンド)を表示し、何も変えずに止まる(別プロジェクトの Metro・Emulator を自分のものと取り違えない)
+ * - 各シミュレータ(devices.json のものだけ)の gokaku のアプリを消してキーチェーンを初期化し、ビルド済みの
+ *   .app を入れ直す(iOS はアプリを消してもキーチェーンに Firebase Auth のログインが残るため)
+ * - gokaku の Firebase Emulator(Emulator 専用 projectId。データは読み込まない)と Metro を自分で起動し、
+ *   終了時(失敗・Ctrl+C を含む)に自分が起動した PID で止める
+ * - アプリは Expo の開発ビルド(expo-dev-client。Expo Go 不可)。ビルド自体はこのスクリプトでは行わない
+ *   (事前に `npx expo run:ios` 等でビルドしておくこと)
+ *
+ * 使い方: `npm run e2e`(全フロー) / `npm run e2e -- home_screen.yaml`(.maestro/flows/ の指定したフローだけ)
  */
 
 'use strict';
 
 const { execFileSync, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
-const http = require('http');
 const os = require('os');
 const path = require('path');
+const env = require('./e2e-env');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_JSON_PATH = path.join(ROOT_DIR, 'app.json');
@@ -25,10 +32,14 @@ const DEVICES_JSON_PATH = path.join(ROOT_DIR, '.maestro', 'devices.json');
 const FLOWS_DIR = path.join(ROOT_DIR, '.maestro', 'flows');
 const OUTPUT_ROOT_DIR = path.join(ROOT_DIR, '.maestro', 'output');
 const SCREENSHOTS_ROOT_DIR = path.join(ROOT_DIR, '.maestro', 'screenshots');
+const EMULATOR_LOG_PATH = path.join(OUTPUT_ROOT_DIR, 'firebase-emulators.log');
 
-const METRO_PORT = 8081;
+/**
+ * gokaku の Metro のポート。別プロジェクトの Metro(既定の 8081)と重ならない番号にしている(problem P-190)。
+ * package.json の start・ios(expo start / expo run:ios の --port)と同じ値にすること
+ */
+const METRO_PORT = 8181;
 const METRO_READY_TIMEOUT_MS = 60_000;
-const METRO_READY_POLL_MS = 1_000;
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -128,81 +139,30 @@ function findBuiltApp(bundleIdentifier) {
   return null;
 }
 
-function installApp(udid, appPath, bundleIdentifier) {
+function terminateApp(udid, bundleIdentifier) {
+  // 動いていなければ失敗するが、止める対象がないだけなので結果は見ない
+  spawnSync('xcrun', ['simctl', 'terminate', udid, bundleIdentifier], { stdio: 'ignore' });
+}
+
+/**
+ * 未ログインの状態から始めるため、アプリを消し(アプリのデータ・保存内容ごと)、シミュレータのキーチェーンを
+ * 初期化する。キーチェーンの初期化は、アプリを消しても残る Firebase Auth のログインを消すため。
+ * 対象は devices.json で指定したシミュレータだけ(udid で指定する)
+ */
+function resetAppState(udid, bundleIdentifier) {
+  terminateApp(udid, bundleIdentifier);
+  execFileSync('xcrun', ['simctl', 'uninstall', udid, bundleIdentifier], { stdio: 'inherit' });
+  execFileSync('xcrun', ['simctl', 'keychain', udid, 'reset'], { stdio: 'inherit' });
+}
+
+function installApp(udid, appPath) {
   execFileSync('xcrun', ['simctl', 'install', udid, appPath], { stdio: 'inherit' });
-  // dev-client の初回起動時に開発メニューのオンボーディング案内が画面を覆うのを防ぐ(Phase 1-1 で確認済みの方法)
-  execFileSync(
-    'xcrun',
-    [
-      'simctl',
-      'spawn',
-      udid,
-      'defaults',
-      'write',
-      bundleIdentifier,
-      'EXDevMenuIsOnboardingFinished',
-      '-bool',
-      'YES',
-    ],
-    { stdio: 'ignore' }
-  );
 }
 
-function waitForMetroReady(timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      const req = http.get(
-        { host: 'localhost', port: METRO_PORT, path: '/status', timeout: 2000 },
-        (res) => {
-          let body = '';
-          res.on('data', (chunk) => {
-            body += chunk;
-          });
-          res.on('end', () => {
-            if (res.statusCode === 200 && body.includes('packager-status:running')) {
-              resolve();
-            } else {
-              retry();
-            }
-          });
-        }
-      );
-      req.on('error', retry);
-      req.on('timeout', () => {
-        req.destroy();
-        retry();
-      });
-    };
-    const retry = () => {
-      if (Date.now() > deadline) {
-        reject(new Error('Metro(開発サーバー)の起動を確認できませんでした(タイムアウト)'));
-        return;
-      }
-      setTimeout(attempt, METRO_READY_POLL_MS);
-    };
-    attempt();
-  });
-}
-
-function startMetro() {
-  return spawn('npx', ['expo', 'start', '--port', String(METRO_PORT)], {
-    cwd: ROOT_DIR,
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-}
-
-function stopMetro(metroProcess) {
-  if (!metroProcess || metroProcess.exitCode !== null || metroProcess.killed) {
-    return;
-  }
-  // 自分が起動した PID だけを指定して止める(pkill 等の名前一致での一括終了は禁止)
-  metroProcess.kill('SIGTERM');
-}
-
-function runMaestro(udid, appId, devClientUrl, appScheme, outputDir, isPrimary) {
+/** Maestro を起動する。終了を待つ間も Ctrl+C を受け取れるよう、非同期で起動する */
+function startMaestro({ udid, appId, devClientUrl, appScheme, outputDir, isPrimary, flowPaths }) {
   fs.rmSync(outputDir, { recursive: true, force: true });
-  const result = spawnSync(
+  return spawn(
     'maestro',
     [
       '--device',
@@ -218,11 +178,13 @@ function runMaestro(udid, appId, devClientUrl, appScheme, outputDir, isPrimary) 
       outputDir,
       // single-device タグのフロー(2機種で確認する必要がないもの)は primary の機種だけで実行する
       ...(isPrimary ? [] : ['--exclude-tags', 'single-device']),
-      FLOWS_DIR,
+      ...flowPaths,
     ],
     {
       cwd: ROOT_DIR,
-      stdio: 'inherit',
+      // 自分専用のプロセスグループで起動し、中断時はこのスクリプトが PID で止める
+      detached: true,
+      stdio: ['ignore', 'inherit', 'inherit'],
       env: {
         ...process.env,
         // Maestro は既定で匿名の利用統計を送信するため無効化する
@@ -231,7 +193,17 @@ function runMaestro(udid, appId, devClientUrl, appScheme, outputDir, isPrimary) 
       },
     }
   );
-  return result.status === 0;
+}
+
+function waitForChild(child) {
+  return new Promise((resolve) => {
+    if (!env.isRunning(child)) {
+      resolve(child.exitCode === 0);
+      return;
+    }
+    child.once('error', () => resolve(false));
+    child.once('exit', (code) => resolve(code === 0));
+  });
 }
 
 /** Maestro の出力(.maestro/output/<device>/<timestamp>/<flow>/takeScreenshot/*.png)を
@@ -263,49 +235,153 @@ function collectScreenshots(outputDir, destDir) {
   return found.length;
 }
 
+/** 引数のフロー名(.maestro/flows/ のファイル名)を検証してパスにする。指定がなければ flows ディレクトリ全体 */
+function resolveFlowPaths(args) {
+  if (args.length === 0) {
+    return [FLOWS_DIR];
+  }
+  return args.map((name) => {
+    const flowPath = path.join(FLOWS_DIR, name);
+    if (path.basename(name) !== name || !name.endsWith('.yaml') || !fs.existsSync(flowPath)) {
+      throw new Error(`.maestro/flows/ にフロー "${name}" がありません(ファイル名で指定してください)`);
+    }
+    return flowPath;
+  });
+}
+
+function isCommandAvailable(command) {
+  return spawnSync('which', [command], { stdio: 'ignore' }).status === 0;
+}
+
+/**
+ * フローを流す前の前提を確かめる。整っていなければ理由を返す(何も変えずに止まるため、
+ * シミュレータ・プロセスに触れる前に呼ぶ)
+ */
+function checkPrerequisites(bundleIdentifier, devices) {
+  const busyPorts = env.findBusyPorts(env.listRequiredPorts(METRO_PORT));
+  if (busyPorts.length > 0) {
+    return {
+      error:
+        'Metro・Emulator のポートが使われています。別のプロジェクトのものを取り違えないよう、フローを流さずに止まります。\n' +
+        '使っているプロセスを止めてから、もう一度実行してください:\n' +
+        env.formatBusyPorts(busyPorts),
+    };
+  }
+  for (const [label, file] of [
+    ['Firebase CLI', env.FIREBASE_BIN],
+    ['Expo CLI', env.EXPO_BIN],
+  ]) {
+    if (!fs.existsSync(file)) {
+      return { error: `${label} が見つかりません(${file})。npm install を実行してください` };
+    }
+  }
+  if (!isCommandAvailable('maestro')) {
+    return { error: 'maestro コマンドが見つかりません。Maestro をインストールしてください' };
+  }
+  const appPath = findBuiltApp(bundleIdentifier);
+  if (!appPath) {
+    return {
+      error:
+        `ビルド済みの .app (bundle id: ${bundleIdentifier}) が DerivedData の Debug-iphonesimulator に見つかりません。` +
+        '先に `npx expo run:ios` でビルドしてください',
+    };
+  }
+  // 入れる .app の中の Firebase 設定が Emulator 専用であることを確かめる(本番につながるビルドでは流さない)
+  const projectId = env.readEmulatorProjectId(appPath);
+  const simulators = listSimulators();
+  const targets = devices.map((device) => ({ device, udid: resolveUdid(device, simulators) }));
+  return { appPath, projectId, targets };
+}
+
 async function main() {
+  const flowPaths = resolveFlowPaths(process.argv.slice(2));
   const { bundleIdentifier, scheme } = loadAppConfig();
   const devices = loadDevices();
 
-  const appPath = findBuiltApp(bundleIdentifier);
-  if (!appPath) {
-    console.error(
-      `ビルド済みの .app (bundle id: ${bundleIdentifier}) が見つかりません。先に \`npx expo run:ios\` でビルド・インストールしてください`
-    );
+  const prerequisites = checkPrerequisites(bundleIdentifier, devices);
+  if (prerequisites.error) {
+    console.error(prerequisites.error);
     process.exitCode = 1;
     return;
   }
+  const { appPath, projectId, targets } = prerequisites;
   console.log(`対象アプリ: ${appPath}`);
 
-  for (const device of devices) {
-    const simulators = listSimulators();
-    const udid = resolveUdid(device, simulators);
-    console.log(`${device.name} (iOS ${device.osVersion}, ${udid}) を起動・インストールします`);
-    bootSimulatorIfNeeded(udid, simulators);
-    installApp(udid, appPath, bundleIdentifier);
-  }
-
-  console.log('Metro(開発サーバー)を起動しています...');
-  const metroProcess = startMetro();
+  const owned = { emulators: null, metro: null, maestro: null };
+  let interrupted = false;
+  const throwIfInterrupted = () => {
+    if (interrupted) {
+      throw new Error('中断したため、以降の手順を行いません');
+    }
+  };
+  let cleanupPromise = null;
+  const cleanup = () => {
+    cleanupPromise ??= (async () => {
+      await env.stopOwnedProcess(owned.maestro, 'Maestro', 'SIGTERM');
+      await env.stopOwnedProcess(owned.metro, 'Metro(開発サーバー)', 'SIGTERM');
+      // Firebase CLI は SIGINT で各 Emulator を片付けてから終わる
+      await env.stopOwnedProcess(owned.emulators, 'Firebase Emulator', 'SIGINT');
+    })();
+    return cleanupPromise;
+  };
+  const onSignal = (signal) => {
+    interrupted = true;
+    console.error(`\n${signal} を受け取ったため中断します`);
+    cleanup().finally(() => process.exit(130));
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
 
   let allPassed = true;
   try {
-    await waitForMetroReady(METRO_READY_TIMEOUT_MS);
-    if (metroProcess.exitCode !== null) {
-      throw new Error('Metro が起動直後に終了しました');
+    for (const { device, udid } of targets) {
+      console.log(`${device.name} (iOS ${device.osVersion}, ${udid}) のアプリを入れ直し、未ログインにします`);
+      throwIfInterrupted();
+      bootSimulatorIfNeeded(udid, listSimulators());
+      resetAppState(udid, bundleIdentifier);
+      installApp(udid, appPath);
     }
+
+    console.log('Cloud Functions をビルドしています...');
+    env.buildFunctions();
+    throwIfInterrupted();
+    console.log(`Firebase Emulator(${projectId})を起動しています... (ログ: ${EMULATOR_LOG_PATH})`);
+    owned.emulators = env.startEmulators(projectId, EMULATOR_LOG_PATH);
+    await env.waitForEmulatorsReady(owned.emulators, EMULATOR_LOG_PATH);
+    console.log('Firebase Emulator の準備ができました');
+
+    throwIfInterrupted();
+    console.log('Metro(開発サーバー)を起動しています...');
+    owned.metro = env.startMetro(METRO_PORT);
+    await env.waitForMetroReady(owned.metro, METRO_PORT, METRO_READY_TIMEOUT_MS);
     console.log('Metro の起動を確認しました');
 
+    // disableAutoLaunch=1: 開発メニューを自動で開かせない(expo-dev-launcher が URL を開いた時点で
+    // EXDevMenuShowsAtLaunch・EXDevMenuIsOnboardingFinished を書き換える)。入れ直し・clearState の直後は
+    // EXDevMenuShowsAtLaunch が既定の true に戻り、開発メニューのシートが画面を覆うため(problem P-191)。
+    // シートの閉じるボタンの名前は端末の言語で変わる(Close / 閉じる)ので、フロー側で閉じる方式にはしない
     const devClientUrl = `${scheme}://expo-development-client/?url=${encodeURIComponent(
       `http://localhost:${METRO_PORT}`
-    )}`;
+    )}&disableAutoLaunch=1`;
 
-    for (const device of devices) {
-      const simulators = listSimulators();
-      const udid = resolveUdid(device, simulators);
+    for (const { device, udid } of targets) {
+      throwIfInterrupted();
       console.log(`\n=== ${device.name} (iOS ${device.osVersion}) ===`);
       const outputDir = path.join(OUTPUT_ROOT_DIR, device.slug);
-      const passed = runMaestro(udid, bundleIdentifier, devClientUrl, scheme, outputDir, device.primary === true);
+      const maestro = startMaestro({
+        udid,
+        appId: bundleIdentifier,
+        devClientUrl,
+        appScheme: scheme,
+        outputDir,
+        isPrimary: device.primary === true,
+        flowPaths,
+      });
+      owned.maestro = maestro;
+      const passed = await waitForChild(maestro);
+      // Maestro が終わった後も同じプロセスグループに残った子プロセス(xcodebuild・driver など)を止める
+      await env.stopOwnedProcess(maestro, 'Maestro', 'SIGTERM');
+      owned.maestro = null;
       const screenshotDir = path.join(SCREENSHOTS_ROOT_DIR, device.slug);
       const screenshotCount = collectScreenshots(outputDir, screenshotDir);
       const ok = passed && screenshotCount > 0;
@@ -315,8 +391,11 @@ async function main() {
       allPassed = allPassed && ok;
     }
   } finally {
-    console.log('\nMetro(開発サーバー)を停止します...');
-    stopMetro(metroProcess);
+    console.log('');
+    await cleanup();
+    for (const { udid } of targets) {
+      terminateApp(udid, bundleIdentifier);
+    }
   }
 
   process.exitCode = allPassed ? 0 : 1;

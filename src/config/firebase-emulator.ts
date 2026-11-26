@@ -17,9 +17,9 @@ export type FirebaseEmulatorConfig = {
 /** iOS シミュレータからは Mac の localhost に到達できるため 127.0.0.1 を使う */
 export const FIREBASE_EMULATOR_CONFIG: FirebaseEmulatorConfig = Object.freeze({
   host: '127.0.0.1',
-  authPort: 9099,
-  firestorePort: 8080,
-  functionsPort: 5001,
+  authPort: 9199,
+  firestorePort: 8180,
+  functionsPort: 5101,
   functionsRegion: FUNCTIONS_REGION,
 });
 
