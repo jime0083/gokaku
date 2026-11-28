@@ -1486,7 +1486,7 @@
 
 ## P-085 Phase末E2Eの既存onboarding errorフローが入力エラー消去で失敗
 - 発見日: 2026-10-20(署名付きbuildで6-4起動を再確認中)
-- 状態: 解決済み(2026-11-28。3-E2E・P-192 で原因を特定・修正)
+- 状態: 原因調査中(2026-11-28 に解決済みから戻した。3-E2E の再判定で記録と実測が食い違った。調査は 3-E2E-3)
 - 再現: SEのhome_screenは署名付きbuildでPASSしaccount起動guardは解除された。一方onboarding_exam_route_errorsは49秒でtarget-hours-errorが消えるassertionに失敗。
 - 対応境界: 元のPhase3画面/フローを勝手に修正しない指示に従い記録のみ。6-4のアカウント削除・logoutとは異なる入力フロー。スクリーンショット/コマンド結果を保持し、他機種と他flowの結果も確認する。入力値/キーボード/selectorどの層か原因を未確認のままテスト道具だけの問題と断定しない。
 - 解決(2026-11-28): 3-E2E で再調査し、P-192 として原因(number-pad の target-hours-input で eraseText の複数文字消去の一部が
@@ -1497,6 +1497,7 @@
 - P-085追記(2026-10-20): SE正常onboarding/devprobeはPASS。既存backフローもuniversity-input表示でFAIL(38秒)。P-016の過去back失敗と同一原因かは未確定。過去問題の状態は変更せず、現E2E全体はFAILとして保持する。
 
 - 最終記録(2026-10-20): 6-4はreview/security双方PASS、旧native unitBも独立source追補PASS(過去244隔離check生ログ再実行とは区別)。Maestro signed再実行ではSE3/5・ProMax3/4 PASS、両機種home/正常onboarding/devprobe PASS。SEerrorと両backはP-085/P-016未解決、P-081も未修正。E2E harnessは終了し自身のMetro停止を報告。全体Jest1311＋追加3、TZ268×2、全体型/lint・signed arm64buildPASS。全E2Egreenの主張なし。
+- 2026-11-28: P-192 と同じ原因として解決済みにしていたが、P-192 の原因の記録が実測と合わないため戻した(3-E2E-3)
 
 ## P-086 Phase7 Xトークン交換部品の型指定不整合
 - 発見日: 2026-10-20(7-1a内部単位の初回型検証)
@@ -2662,7 +2663,7 @@
 
 ## P-192: onboarding_exam_route_errors で、number-pad の入力欄の eraseText が一部しか消えない
 - 記録日: 2026-11-28
-- 状態: 解決済み(2026-11-28。3-E2E)
+- 状態: 原因調査中(2026-11-28 に解決済みから戻した。3-E2E の再判定で記録と実測が食い違った。調査は 3-E2E-3)
 - 発生箇所: .maestro/flows/onboarding_exam_route_errors.yaml(目標勉強時間 target-hours-input の `eraseText: 10` → `inputText: "30000"`)
 - 問題内容:
   想定した動き: 目標勉強時間の欄を一度消してから "30000" を入力し、範囲外(1〜20,000)のエラーを確認する
@@ -2693,3 +2694,4 @@
   2回連続実行し、SE で PASS することを確認した(Pro Max はこのフローが single-device タグのため、通常の npm run e2e
   では対象外。単体のフロー名を直接指定した実行だけは --exclude-tags が効かず実行されるため、その場合の Pro Max の
   結果は参考値として扱わない)
+- 2026-11-28 再判定の review: repeat(1文字ずつ)に直した後も SE の error_03 の欄が "1830000"(初期値 1800 の "18" が残り後ろに 30000。範囲外なのでエラーの確認はそのまま通る)。修正前の eraseText:10 の版も、出力先をリポジトリの外にした状態で2回とも2機種で PASS(こちらも "1830000")。以前の失敗は出力先がリポジトリ内だった頃だけで P-016(HMR の帯)が関係した可能性(未確定)。「number-pad で eraseText が届かない」という原因と「repeat で確実に消しきる」という記録は実測と合わない。アプリ側(3桁区切りの表示・初期値・入力の取り合い)か道具側かは未確定。証跡: scratchpad の rv/(run2_err03_iphone-se-3rd-generation.png・e2e_errors_orig*.log)

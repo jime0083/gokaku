@@ -12,6 +12,11 @@
  *   .app を入れ直す(iOS はアプリを消してもキーチェーンに Firebase Auth のログインが残るため)
  * - gokaku の Firebase Emulator(Emulator 専用 projectId。データは読み込まない)と Metro を自分で起動し、
  *   終了時(失敗・Ctrl+C を含む)に自分が起動した PID で止める
+ * - Maestro の出力(--test-output-dir)はリポジトリの外(os.tmpdir() の下に実行ごとに作る場所)に書く。
+ *   Metro はリポジトリ全体を監視しており、出力の PNG・JSON が書かれるたびに HMR の update-start を送るため、
+ *   開発ビルドが画面上端に「Refreshing...」の帯を出し、直後のタップが帯に当たって失われる(problem P-016)。
+ *   スクリーンショットは各機種の Maestro が終わった後に .maestro/screenshots/<機種>/ へ集める。
+ *   一時的な出力は、全機種が緑なら消し、失敗・中断のときは調べられるよう残して場所を表示する
  * - アプリは Expo の開発ビルド(expo-dev-client。Expo Go 不可)。ビルド自体はこのスクリプトでは行わない
  *   (事前に `npx expo run:ios` 等でビルドしておくこと)
  *
@@ -30,9 +35,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_JSON_PATH = path.join(ROOT_DIR, 'app.json');
 const DEVICES_JSON_PATH = path.join(ROOT_DIR, '.maestro', 'devices.json');
 const FLOWS_DIR = path.join(ROOT_DIR, '.maestro', 'flows');
-const OUTPUT_ROOT_DIR = path.join(ROOT_DIR, '.maestro', 'output');
 const SCREENSHOTS_ROOT_DIR = path.join(ROOT_DIR, '.maestro', 'screenshots');
-const EMULATOR_LOG_PATH = path.join(OUTPUT_ROOT_DIR, 'firebase-emulators.log');
+/** Emulator のログはリポジトリ内に置く(.log は Metro の監視の対象外なので HMR を起こさない) */
+const EMULATOR_LOG_PATH = path.join(ROOT_DIR, '.maestro', 'output', 'firebase-emulators.log');
+/** 実行ごとの Maestro の出力の置き場所の接頭辞(os.tmpdir() の下に作る。problem P-016) */
+const MAESTRO_OUTPUT_PREFIX = 'gokaku-e2e-maestro-';
 
 /**
  * gokaku の Metro のポート。別プロジェクトの Metro(既定の 8081)と重ならない番号にしている(problem P-190)。
@@ -206,7 +213,42 @@ function waitForChild(child) {
   });
 }
 
-/** Maestro の出力(.maestro/output/<device>/<timestamp>/<flow>/takeScreenshot/*.png)を
+/**
+ * Maestro の出力をリポジトリの外(Metro の監視の外)に、実行ごとの場所として作る(problem P-016)。
+ * 万一リポジトリの中になる設定(TMPDIR など)なら、フローを流さずに止まる
+ */
+function createMaestroOutputRoot() {
+  const outputRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), MAESTRO_OUTPUT_PREFIX));
+  const relative = path.relative(fs.realpathSync(ROOT_DIR), outputRoot);
+  if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+    fs.rmSync(outputRoot, { recursive: true, force: true });
+    throw new Error(
+      `Maestro の出力先(${outputRoot})がリポジトリの中です。Metro が出力の書き込みを変更として扱うため使いません(problem P-016)`
+    );
+  }
+  return outputRoot;
+}
+
+/**
+ * 一時的な Maestro の出力を片付ける。全機種が緑なら消し、失敗・中断なら調べられるよう残す。
+ * どちらにしたかを表示する
+ */
+function finishMaestroOutputRoot(outputRoot, allPassed) {
+  if (!outputRoot || !fs.existsSync(outputRoot)) {
+    return;
+  }
+  if (allPassed) {
+    fs.rmSync(outputRoot, { recursive: true, force: true });
+    console.log(`Maestro の一時的な出力(${outputRoot})は、すべて緑のため削除しました`);
+    return;
+  }
+  console.log(
+    `Maestro の一時的な出力を、調べられるよう残しています: ${outputRoot}\n` +
+      '  (調べ終わったら削除してください。OS の一時ディレクトリの下にあります)'
+  );
+}
+
+/** Maestro の出力(<一時的な出力>/<device>/<timestamp>/<flow>/takeScreenshot/*.png)を
  *  確認しやすい固定パス(.maestro/screenshots/<device>/)へコピーする */
 function collectScreenshots(outputDir, destDir) {
   fs.rmSync(destDir, { recursive: true, force: true });
@@ -308,6 +350,9 @@ async function main() {
   console.log(`対象アプリ: ${appPath}`);
 
   const owned = { emulators: null, metro: null, maestro: null };
+  let maestroOutputRoot = null;
+  // 全機種が緑と分かるまでは、一時的な出力を残す扱いにする(失敗・中断のときは残る)
+  let allPassed = false;
   let interrupted = false;
   const throwIfInterrupted = () => {
     if (interrupted) {
@@ -321,6 +366,8 @@ async function main() {
       await env.stopOwnedProcess(owned.metro, 'Metro(開発サーバー)', 'SIGTERM');
       // Firebase CLI は SIGINT で各 Emulator を片付けてから終わる
       await env.stopOwnedProcess(owned.emulators, 'Firebase Emulator', 'SIGINT');
+      // Maestro を止めた後に片付ける(書き込みの途中で消さないため)
+      finishMaestroOutputRoot(maestroOutputRoot, allPassed);
     })();
     return cleanupPromise;
   };
@@ -332,8 +379,11 @@ async function main() {
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
 
-  let allPassed = true;
+  let devicesPassed = true;
   try {
+    maestroOutputRoot = createMaestroOutputRoot();
+    console.log(`Maestro の出力先(リポジトリの外): ${maestroOutputRoot}`);
+
     for (const { device, udid } of targets) {
       console.log(`${device.name} (iOS ${device.osVersion}, ${udid}) のアプリを入れ直し、未ログインにします`);
       throwIfInterrupted();
@@ -367,7 +417,7 @@ async function main() {
     for (const { device, udid } of targets) {
       throwIfInterrupted();
       console.log(`\n=== ${device.name} (iOS ${device.osVersion}) ===`);
-      const outputDir = path.join(OUTPUT_ROOT_DIR, device.slug);
+      const outputDir = path.join(maestroOutputRoot, device.slug);
       const maestro = startMaestro({
         udid,
         appId: bundleIdentifier,
@@ -388,8 +438,9 @@ async function main() {
       console.log(
         `${device.name}: ${ok ? 'PASS' : 'FAIL'} (screenshots: ${screenshotCount} -> ${screenshotDir})`
       );
-      allPassed = allPassed && ok;
+      devicesPassed = devicesPassed && ok;
     }
+    allPassed = devicesPassed;
   } finally {
     console.log('');
     await cleanup();
