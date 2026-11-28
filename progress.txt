@@ -314,15 +314,21 @@ Phase 3: オンボーディング・認証
     完了条件: (1) npm run e2e の実行中にリポジトリ内へ Maestro の出力が書かれない (2) onboarding_exam_route_back を含む全フローが2機種で緑(errors は SE だけ) (3) スクショが .maestro/screenshots に集まる (4) typecheck・lint
     ※完了(2026-11-28): review PASS。出力は実行ごとに os.tmpdir() の下(全部緑なら削除、失敗・中断なら場所を表示して残す)。見張りでリポジトリへの PNG・JSON の書き込みなし、全体2回とも SE 8/8・Pro Max 7/7(onboarding_exam_route_back を含む)
 
-[ ] 3-E2E-3 調査: 目標時間の欄で消しきれず値が残る原因(problem P-192・P-085)  ※調査・検証タスク・1時間以内
+[x] 3-E2E-3 調査: 目標時間の欄で消しきれず値が残る原因(problem P-192・P-085)  ※調査・検証タスク・1時間以内
     ※3-E2E の再判定(2026-11-28)で発見。repeat に直した後も SE の error_03 の欄が "1830000"(初期値 1800 の "18" が残り後ろに 30000)。修正前の eraseText:10 の版も出力先をリポジトリ外にすると通る。P-192 の「number-pad で eraseText が届かない」という原因の記録と実測が合わない
     内容: onboarding_exam_route_errors で target-hours-input を消して 30000 を入れる手順で、値が "1830000" になる原因を、アプリ側(3桁区切りの表示・初期値の入れ直し・入力の取り合いなど)か道具側かが確定するところまで調べる。コードは変えない(切り分けの一時的な変更はバックアップから戻す)
     完了条件: (1) 原因が根拠付きで problem.txt P-192 に記録されている (2) 利用者が欄を消して打ち直したときに同じことが起きるか(アプリ側の可能性)を肯定または否定できている (3) 原因に合った対応方針(アプリの修正タスク、またはフローの直し方。入れた値が意図どおりかを確かめる形にすること)が報告されている
+    ※完了(2026-11-28): 調査レビュー PASS(レビュー担当が Jest の画面テストでも再現、資格ルートの cert-estimate.tsx にも同じ仕組みがあることを確認)。原因はアプリ側: estimate.tsx・cert-estimate.tsx の自動入力の useEffect が依存に draft 全体を持ち、Stack で裏に残ったまま target.tsx の入力のたびに走る。hasUserEditedTargetHours が空欄を「書き換えていない」と判定するため、欄を空にした瞬間に概算の上限が入り直す(利用者が消して打ち直すと "1800500" のような値になりうる)
+
+[ ] 3-E2E-4 目標勉強時間の欄を空にすると概算の上限が入り直す不具合の修正(problem P-192・P-085)
+    内容: requirements 4-2(247行付近)・mokuhyo.txt 2 の「概算の決め手(受験: 偏差値・科目数、資格: 選んだ資格)を戻って変えたときだけ、前の上限のまま(書き換えていない)なら新しい上限に置き換える」どおりにする。(a) estimate.tsx・cert-estimate.tsx の自動入力を、決め手(概算の上限)が変わったとき・概算の画面を表示したときだけ動くようにする(目標時間の画面での入力では動かない) (b) hasUserEditedTargetHours で、自動で入れた値を空にした場合も「書き換えた」とみなす(資格の「その他」で初めから空欄のときは書き換えていない扱いのまま) (c) .maestro/flows/onboarding_exam_route_errors.yaml で、消して入れた後の欄の値が意図どおり(例: "30000")であることを確かめる
+    完了条件: (1) 目標時間の画面で欄を空にしても上限が入り直さず、そのまま打った値になる renderRouter テスト(受験・資格の両ルート) (2) 戻って決め手を変えたとき、書き換えていなければ新しい上限・書き換えていれば(空欄を含む)その値のままになるテスト (3) 既存の 3-2b の自動更新のテストが PASS (4) npm test・typecheck・lint (5) mokuhyo.txt の該当の実装状況を更新
+
 
 
 
 [ ] 3-E2E Phase 3 の E2E まとめ
-    ※開始前確認: 3-E2E-0・3-E2E-0b 完了。※3回目(2026-11-28): 3-E2E-2 の後は全フロー緑だが、P-192 の原因の記録が実測と合わず review FAIL。3-E2E-3 の後に再判定。※2回目(2026-11-28): SE 7/8・Pro Max 6/7(onboarding_exam_route_back だけ FAIL)。review FAIL(P-016 の原因が未確定)。3-E2E-1 の後に再判定。フローの変更(資格ルート2本・ペース確認・errors の repeat・paywall_display)は未コミット。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
+    ※開始前確認: 3-E2E-0・3-E2E-0b 完了。※3回目(2026-11-28): 3-E2E-2 の後は全フロー緑だが、P-192 の原因の記録が実測と合わず review FAIL。3-E2E-3(調査)・3-E2E-4(修正)の後に再判定。※2回目(2026-11-28): SE 7/8・Pro Max 6/7(onboarding_exam_route_back だけ FAIL)。review FAIL(P-016 の原因が未確定)。3-E2E-1 の後に再判定。フローの変更(資格ルート2本・ペース確認・errors の repeat・paywall_display)は未コミット。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
     内容: Phase 3 の各タスクの完了条件にある E2E(正常系2機種、エラー系は SE)を npm run e2e でまとめて流し、失敗を problem.txt に記録して直す。
           P-016(npm run e2e でだけ「戻る」のフローが失敗)の扱いもここで決める(手がかり: 文字入力直後の「次へ」とキーボードの片付けの競合、2機種同時起動)
     完了条件: npm run e2e が全フロー緑、または失敗がすべて problem.txt に記録され、原因と方針が決まっている

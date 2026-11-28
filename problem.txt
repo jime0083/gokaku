@@ -1486,7 +1486,7 @@
 
 ## P-085 Phase末E2Eの既存onboarding errorフローが入力エラー消去で失敗
 - 発見日: 2026-10-20(署名付きbuildで6-4起動を再確認中)
-- 状態: 原因調査中(2026-11-28 に解決済みから戻した。3-E2E の再判定で記録と実測が食い違った。調査は 3-E2E-3)
+- 状態: 原因特定済み・修正待ち(2026-11-28。P-192 と同一原因(estimate.tsx の自動入力 useEffect が target-hours-input を空にした瞬間に自動入力値へ戻す、アプリ側のバグ)と判断。詳細・修正方針は P-192 の 3-E2E-3 調査結果を参照)
 - 再現: SEのhome_screenは署名付きbuildでPASSしaccount起動guardは解除された。一方onboarding_exam_route_errorsは49秒でtarget-hours-errorが消えるassertionに失敗。
 - 対応境界: 元のPhase3画面/フローを勝手に修正しない指示に従い記録のみ。6-4のアカウント削除・logoutとは異なる入力フロー。スクリーンショット/コマンド結果を保持し、他機種と他flowの結果も確認する。入力値/キーボード/selectorどの層か原因を未確認のままテスト道具だけの問題と断定しない。
 - 解決(2026-11-28): 3-E2E で再調査し、P-192 として原因(number-pad の target-hours-input で eraseText の複数文字消去の一部が
@@ -2663,7 +2663,7 @@
 
 ## P-192: onboarding_exam_route_errors で、number-pad の入力欄の eraseText が一部しか消えない
 - 記録日: 2026-11-28
-- 状態: 原因調査中(2026-11-28 に解決済みから戻した。3-E2E の再判定で記録と実測が食い違った。調査は 3-E2E-3)
+- 状態: 原因特定済み・修正待ち(2026-11-28。3-E2E-3 の調査で、タイトルにある「number-pad の eraseText が一部しか消えない」という当初の原因説明は誤りと判明。実際はアプリ側のバグ(estimate.tsx の自動入力 useEffect が前の画面に残ったまま再実行され、欄を空にした瞬間に自動入力値へ戻す)。詳細は下記の 3-E2E-3 の調査結果を参照。修正タスクは未切り出し)
 - 発生箇所: .maestro/flows/onboarding_exam_route_errors.yaml(目標勉強時間 target-hours-input の `eraseText: 10` → `inputText: "30000"`)
 - 問題内容:
   想定した動き: 目標勉強時間の欄を一度消してから "30000" を入力し、範囲外(1〜20,000)のエラーを確認する
@@ -2695,3 +2695,22 @@
   では対象外。単体のフロー名を直接指定した実行だけは --exclude-tags が効かず実行されるため、その場合の Pro Max の
   結果は参考値として扱わない)
 - 2026-11-28 再判定の review: repeat(1文字ずつ)に直した後も SE の error_03 の欄が "1830000"(初期値 1800 の "18" が残り後ろに 30000。範囲外なのでエラーの確認はそのまま通る)。修正前の eraseText:10 の版も、出力先をリポジトリの外にした状態で2回とも2機種で PASS(こちらも "1830000")。以前の失敗は出力先がリポジトリ内だった頃だけで P-016(HMR の帯)が関係した可能性(未確定)。「number-pad で eraseText が届かない」という原因と「repeat で確実に消しきる」という記録は実測と合わない。アプリ側(3桁区切りの表示・初期値・入力の取り合い)か道具側かは未確定。証跡: scratchpad の rv/(run2_err03_iphone-se-3rd-generation.png・e2e_errors_orig*.log)
+- 3-E2E-3 の調査結果(2026-11-28。証跡: scratchpad の p192/。probe_run1.log・probe_run2.log、se/・promax/ の各ステップのスクリーンショット):
+  - 表示の確認: target-hours-input の表示にカンマ(3桁区切り)は入っていない(TextField・target.tsx は value をそのまま表示するだけで、formatWithThousandsSeparator は概算画面(estimate.tsx)の表示文にしか使っていない)。欄をタップした直後、カーソルは値の末尾(例: "1800|")にある
+  - 1文字ずつ消す操作(eraseText:1 を10回の repeat、または物理「⌫」キーを tapOn で1回ずつ)を行い、毎回スクリーンショットを撮って確認したところ、SE・Pro Max の両方で次の共通パターンが起きていた:
+    自動入力値(例 "1800")→(1回消す)"180"→(2回目)"18"→(3回目)"1"→(4回目で一度空になった直後に)自動入力値へ丸ごと戻る("1800")→(5回目)"180"→(6回目)"18"
+    つまり「eraseText が一部しか効かない」のではなく、1文字ずつは毎回正しく1文字消えている。欄が完全に空になった瞬間だけ、消す前の自動入力値がまるごと再び入る(初期値の入れ直し)。この入れ直しのせいで、10回消しても最終的に2文字("18"などの先頭の残り)が残る
+  - eraseText を使わず、Maestro の `tapOn: { point: "83%,96%" }` でキーボードの物理「⌫」キーを直接タップする操作でも、SE で全く同じ入れ直し(1800→180→18→1→1800→180)を再現した。eraseText というコマンド固有の問題ではなく、1文字ずつの正真正銘のバックスペース操作で再現するため、テストの道具(Maestro/eraseText)側の問題という説明は実測と合わない
+  - 原因箇所(コード調査): src/app/onboarding/estimate.tsx の useEffect(`resolveAutoFillPatch(draft, result.upperHours)` を呼び、結果があれば updateDraft する)の依存配列が `[draft, result, updateDraft]` になっている。draft は OnboardingDraftContext (src/features/onboarding/OnboardingDraftContext.tsx) の1つの state で、updateDraft のたびに新しいオブジェクト参照になる。expo-router の Stack(src/app/onboarding/_layout.tsx、unmountOnBlur 等の指定なし)は既定で前の画面をアンマウントしないため、estimate.tsx は target.tsx に遷移した後も裏でマウントされたままで、target.tsx 側で1文字消す・入力するたびに(同じ Context の draft が更新されるたびに)estimate.tsx の useEffect が毎回再実行される。
+    src/features/onboarding/targetHoursAutoFill.ts の `hasUserEditedTargetHours` は `draft.targetHoursText.length > 0 && targetHoursText !== autoFilledTargetHoursText` で判定しており、欄の文字数が0(空)のときは必ず false(「ユーザーは書き換えていない」)になる。そのため目標勉強時間の欄が完全に空になった瞬間、estimate.tsx の useEffect が resolveAutoFillPatch を呼び、`next = String(resolveInitialTargetHours(upperHours))`(自動入力値、例 "1800")が今の空文字と異なるため updateDraft({ targetHoursText: next, ... }) が呼ばれ、欄が自動入力値に戻ってしまう
+  - 手計算による検証: 自動入力値が "1800"(4文字)のとき、1文字ずつ消す操作を10回繰り返すと 1800→180→18→1→(空→即座に1800へ戻る)→180→18→1→(空→1800へ戻る)→180→18 となり10回目の時点で "18" が残る。この直後に "30000" を追記すると "1830000" になる。P-192・P-085 で観測された値(SEで "1830000")・本調査の probe(SEで "1800"→"18"→"1830000"、Pro Max で自動入力値が異なった回では "2400"→"24"→"2430000")はすべてこの手計算と一致した
+  - 2機種で違うか: 基本的な現象(空になった瞬間に自動入力値へ丸ごと戻る)は SE・Pro Max の両方で同一に再現した。ただし probe 実行ごとに自動入力値そのものが "1800" になったり "2400" になったりするぶれが Pro Max 側で見られた(科目数の + ボタンのタップが実行タイミングによって2回分反映されたとみられる、本調査とは別の小さな環境依存のぶれで、P-192 の主要因とは別)。主要因(空にした瞬間の入れ直し)は機種に依存しない
+  - target-deviation-input(decimal-pad)で同じ問題が起きない理由: src/app/onboarding/deviation.tsx には estimate.tsx のような自動入力の useEffect がない(自動入力は目標勉強時間の欄だけの仕組み)ため、keyboardType の違いではなく、この自動入力の仕組みの有無が唯一の差だった
+- 特定した原因: アプリ側のバグ。前の画面(estimate.tsx)が expo-router のスタックに残ったままマウントされ続け、その useEffect が Context 全体(draft オブジェクト参照)の変化のたびに再実行される。目標勉強時間の欄を完全に空にした瞬間、hasUserEditedTargetHours が「編集されていない」と誤判定し、自動入力値(概算の上限)を丸ごと再投入してしまう。number-pad・eraseText・Maestro・Metro のHMR(P-016)は原因ではない(decimal-pad の欄でも同じ入れ直しが起きるかは未確認だが、deviation.tsx には同種の useEffect 自体がないため対象外)
+- アプリ側の可能性: 肯定する。この入れ直しは Context の state 変化を契機に起きる React の副作用であり、Maestro のコマンド固有の挙動ではない(物理キーの tapOn でも同一再現)。そのため、実際の利用者が目標勉強時間の欄を完全に空にしてから新しい数字を打ち直した場合も、空になった瞬間に自動入力値が復活し、その直後に打った数字が復活した値の後ろに追記される(例: "1800" を消してから "500" と打つと "1800500" になり得る)。これは目標勉強時間の入力チェック(mokuhyo.txt 1、範囲 1〜20,000)をすり抜けて保存される実害がある利用者向けのバグである
+- 対応方針の案(修正は未実施):
+  1. アプリの修正タスクを切り出す。estimate.tsx の自動入力 useEffect を、unmountOnBlur で前の画面をアンマウントする設定にする、あるいは「画面がフォーカスされている間だけ(useFocusEffect 等)」実行するように変更するか、hasUserEditedTargetHours の判定から「空文字は常に未編集」という扱いを見直す(例: 一度でも値が入力された後に空にした場合はユーザー操作とみなす)などが考えられるが、どの直し方にするかは実装タスクの中で requirements.md・mokuhyo.txt と整合させて決める
+  2. フロー側(.maestro/flows/onboarding_exam_route_errors.yaml)は、アプリの修正後に、消して "30000" を入れた直後の欄の値が実際に "30000" になったことを `assertVisible: { id: "target-hours-input", text: "30000" }` 等で確かめる形に直し、想定外の値のままエラー表示だけが一致してテストが緑になる(見かけ上の PASS)ことを防ぐ
+  3. P-085 はこの P-192 と同一原因(同じ target-hours-input の消し直しで値が残り続ける症状)として扱ってよい
+- 調査レビュー(2026-11-28): PASS。Jest の画面テスト(estimate と target を同じ Context の下に並べる)でも、欄を空にした直後に "1800" に戻ることを再現。資格ルートの cert-estimate.tsx(55-61行、依存 [draft, cert, updateDraft])にも同じ仕組みがあり同じく起きる
+- 切り出したタスク: 3-E2E-4
