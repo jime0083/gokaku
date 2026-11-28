@@ -303,8 +303,19 @@ Phase 3: オンボーディング・認証
     ※1回目の実装(2026-11-26): ポートの変更・test:functions 1907件・test:rules 629件(sokumeishi が動いている状態で)・npm test・typecheck・lint は緑。home_screen は開発メニューのシートが開いたままで2機種とも FAIL(problem P-191。原因調査してからこのタスクの中で直す)。CLAUDE.md・AGENTS.md・.claude/agents のポートの記述はメインエージェントが直した
     ※完了(2026-11-26): review PASS。新しいポートで test:functions 1907件・test:rules 629件(sokumeishi が動いている状態)、home_screen が2機種で PASS、旧ポートの残りなし。P-191 は DEV_CLIENT_URL の disableAutoLaunch=1 とフローの「Close」の削除で直した。3-E2E-0 と同じファイルのため同じコミット
 
+[x] 3-E2E-1 調査: 「戻る」のフローが E2E でだけ画面が変わらない原因の確定(problem P-016)  ※調査・検証タスク・1時間以内
+    ※2026-11-28 ユーザー決定。3-E2E の review(2026-11-28)で、P-016 の原因が未確定のため完了条件を満たさず FAIL(ほかの7フローは2機種で緑)
+    内容: onboarding_exam_route_back で deviation-back-button を押しても偏差値の画面のままになる原因を、アプリ側か道具側かが確定するところまで調べる。少なくとも (a) 押す直前・直後の画面の要素一覧(hierarchy)に account-action-guard・subscription-guard など全画面の表示が出ているか、ボタンが要素として有効か (b) 同じ操作を手で maestro test で流したとき(P-016 の記録では緑)と npm run e2e との差(起動の仕方・入れ直し・clearState・2機種・Metro の状態)を1つずつ切り分ける (c) kAXErrorInvalidUIElement の出る時刻と押した時刻の対応、を確かめる。コードは変えない(切り分けのための一時的な変更はバックアップから戻す)
+    完了条件: (1) 原因が根拠(ログ・hierarchy・切り分けの結果)付きで problem.txt P-016 に記録されている (2) アプリ側(利用者が押しても戻れない)の可能性を、肯定または否定できている (3) 原因に合った対応方針(アプリの修正タスク、またはフロー・道具の直し方)が報告されている
+    ※完了(2026-11-28): 調査レビュー PASS(レビュー担当も出力先だけを変えて 中→外→中 の3回で再現)。原因は道具側: Maestro の出力をリポジトリ内に書く → Metro の HMR → 開発ビルドの「Refreshing...」の帯が画面上端の戻るへのタップを奪う。ガードの重なりはなく、帯が出なければ1回で戻れるためアプリ側は否定
+
+[ ] 3-E2E-2 E2E の Maestro の出力をリポジトリの外に書く(problem P-016)
+    内容: scripts/e2e.js の --test-output-dir(OUTPUT_ROOT_DIR)を、Metro の監視の外(os.tmpdir() の下など、実行ごとの場所)にする。スクショは今までどおり各機種の Maestro の後に .maestro/screenshots へ集める。終わったら一時的な出力の扱い(残す場所・後片付け)を決めて表示する。Emulator のログなど、ほかの出力先は変えなくてよい(.log は Metro の監視対象外)
+    完了条件: (1) npm run e2e の実行中にリポジトリ内へ Maestro の出力が書かれない (2) onboarding_exam_route_back を含む全フローが2機種で緑(errors は SE だけ) (3) スクショが .maestro/screenshots に集まる (4) typecheck・lint
+
+
 [ ] 3-E2E Phase 3 の E2E まとめ
-    ※開始前確認: 3-E2E-0・3-E2E-0b 完了。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
+    ※開始前確認: 3-E2E-0・3-E2E-0b 完了。※2回目(2026-11-28): SE 7/8・Pro Max 6/7(onboarding_exam_route_back だけ FAIL)。review FAIL(P-016 の原因が未確定)。3-E2E-1 の後に再判定。フローの変更(資格ルート2本・ペース確認・errors の repeat・paywall_display)は未コミット。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
     内容: Phase 3 の各タスクの完了条件にある E2E(正常系2機種、エラー系は SE)を npm run e2e でまとめて流し、失敗を problem.txt に記録して直す。
           P-016(npm run e2e でだけ「戻る」のフローが失敗)の扱いもここで決める(手がかり: 文字入力直後の「次へ」とキーボードの片付けの競合、2機種同時起動)
     完了条件: npm run e2e が全フロー緑、または失敗がすべて problem.txt に記録され、原因と方針が決まっている

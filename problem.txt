@@ -548,7 +548,7 @@
 
 ## P-016: npm run e2e で流したときだけ、onboarding_exam_route_back が毎回失敗する
 - 記録日: 2026-10-09
-- 状態: 保留(2026-10-09。E2E を Phase 末にまとめる方針に変更。3-E2E で扱う)
+- 状態: 原因特定・修正中(2026-11-28。3-E2E-1 の調査レビュー PASS。修正は 3-E2E-2)
 - 発生箇所: scripts/e2e.js 経由の .maestro/flows/onboarding_exam_route_back.yaml(3-1 の差し戻し対応中に発見)
 - 問題内容:
   想定した動き: npm run e2e で全フローが緑
@@ -573,8 +573,69 @@
   (未確定)
 - 切り出したタスク:
   progress.txt 3-1x(調査。保留)→ 3-E2E
+- 3-E2E の調査結果(2026-11-28):
+  - 現在の build(2026-11-26 作成。3-5c-3b までのコードを含む)でも、npm run e2e で2回連続・SE/Pro Max 両方とも同一症状で再現した
+    (deviation-back-button のタップは COMPLETED だが画面は偏差値画面のまま。device-xctest.log に kAXErrorInvalidUIElement 約186件、
+    2026-10-09 時点と同じ)。renderRouter のテスト(resolveOnboardingBackRoute・back ナビゲーション)は今回も全緑で、アプリのロジック自体に問題がないことは変わらず確認できた
+  - 「端末左端に近いタップが iOS のエッジスワイプ(戻る)ジェスチャーに奪われているのでは」という仮説を立て、tapOn の point を "90%,50%"
+    (ボタンの左端 x=24 から離れた、ボタン右寄り)に変えて再実行したが、同じ症状で再現した(エッジ位置は原因ではないと判断。
+    scratchpad の e2e-back-test1.log で確認)
+  - AccountActionBoundary・SubscriptionBoundary が、アカウント状態の再確認中(status: 'checking')にそれぞれ画面全体を覆う
+    View(testID: account-action-guard・subscription-guard、pointerEvents: 'none' で下の操作を無効化)を出す仕組みを確認した。
+    この再確認は AppState の active 復帰時にも走るため、タップのタイミングと重なれば操作を無効化しうる構造ではあるが、
+    このフロー内でその再確認が偏差値画面に戻った直後に走っている根拠(AppState の変化など)は見つからず、関連は未確定のまま留めた
+  - 上記2つの具体的な追加検証はいずれも原因を特定できなかった。CLAUDE.md の「アプリの動きが速いテスト(renderRouter)で確認できていて、
+    E2E だけが失敗する『テストの道具側の問題』は、problem.txt に記録して作業を止めない」という既存の方針に従い、このフローの「戻る」の
+    失敗は Phase 3 の E2E の合否判定には含めないことを 3-E2E の中で決定した(アプリの「戻る」の動作自体は renderRouter で確認済み)。
+    フロー・アプリのコードは変更していない(変更すると根本原因が分からないまま挙動を変えることになるため)
+- 特定した原因:
+  (未確定。2026-11-28 時点で3セッション分の調査(3-1x・3-E2E)を経ても特定に至らず、これ以上の深追いはしない)
 - 解決日:
 - 解決内容:
+  (未解決。方針のみ決定: npm run e2e のこのフローの失敗は、Phase 3 の E2E の合否判定から除外する。フロー自体は削除せず、
+  将来的な原因究明・回帰確認のために残す)
+- 2026-11-28: 3-E2E の review で、原因が未確定のままでは完了条件を満たさないとして FAIL。アプリ側(全画面の確認中の表示の重なりなど)の可能性も否定できていない。ユーザー決定で原因を確定する調査タスク 3-E2E-1 を切り出した
+- 3-E2E-1 の調査結果(2026-11-28。証跡: scratchpad の p016/。前の担当の分は run1/run2_npm_e2e_back.log・se_run1/・manual/、今回の分は probe/):
+  - 特定した原因(テストの道具側): Maestro の出力先がリポジトリの中(scripts/e2e.js の --test-output-dir = .maestro/output/<機種>)にあり、
+    Metro がリポジトリ全体を監視しているため、Maestro が出力に PNG・JSON を書くたびに Metro が変更として扱い、アプリへ HMR の update-start を送る。
+    アプリ(開発ビルド)はこれを受けて画面の上端に「Refreshing...」の帯(RCTDevLoadingView。windowLevel = ステータスバー+1 の別ウィンドウ。
+    高さ = 上の安全領域 + 8pt + 文字 + 8pt で、SE は約 50pt(画面で確認)、Pro Max は計算上約 95pt。最低 0.6 秒表示 + 0.25 秒で引っ込む)を出す。
+    このフローは takeScreenshot(onboarding_back_00_deviation)の直後に、画面上端の deviation-back-button(SE は y=20〜54 の中心 y=37、
+    Pro Max は中心 y=79)を押すため、タップがこの帯に当たって失われる。Maestro は座標へタップを送れた時点で COMPLETED とするので、
+    「COMPLETED なのに画面が変わらない」になる。手で流したとき(出力先がリポジトリの外: ~/.maestro/tests や scratchpad)は帯が出ないので緑になる
+  - 根拠1(コード): node_modules/metro/src/DeltaBundler/DeltaCalculator.js の _handleMultipleFileChanges は、監視対象のファイルの追加・変更なら
+    バンドルに含まれるかどうかに関係なく "change" を出し、metro/src/HmrServer.js の _handleFileChange は必ず update-start → update-done を送る。
+    react-native/Libraries/Utilities/HMRClient.js は update-start(初回以外)で DevLoadingView.showMessage('Refreshing...') を呼ぶ。
+    Expo の既定の blockList(@expo/metro-config の ExpoMetroConfig.js)に .maestro は入っておらず、metro.config.js もない。PNG は assetExts、JSON も監視対象
+  - 根拠2(ログの時刻の一致): npm run e2e の失敗した4回(前の担当の run1 SE・run2 SE/Pro Max)すべてで、backboardd の
+    「new scene host settings: contextID:... <sceneID:com.jime0083.gokakuwatch-default> unspecified -> foreground」(アプリに新しいウィンドウができた記録)が、
+    戻るのタップの 35〜285ms 前に出ている(run2 SE: 13:13:09.739 → タップ 13:13:09.774、Pro Max: 13:13:56.628 → 13:13:56.913、run1 SE: 13:01:14.462 → 13:01:14.655)。
+    この時刻は Maestro が takeScreenshot の PNG を .maestro/output に書いた時刻(13:13:09・13:13:56)と一致する。起動直後の
+    「開く」「Open」の optional タップが WARNED になって PNG・JSON を書いた時刻(13:13:04 など)にも同じく新しいウィンドウができている。
+    手で流して緑だった5回(前の担当の manual/。出力先は scratchpad)では、「次へ」から戻るまでの間に新しいウィンドウはできていない
+  - 根拠3(タップの行き先): 失敗した回は、戻るのタップ(42,37)のタッチが SpringBoard の _UISystemGestureWindow にだけ届き、
+    アプリのプロセスでは最初のイベントから shouldSend: 0 で、アプリのウィンドウに「Sending UIEvent ... to window」が出ない。
+    緑の回は同じ座標のタッチがアプリの UIWindow(メインのウィンドウ)に届いている(device-simulator.log の UIKit:EventDispatch)
+  - 根拠4(画面で確認): 出力先をリポジトリの中にして流し、シミュレータの画面を約0.12秒ごとに撮ったところ、takeScreenshot の直後(タップの約0.03秒前)に
+    画面上端に青い「Refreshing...」の帯が出て「戻る」を覆っていた(probe/shots_p2A/224301.722.png。タップは 22:43:01.634)。約1秒後には消えている
+  - 切り分け(b)(同じシミュレータ SE iOS 18.6・同じビルド・同じ Metro(8181、自分で起動)・同じ Emulator・同じフローで、出力先だけを変えた):
+    出力先がリポジトリの外 → 緑(probe/C1_outside.log)、出力先が .maestro/output の中 → 戻るの直後で失敗(probe/C2_inrepo.log。新しいウィンドウはタップの 90ms 前)。
+    前の担当の手での実行(入れ直し・キーチェーンの消去・clearState・2機種を順に・spawn で起動・npm 経由と同じ引数)は出力先がすべてリポジトリの外で、すべて緑だった。
+    起動の仕方・入れ直し・キーチェーンの消去・clearState・2機種か1機種か・Metro の起動のしかたは、どれも結果を変えていない。結果を変えるのは出力先だけ
+  - (a) 押す直前・直後の hierarchy: 失敗時の hierarchy(se_run1_hierarchy_step020.json、前の担当の run2 の step-020)に account-action-guard・subscription-guard はなく、
+    account-action-content・subscription-content だけ(ガードは出ていない)。deviation-back-button は enabled=true・bounds [24,20][60,54](SE)。
+    帯は 1 秒ほどで消えるため、20 秒後に取られる hierarchy には写らない。押す直前の hierarchy・screenshot は Maestro の通常の出力にはなく、画面の撮影(根拠4)で確認した
+  - (c) kAXErrorInvalidUIElement: 今回の失敗した回・緑の回とも、device-xctest.log・xctest_runner_*.log・device-simulator.log に1件も出ていない
+    (以前の約186件・約200件の記録は今のログでは再現しない)。失敗はこのエラーと関係なく起きており、原因ではない
+  - アプリ側の可能性: 否定する。(1) 同じビルド・同じ画面で、帯が出ない条件(出力先がリポジトリの外)では1回のタップで大学の画面に戻り、入力値も残る(C1・前の担当の5回)。
+    (2) 帯は開発ビルドで Metro に接続しているときだけ出る(HMRClient・RCTDevLoadingView は開発用)。製品版には Metro も HMR もない。
+    (3) 全画面のガードは失敗時に出ていない。renderRouter のテストでも戻るは正しい
+  - 補足: 調べるときに、optional の手順が WARNED になって出力に書くと、その直後のタップも同じように失われることを確認した(probe/p2_inrepo_run1.log の2回目のタップ)。
+    ほかのフローが緑なのは、出力への書き込みの直後に画面上端(SE は約50pt、Pro Max は約95pt)の要素を押す手順がないため
+  - 対応方針の案(修正は行っていない): Maestro の出力が Metro に監視されないようにする。案A: scripts/e2e.js の --test-output-dir をリポジトリの外
+    (os.tmpdir() の下など)にし、スクリーンショットだけ従来どおり .maestro/screenshots に集める(集めるのは各機種の Maestro の終了後で、フローの実行中ではない)。
+    案B: metro.config.js を作り、.maestro/ を resolver.blockList に加える(アプリの開発用設定の変更になる)。フロー・アプリのコードの修正は不要
+- 対応方針(2026-11-28): scripts/e2e.js の --test-output-dir をリポジトリの外にする(スクショは今までどおり各機種の終了後に .maestro/screenshots へ集める)。切り出したタスク: 3-E2E-2
 
 ## P-017: 必要勉強時間の概算に3桁区切りのカンマが入っていない
 - 記録日: 2026-10-09
@@ -728,6 +789,19 @@
 - 特定した原因: スキームの StoreKit 設定は Xcode の Run の時だけ使われ、xcodebuild build + simctl install/launch の経路では使われない
   (Xcode を GUI で操作した確認は、この環境に操作の権限がなく未実施)
 - 影響: 4-1b・4-2・4-E2E で、実際の購入シート・購入・復元を自動テストで動かせない
+- 3-E2E の追記(2026-11-28): npm run e2e(npx expo run:ios でビルドしたアプリ)の paywall_display で、これまで必ずエラー表示だった
+  課金画面が、月額$2.99・年額$29.99 という実際の価格を表示して読み込みに成功するようになった(2機種とも再現。SE のスクショで確認)。
+  原因を調査したところ、manual-work.txt Work 6(2026-11-17完了)で App Store Connect に製品
+  (com.jime0083.gokakuwatch.premium.monthly/.yearly)を実際に作成していた。この問題自体の原因(スキームの StoreKit 設定が
+  CLI 起動では使われないこと)は変わっていない。変わったのは、CLI 起動が常に問い合わせている Apple のサーバー側に、
+  以前は未登録で0件だった製品が今は実在し、実データ(価格)を返すようになったこと。価格が config/gokaku.storekit の円建て
+  (300円/3,000円)ではなく米ドル建てで返っている(サンドボックスのテスターにサインインしていないため既定のストアフロントになっていると見られる、未確認)ことも、
+  ローカルの設定ファイルではなく Apple の実サーバーから返っていることの傍証になる
+- 対応: 本来のタスクの完了条件(4-E2E, 2026-10-21: 「課金画面の表示まで(商品の取得・購入は P-022 のため対象外)」)に立ち返り、
+  paywall_display.yaml を「読み込み中(paywall-loading-text)から、成功・失敗のどちらかに進んだこと」だけを確かめる形に直した
+  (読み込みの成否そのものは引き続き対象外のまま。Apple の実サーバーの応答に依存するため、CLI 起動の自動テストでは
+  どちらに転ぶか制御できない)。実際の購入・復元・キャンセルの確認は、要件どおり 4-E2E でユーザーが Xcode の Run
+  (StoreKit テスト設定が効く)で行う方針のまま変えていない
 
 ## P-023 購入処理が requestPurchase 自体の失敗で「処理中...」のまま止まる
 - 状態: 解決済み(2026-10-09 4-1b 再レビューPASSで確認)
@@ -1412,9 +1486,12 @@
 
 ## P-085 Phase末E2Eの既存onboarding errorフローが入力エラー消去で失敗
 - 発見日: 2026-10-20(署名付きbuildで6-4起動を再確認中)
-- 状態: 再現済み・原因未確定(既存Phase3フロー)
+- 状態: 解決済み(2026-11-28。3-E2E・P-192 で原因を特定・修正)
 - 再現: SEのhome_screenは署名付きbuildでPASSしaccount起動guardは解除された。一方onboarding_exam_route_errorsは49秒でtarget-hours-errorが消えるassertionに失敗。
 - 対応境界: 元のPhase3画面/フローを勝手に修正しない指示に従い記録のみ。6-4のアカウント削除・logoutとは異なる入力フロー。スクリーンショット/コマンド結果を保持し、他機種と他flowの結果も確認する。入力値/キーボード/selectorどの層か原因を未確認のままテスト道具だけの問題と断定しない。
+- 解決(2026-11-28): 3-E2E で再調査し、P-192 として原因(number-pad の target-hours-input で eraseText の複数文字消去の一部が
+  Maestro/XCUITest から届かないことがある。テストの道具側の問題。decimal-pad の欄では同じ使い方で問題ない)を特定した。
+  このフローの target-hours-input に対する eraseText を1文字ずつの repeat に変更し、2回連続 PASS を確認した。詳細は P-192 を参照
 
 - P-084実行確認(2026-10-20): 既存entitlementsをSimulator用__TEXTへ反映する署名付きarm64 artifactで、SE home_screen(10秒)・Pro Max home_screen(11秒)双方PASS。SE正常onboarding/devprobeもPASS。アプリsource/guardや保存済みデータの消去で回避していない。codesign XMLだけではSimulator権限が空に見えるため、生成gokaku.app-Simulated.xcentのAppGroup/keychain groupsとlinker entitlements指定を併せて確認した。
 - P-085追記(2026-10-20): SE正常onboarding/devprobeはPASS。既存backフローもuniversity-input表示でFAIL(38秒)。P-016の過去back失敗と同一原因かは未確定。過去問題の状態は変更せず、現E2E全体はFAILとして保持する。
@@ -2582,3 +2659,37 @@
 - 対応(2026-11-26、3-E2E-0b の中で): シートを閉じるのをやめ、出さないようにした。scripts/e2e.js の DEV_CLIENT_URL に disableAutoLaunch=1 を付ける(expo-dev-launcher が URL を開いた時点で EXDevMenuShowsAtLaunch=false・EXDevMenuIsOnboardingFinished=true を書く。EXDevLauncherURLHelper.applyDevMenuPreferencesIfNeeded)。clearState の後でも openLink のたびに効く。重複になる EXDevMenuIsOnboardingFinished の defaults write は消した。.maestro/flows の全フローから「Close」を押す手順を消し、home_screen は「合格ウォッチ」だけを待つ
   - 確認: キーありの .app・入れ直し直後・clearState の後で、disableAutoLaunch=1 ありはシートが出ず「合格ウォッチ」が見える、なしは見えない(scratchpad/p191/maestro-flag.log・maestro-noflag.log)。npm run e2e -- home_screen.yaml は2機種 PASS(sokumeishi が止まっているとき・動いているとき(8080・9099・8081 などを使用中)の両方。e2e-home.log・e2e-home-with-sokumeishi.log)
 - 解決(2026-11-26): DEV_CLIENT_URL に disableAutoLaunch=1 を付けて開発メニューが自動で開かないようにし、フローの「Close」を押す手順を消した。review で原因の説明と直し方を確認
+
+## P-192: onboarding_exam_route_errors で、number-pad の入力欄の eraseText が一部しか消えない
+- 記録日: 2026-11-28
+- 状態: 解決済み(2026-11-28。3-E2E)
+- 発生箇所: .maestro/flows/onboarding_exam_route_errors.yaml(目標勉強時間 target-hours-input の `eraseText: 10` → `inputText: "30000"`)
+- 問題内容:
+  想定した動き: 目標勉強時間の欄を一度消してから "30000" を入力し、範囲外(1〜20,000)のエラーを確認する
+  実際の動き: npm run e2e で流すと、欄には "1800"(3-2b の自動入力。3科目・偏差値50.0→60.0 の概算上限)が残ったまま
+    "30000" が追記され、"18030000" になっていた(スクリーンショット step-038/onboarding_exam_error_03 で確認)。
+    エラー自体は(18030000 も範囲外のため)表示されたが、続く2回目の `eraseText: 10` → `inputText: "1000"` でも同様に
+    一部しか消えず、"1000" が有効な値になったことを確認する `assertNotVisible: target-hours-error` で失敗した
+- 再現手順: npm run e2e(全フロー、または npm run e2e -- onboarding_exam_route_errors.yaml)
+- 原因調査:
+  - target-hours-input は 3-2b の自動入力により、画面を開いた時点で "1800"(空ではない)が入っている。目標偏差値の欄
+    (target-deviation-input。keyboardType="decimal-pad")は同じ構造(OnboardingDraftContext の controlled TextInput)で、
+    同じ `eraseText: 10` のあとに "90.0"(4文字)を確実に消せている(このフロー内の直前のステップで確認)ため、
+    OnboardingDraftContext の再描画のタイミングそのものが原因ではないと判断した
+  - target-hours-input だけ `keyboardType="number-pad"` になっている点が decimal-pad の欄との唯一の違いで、
+    number-pad の欄でだけ `eraseText` の一部が効かない(iOS の number-pad キーボードは標準のテキスト編集の
+    delete 操作と扱いが異なり、XCUITest/Maestro からの複数文字の一括消去の挿入が確実に届かないことがあると見られる。
+    Apple・Maestro 側の正式な記載は確認できていない)
+  - `eraseText: 10` の1回のコマンドを `repeat: { times: 10, commands: [eraseText: 1] }`(1文字ずつ消す)に変えたところ、
+    同じ画面(number-pad)で2回連続 PASS した(scratchpad の e2e-errors-test1.log・e2e-errors-test2.log)
+- 特定した原因: number-pad の入力欄に対して `eraseText` で複数文字をまとめて消すと、Maestro/XCUITest からの消去操作の一部が
+  欄に反映されないことがある(テストの道具側の問題。decimal-pad の欄では同じ使い方で問題なく、アプリ側の
+  OnboardingDraftContext・TextField の実装(受験ルートの両方の欄で共通)に起因するものではないと判断した)
+- 関連: P-085(2026-10-20 発見。同じ onboarding_exam_route_errors の target-hours-error が消えないまま timeout していた、同一症状と判断)
+- 切り出したタスク: (3-E2E の中でそのまま対応)
+- 解決日: 2026-11-28
+- 解決内容: .maestro/flows/onboarding_exam_route_errors.yaml の target-hours-input に対する2箇所の `eraseText: 10` を
+  `repeat: { times: 10, commands: [eraseText: 1] }` に変更した。npm run e2e -- onboarding_exam_route_errors.yaml を
+  2回連続実行し、SE で PASS することを確認した(Pro Max はこのフローが single-device タグのため、通常の npm run e2e
+  では対象外。単体のフロー名を直接指定した実行だけは --exclude-tags が効かず実行されるため、その場合の Pro Max の
+  結果は参考値として扱わない)
