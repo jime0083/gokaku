@@ -6,9 +6,17 @@ import { OnboardingDraftProvider, useOnboardingDraft } from '@/features/onboardi
 import EstimateScreen from '@/app/onboarding/estimate';
 
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
-}));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
+    // 画面を単独で描画するため常に表示中(フォーカス中)。useFocusEffect は useEffect と同じに扱う
+    // (Stack で裏に残ったときの動きは targetHoursAutoFill.test.tsx の renderRouter で確認する)
+    useFocusEffect: function useFocusEffect(effect: () => void | (() => void)) {
+      useEffect(effect, [effect]);
+    },
+  };
+});
 
 /** テスト用: マウント時に偏差値をセットしてから概算画面を描画する */
 function Setup({

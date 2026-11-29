@@ -1486,7 +1486,7 @@
 
 ## P-085 Phase末E2Eの既存onboarding errorフローが入力エラー消去で失敗
 - 発見日: 2026-10-20(署名付きbuildで6-4起動を再確認中)
-- 状態: 原因特定済み・修正待ち(2026-11-28。P-192 と同一原因(estimate.tsx の自動入力 useEffect が target-hours-input を空にした瞬間に自動入力値へ戻す、アプリ側のバグ)と判断。詳細・修正方針は P-192 の 3-E2E-3 調査結果を参照)
+- 状態: 解決済み(2026-11-29。3-E2E-4)
 - 再現: SEのhome_screenは署名付きbuildでPASSしaccount起動guardは解除された。一方onboarding_exam_route_errorsは49秒でtarget-hours-errorが消えるassertionに失敗。
 - 対応境界: 元のPhase3画面/フローを勝手に修正しない指示に従い記録のみ。6-4のアカウント削除・logoutとは異なる入力フロー。スクリーンショット/コマンド結果を保持し、他機種と他flowの結果も確認する。入力値/キーボード/selectorどの層か原因を未確認のままテスト道具だけの問題と断定しない。
 - 解決(2026-11-28): 3-E2E で再調査し、P-192 として原因(number-pad の target-hours-input で eraseText の複数文字消去の一部が
@@ -1498,6 +1498,7 @@
 
 - 最終記録(2026-10-20): 6-4はreview/security双方PASS、旧native unitBも独立source追補PASS(過去244隔離check生ログ再実行とは区別)。Maestro signed再実行ではSE3/5・ProMax3/4 PASS、両機種home/正常onboarding/devprobe PASS。SEerrorと両backはP-085/P-016未解決、P-081も未修正。E2E harnessは終了し自身のMetro停止を報告。全体Jest1311＋追加3、TZ268×2、全体型/lint・signed arm64buildPASS。全E2Egreenの主張なし。
 - 2026-11-28: P-192 と同じ原因として解決済みにしていたが、P-192 の原因の記録が実測と合わないため戻した(3-E2E-3)
+- 解決(2026-11-29): 3-E2E-4 で、自動入力を概算の画面の表示中だけにし、自動で入れた値を空にしたら書き換えた扱いにした。review PASS。E2E の errors で欄の値が "30000"・"1000" になることを照合
 
 ## P-086 Phase7 Xトークン交換部品の型指定不整合
 - 発見日: 2026-10-20(7-1a内部単位の初回型検証)
@@ -2663,7 +2664,7 @@
 
 ## P-192: onboarding_exam_route_errors で、number-pad の入力欄の eraseText が一部しか消えない
 - 記録日: 2026-11-28
-- 状態: 原因特定済み・修正待ち(2026-11-28。3-E2E-3 の調査で、タイトルにある「number-pad の eraseText が一部しか消えない」という当初の原因説明は誤りと判明。実際はアプリ側のバグ(estimate.tsx の自動入力 useEffect が前の画面に残ったまま再実行され、欄を空にした瞬間に自動入力値へ戻す)。詳細は下記の 3-E2E-3 の調査結果を参照。修正タスクは未切り出し)
+- 状態: 解決済み(2026-11-29。3-E2E-4)
 - 発生箇所: .maestro/flows/onboarding_exam_route_errors.yaml(目標勉強時間 target-hours-input の `eraseText: 10` → `inputText: "30000"`)
 - 問題内容:
   想定した動き: 目標勉強時間の欄を一度消してから "30000" を入力し、範囲外(1〜20,000)のエラーを確認する
@@ -2714,3 +2715,14 @@
   3. P-085 はこの P-192 と同一原因(同じ target-hours-input の消し直しで値が残り続ける症状)として扱ってよい
 - 調査レビュー(2026-11-28): PASS。Jest の画面テスト(estimate と target を同じ Context の下に並べる)でも、欄を空にした直後に "1800" に戻ることを再現。資格ルートの cert-estimate.tsx(55-61行、依存 [draft, cert, updateDraft])にも同じ仕組みがあり同じく起きる
 - 切り出したタスク: 3-E2E-4
+- 解決(2026-11-29): 3-E2E-4 で、自動入力を概算の画面の表示中だけにし、自動で入れた値を空にしたら書き換えた扱いにした。review PASS。E2E の errors で欄の値が "30000"・"1000" になることを照合
+- 訂正(2026-11-29): 調査結果の「Pro Max 側で + が2回分反映されたぶれ」は誤り。実際は SE でキーボードに科目数の + が隠れてタップが届かず3科目のまま、Pro Max は届いて4科目(P-193)
+
+## P-193: onboarding_exam_route の科目数の + が、SE ではキーボードに隠れて押されないまま緑になる
+- 記録日: 2026-11-29
+- 状態: 記録済み・方針未決定(3-E2E の再判定の review で発見)
+- 発生箇所: .maestro/flows/onboarding_exam_route.yaml 76行目付近(tapOn: subject-count-increment-button)
+- 問題内容: SE では現在の偏差値の入力直後でキーボードが出たまま、科目数の欄がスクロール範囲の外に押し出され、+ のタップが効かない(2回とも3科目・約1,080〜1,800時間のまま)。Pro Max は効いて4科目・2,400時間。フローは科目数も概算の文字も確かめていないので、SE では「科目数を入れる」操作が行われないまま緑になる。フローのコメントは3科目の値を前提にしていて、+ を押す意図と食い違う
+- 再現: npm run e2e → .maestro/screenshots/iphone-se-3rd-generation/onboarding_exam_03_deviation.png(科目数の欄が隠れている)・onboarding_exam_04_estimate.png(1,800)と、Pro Max の同名(4科目・2,400)を比べる
+- アプリ側の見込み: StepScreen は ScrollView(keyboardShouldPersistTaps="handled")で、スクロールすれば届く。レイアウト崩れではない見込み(手での確認はしていない)
+

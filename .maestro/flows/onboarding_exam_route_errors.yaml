@@ -76,8 +76,13 @@ tags:
     timeout: 8000
 - tapOn:
     id: "target-hours-input"
+# 自動で入った概算の上限("1800")を消して打ち直す。打ち直した後の欄の値が意図どおりかも確かめる
+# (problem P-192: 以前は欄を空にした瞬間に上限が入り直し、"1830000" のまま範囲外エラーだけが一致していた)
 - eraseText: 10
 - inputText: "30000"
+- assertVisible:
+    id: "target-hours-input"
+    text: "30000"
 - assertVisible:
     id: "target-hours-error"
 - assertVisible:
@@ -86,6 +91,9 @@ tags:
 - takeScreenshot: onboarding_exam_error_03_target_hours_out_of_range
 - eraseText: 10
 - inputText: "1000"
+- assertVisible:
+    id: "target-hours-input"
+    text: "1000"
 - assertNotVisible:
     id: "target-hours-error"
 - tapOn:

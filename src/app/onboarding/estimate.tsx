@@ -1,6 +1,6 @@
 import { calculateExamEstimatedHours, formatWithThousandsSeparator } from '@shared/index';
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { Card } from '@/components/Card';
@@ -8,9 +8,19 @@ import { StepScreen } from '@/components/StepScreen';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
 import { resolveAutoFillPatch } from '@/features/onboarding/targetHoursAutoFill';
+import type { OnboardingDraft } from '@/features/onboarding/types';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+
+/** 入力中の偏差値・科目数から概算を求める(計算は shared の calculateExamEstimatedHours) */
+function estimateFromDraft(draft: OnboardingDraft) {
+  return calculateExamEstimatedHours({
+    currentDeviation: Number(draft.currentDeviationText),
+    targetDeviation: Number(draft.targetDeviationText),
+    subjectCount: draft.subjectCount,
+  });
+}
 
 /**
  * オンボーディング 4歩目(受験ルート): 必要勉強時間の概算の提示(requirements 4-2, mokuhyo.txt 2)。
@@ -20,22 +30,23 @@ export default function EstimateScreen() {
   const router = useRouter();
   const { draft, updateDraft } = useOnboardingDraft();
 
-  const result = calculateExamEstimatedHours({
-    currentDeviation: Number(draft.currentDeviationText),
-    targetDeviation: Number(draft.targetDeviationText),
-    subjectCount: draft.subjectCount,
-  });
+  const result = estimateFromDraft(draft);
 
   // 目標勉強時間の初期値は概算の上限(概算がない場合は空欄のまま)。
   // 戻って偏差値・科目数を変えた場合も、ユーザーが書き換えていなければ新しい上限に置き換える
-  // (requirements 4-2 の 5, 2026-10-09 決定)
-  useEffect(() => {
-    if (result.status !== 'ok') return;
-    const patch = resolveAutoFillPatch(draft, result.upperHours);
-    if (patch !== null) {
-      updateDraft(patch);
-    }
-  }, [draft, result, updateDraft]);
+  // (requirements 4-2 の 5, 2026-10-09 決定)。
+  // この画面が表示されている(フォーカス中の)間だけ行う。Stack で裏に残ったままのときに、
+  // 目標時間の画面での入力のたびに走らせないため(problem P-192)
+  useFocusEffect(
+    useCallback(() => {
+      const focusedResult = estimateFromDraft(draft);
+      if (focusedResult.status !== 'ok') return;
+      const patch = resolveAutoFillPatch(draft, focusedResult.upperHours);
+      if (patch !== null) {
+        updateDraft(patch);
+      }
+    }, [draft, updateDraft]),
+  );
 
   const handleNext = () => {
     router.push('/onboarding/target');

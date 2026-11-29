@@ -10,9 +10,17 @@ import type { OnboardingDraft } from './types';
  * 「ユーザーが書き換えていない」ときだけ新しい上限に置き換える(estimate.tsx・cert-estimate.tsx で使う)
  */
 
-/** 現在の目標勉強時間が、ユーザー自身の書き換えによるものか(自動で入れた値と異なるか) */
+/**
+ * 現在の目標勉強時間が、ユーザー自身の書き換えによるものか(自動で入れた値と異なるか)。
+ * 自動で入れた値を空にした場合も書き換えとみなす(problem P-192)。
+ * 自動入力の記録がない(資格の「その他」で初めから空欄、または旧形式の保存データ)場合は、
+ * 何か入力されているときだけ書き換えとみなす
+ */
 export function hasUserEditedTargetHours(draft: OnboardingDraft): boolean {
-  return draft.targetHoursText.length > 0 && draft.targetHoursText !== draft.autoFilledTargetHoursText;
+  if (draft.autoFilledTargetHoursText === null) {
+    return draft.targetHoursText.length > 0;
+  }
+  return draft.targetHoursText !== draft.autoFilledTargetHoursText;
 }
 
 /**

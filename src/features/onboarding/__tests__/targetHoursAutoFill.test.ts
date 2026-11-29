@@ -32,6 +32,18 @@ describe('hasUserEditedTargetHours', () => {
       hasUserEditedTargetHours(draft({ targetHoursText: '100', autoFilledTargetHoursText: null })),
     ).toBe(true);
   });
+
+  it('自動で入れた値を空にした場合は書き換えている(P-192)', () => {
+    expect(
+      hasUserEditedTargetHours(draft({ targetHoursText: '', autoFilledTargetHoursText: '1800' })),
+    ).toBe(true);
+  });
+
+  it('初めから空欄(資格の「その他」など、自動入力の記録がない)場合は書き換えていない', () => {
+    expect(
+      hasUserEditedTargetHours(draft({ targetHoursText: '', autoFilledTargetHoursText: null })),
+    ).toBe(false);
+  });
 });
 
 describe('resolveAutoFillPatch', () => {
@@ -51,6 +63,12 @@ describe('resolveAutoFillPatch', () => {
   it('ユーザーが自分で書き換えていた場合は null(更新しない)', () => {
     expect(
       resolveAutoFillPatch(draft({ targetHoursText: '1234', autoFilledTargetHoursText: '1800' }), 4050),
+    ).toBeNull();
+  });
+
+  it('自動で入れた値を空にしていた場合は null(空欄のまま。P-192)', () => {
+    expect(
+      resolveAutoFillPatch(draft({ targetHoursText: '', autoFilledTargetHoursText: '1800' }), 4050),
     ).toBeNull();
   });
 
@@ -78,6 +96,12 @@ describe('resolveAutoFillClearPatch', () => {
   it('ユーザーが自分で書き換えていた場合は null(残す)', () => {
     expect(
       resolveAutoFillClearPatch(draft({ targetHoursText: '1234', autoFilledTargetHoursText: '100' })),
+    ).toBeNull();
+  });
+
+  it('自動で入れた値を空にしていた場合は null(空欄のまま。P-192)', () => {
+    expect(
+      resolveAutoFillClearPatch(draft({ targetHoursText: '', autoFilledTargetHoursText: '100' })),
     ).toBeNull();
   });
 

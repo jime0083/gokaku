@@ -5,8 +5,8 @@ import {
   type CertificationEstimate,
   type CertificationSourceId,
 } from '@shared/index';
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { Card } from '@/components/Card';
@@ -52,13 +52,17 @@ export default function CertEstimateScreen() {
       ? getCertificationEstimate(draft.certId)
       : null;
 
-  useEffect(() => {
-    if (cert === null) return;
-    const patch = resolveAutoFillPatch(draft, cert.upperHours);
-    if (patch !== null) {
-      updateDraft(patch);
-    }
-  }, [draft, cert, updateDraft]);
+  // この画面が表示されている(フォーカス中の)間だけ行う。Stack で裏に残ったままのときに、
+  // 目標時間の画面での入力のたびに走らせないため(problem P-192)
+  useFocusEffect(
+    useCallback(() => {
+      if (draft.certId === null || draft.certId === OTHER_CERTIFICATION_ID) return;
+      const patch = resolveAutoFillPatch(draft, getCertificationEstimate(draft.certId).upperHours);
+      if (patch !== null) {
+        updateDraft(patch);
+      }
+    }, [draft, updateDraft]),
+  );
 
   const handleNext = () => {
     router.push('/onboarding/target');
