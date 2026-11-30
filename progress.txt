@@ -342,7 +342,8 @@ Phase 3: オンボーディング・認証
 [ ] 3-E2E-4b 目標時間の画面での入力中に、概算の画面の自動入力が動かないことの回帰テスト(problem P-192)
     ※3-E2E-4・3-E2E-6a の review で、estimate.tsx・cert-estimate.tsx の useFocusEffect を元の useEffect に戻してもテストが RED にならないと確認(hasUserEditedTargetHours の修正だけで既存テストが通る)
     内容: renderApp の土台で、目標時間の画面にいる間(概算の画面が裏に残る)に入力しても自動入力の処理が動かないこと(例: 欄に上限と同じ値を打ち直す・別の draft の項目が変わる、など useFocusEffect でなければ上書きされる場面)をテストする。受験・資格の両方
-    完了条件: (1) useFocusEffect を元の useEffect に戻すと RED になるテスト(受験・資格) (2) 既存のテストが PASS (3) npm test・typecheck・lint
+    ※hasUserEditedTargetHours の修正の後では、元の useEffect でも利用者から見える違いが出ない可能性がある。その場合は無理にテストを作らず、違いが出ないことを根拠付きで報告する
+    完了条件: (1) useFocusEffect を元の useEffect に戻すと RED になるテスト(受験・資格)、または利用者から見える違いが出ないことの根拠(コードの追跡と試したテスト) (2) 既存のテストが PASS (3) npm test・typecheck・lint
 
 
 [ ] 3-E2E-6b 共通の土台で、ログイン済みの起動 → ホーム → タイマーの開始・停止のつなぎのテストを足す(problem P-194)
