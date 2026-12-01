@@ -5,6 +5,7 @@ import { getCurrentUid } from '@/config/firebase';
 import { clearGoalReplacement, loadGoalReplacement, saveGoalReplacement, type GoalReplacementDraft } from './replacementStorage';
 
 import { loadOnboardingDraft, saveOnboardingDraft } from './storage';
+import { resolveAutoFillPatchForUpdate } from './targetHoursAutoFill';
 import { INITIAL_ONBOARDING_DRAFT, type OnboardingDraft } from './types';
 
 type OnboardingDraftContextValue = {
@@ -49,7 +50,10 @@ export function OnboardingDraftProvider({ children }: { children: ReactNode }) {
 
   const updateDraft = useCallback((patch: Partial<OnboardingDraft>) => {
     setDraft((prev) => {
-      const next = { ...prev, ...patch };
+      // 概算の決め手(受験: 偏差値・科目数、資格: certId)を含む更新は、同じ更新の中で
+      // 目標勉強時間の自動入れ直しも判定する(1か所にまとめる。problem P-195)
+      const autoFillPatch = resolveAutoFillPatchForUpdate(prev, patch);
+      const next = { ...prev, ...patch, ...(autoFillPatch ?? {}) };
       if (replacement) {
         // UIDが変わった場合、別ユーザーの入力や初回draftに書き込まない。
         if (getCurrentUid() === replacement.uid && !replacement.committedGoalId) {

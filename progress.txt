@@ -346,9 +346,10 @@ Phase 3: オンボーディング・認証
     完了条件: (1) useFocusEffect を元の useEffect に戻すと RED になるテスト(受験・資格)、または利用者から見える違いが出ないことの根拠(コードの追跡と試したテスト) (2) 既存のテストが PASS (3) npm test・typecheck・lint
     ※完了(2026-12-01): review PASS。違いが出ない根拠で完了(resolveAutoFillPatch の同値のガード・空欄は書き換え扱い・target.tsx は決め手を変えない。useEffect に戻しても77件 PASS をレビュー担当も再現)。useFocusEffect は残す。調査中に P-195 を発見(review で画面の流れでも再現、useEffect の頃から起きていた)
 
-[ ] 3-E2E-4c 決め手を変えたときに目標時間の自動入力を行う(problem P-195)
+[x] 3-E2E-4c 決め手を変えたときに目標時間の自動入力を行う(problem P-195)
     内容: requirements 4-2(247行付近)の「戻って偏差値・科目数(資格なら選び直し)を変えた場合、書き換えていなければ新しい上限に置き換える」を、概算の画面を通るかどうかに関係なく満たす。決め手(偏差値・科目数・資格の選択)を更新するときに、同じ更新の中で resolveAutoFillPatch(資格の「その他」は resolveAutoFillClearPatch)を当てる(画面ごとに書かず、draft の更新の1か所にまとめるのが望ましい)。概算の画面の useFocusEffect による自動入力との重なりを整理する(二重に書き換えない・初回の自動入力は今までどおり)
     完了条件: (1) 偏差値・科目数を変えて概算の画面を通らずに終了・再開しても、書き換えていなければ新しい上限になる renderApp のテスト(受験) (2) 資格を選び直して同様のテスト(資格・「その他」を含む) (3) 書き換えていれば(空欄を含む)その値のままのテスト (4) 既存のテストが PASS (5) npm test・typecheck・lint
+    ※完了(2026-12-01): review PASS。自動入力の判断を OnboardingDraftContext.updateDraft の1か所(resolveAutoFillPatchForUpdate)に集め、概算の画面・cert-select の個別の処理を削除。decisionChangeAutoFill.test.tsx 6件(終了・再開を cleanup → renderApp で再現)、修正前で偏差値・科目数の2件 RED。入力途中の値で途中の上限が残らないこと・「届いています」の扱いが変わらないことも確認
 
 
 

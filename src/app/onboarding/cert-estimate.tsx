@@ -5,15 +5,13 @@ import {
   type CertificationEstimate,
   type CertificationSourceId,
 } from '@shared/index';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useRouter } from 'expo-router';
 import { StyleSheet, Text } from 'react-native';
 
 import { Card } from '@/components/Card';
 import { StepScreen } from '@/components/StepScreen';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
-import { resolveAutoFillPatch } from '@/features/onboarding/targetHoursAutoFill';
 import { OTHER_CERTIFICATION_ID } from '@/features/onboarding/types';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
@@ -40,29 +38,20 @@ function formatCertEstimateText(cert: CertificationEstimate): string {
 /**
  * オンボーディング 3歩目(資格ルート): 必要勉強時間の概算(requirements 4-3, mokuhyo.txt 2)。
  * 「その他」はこの画面を飛ばすため扱わない(cert-select.tsx から直接 /onboarding/target へ進む)。
- * 目標勉強時間の初期値(概算の上限)を設定する。戻って資格を選び直した場合も、ユーザーが
- * 書き換えていなければ新しい上限に置き換える(requirements 4-2 の 5・4-3, 2026-10-09 決定)
+ *
+ * 目標勉強時間の初期値(概算の上限)の自動入れ直し(戻って資格を選び直した場合、書き換えていなければ
+ * 新しい上限に置き換える。requirements 4-2 の 5・4-3)は、この画面の表示とは関係なく、資格を
+ * 選ぶ瞬間(cert-select.tsx の updateDraft 呼び出し)に OnboardingDraftContext.updateDraft の中で
+ * 一か所にまとめて行う(resolveAutoFillPatchForUpdate。problem P-195)。この画面では概算の表示だけを行う
  */
 export default function CertEstimateScreen() {
   const router = useRouter();
-  const { draft, updateDraft } = useOnboardingDraft();
+  const { draft } = useOnboardingDraft();
 
   const cert =
     draft.certId !== null && draft.certId !== OTHER_CERTIFICATION_ID
       ? getCertificationEstimate(draft.certId)
       : null;
-
-  // この画面が表示されている(フォーカス中の)間だけ行う。Stack で裏に残ったままのときに、
-  // 目標時間の画面での入力のたびに走らせないため(problem P-192)
-  useFocusEffect(
-    useCallback(() => {
-      if (draft.certId === null || draft.certId === OTHER_CERTIFICATION_ID) return;
-      const patch = resolveAutoFillPatch(draft, getCertificationEstimate(draft.certId).upperHours);
-      if (patch !== null) {
-        updateDraft(patch);
-      }
-    }, [draft, updateDraft]),
-  );
 
   const handleNext = () => {
     router.push('/onboarding/target');

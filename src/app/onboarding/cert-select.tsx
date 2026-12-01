@@ -8,7 +8,6 @@ import { StepScreen } from '@/components/StepScreen';
 import { TextField } from '@/components/TextField';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
-import { resolveAutoFillClearPatch } from '@/features/onboarding/targetHoursAutoFill';
 import { OTHER_CERTIFICATION_ID } from '@/features/onboarding/types';
 import { FREE_TEXT_MAX_LENGTH, validateCertOtherName } from '@/features/onboarding/validation';
 import { colors } from '@/theme/colors';
@@ -78,9 +77,10 @@ export default function CertSelectScreen() {
 
   const handleSelectOther = () => {
     // 「その他」は概算がないため、前の資格の概算で自動で入っていた目標勉強時間は空欄に戻す
-    // (ユーザー自身が書き換えていた場合は残す。requirements 4-2 の 5・4-3, 2026-10-09 決定)
-    const clearPatch = resolveAutoFillClearPatch(draft);
-    updateDraft({ certId: OTHER_CERTIFICATION_ID, ...(clearPatch ?? {}) });
+    // (ユーザー自身が書き換えていた場合は残す。requirements 4-2 の 5・4-3, 2026-10-09 決定)。
+    // この判定(resolveAutoFillClearPatch)は OnboardingDraftContext.updateDraft の中で
+    // certId の変化から一か所にまとめて行う(problem P-195)
+    updateDraft({ certId: OTHER_CERTIFICATION_ID });
   };
 
   const handleBackToList = () => {
