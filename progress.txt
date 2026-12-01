@@ -346,10 +346,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) useFocusEffect を元の useEffect に戻すと RED になるテスト(受験・資格)、または利用者から見える違いが出ないことの根拠(コードの追跡と試したテスト) (2) 既存のテストが PASS (3) npm test・typecheck・lint
 
 
-[ ] 3-E2E-6b 共通の土台で、ログイン済みの起動 → ホーム → タイマーの開始・停止のつなぎのテストを足す(problem P-194)
+[x] 3-E2E-6b 共通の土台で、ログイン済みの起動 → ホーム → タイマーの開始・停止のつなぎのテストを足す(problem P-194)
     ※開始前確認: 3-E2E-6a 完了
     内容: 3-E2E-6a の土台で、ログイン済み・契約が有効の起動 → ホーム → タイマーの開始・停止 → ホームの今日の勉強時間、を行き先と値(計測中の表示・今日の勉強時間)を確かめる形で足す
     完了条件: (1) ログイン済みの起動からタイマーの開始・停止、ホームへの反映までのつなぎのテスト (2) 既存のテストが PASS (3) npm test・typecheck・lint
+    ※完了(2026-12-01): 2回目の review で PASS(1回目 FAIL: 送信の内容を確かめず、ホームの応答を手書きの値にしていた)。timerHomeIntegration.test.tsx: 開始・停止で enqueueAndSendStudyEvent に正しい時刻・uid・同じ sessionId が渡ることを確かめ、ホームの応答は送信された時刻から作る。stop() の clientTimeMs・sessionId を壊すと RED
 
 [ ] 3-E2E-7 E2E のフローを「操作の結果を確かめる」形にそろえる(problem P-193・P-194)
     内容: 主な流れのフロー(onboarding_exam_route・onboarding_cert_route_list/other・onboarding_exam_route_errors・home_screen・paywall_display)で、入力・タップ・選択の後に結果(欄の値・科目数・概算の数字・次の画面)を assert する。P-193: 科目数の + はキーボードを閉じるかスクロールしてから押し、押した後に科目数と概算を確かめる。フローのコメントを意図に合わせる。範囲外になったフロー(dev_maestro_text_probe など)の扱いを決めて報告する
