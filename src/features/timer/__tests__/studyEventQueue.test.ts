@@ -63,14 +63,16 @@ describe('studyEventQueue(5-1b-2。送信待ちの列)', () => {
     expect(await AsyncStorage.getItem(STUDY_EVENT_QUEUE_STORAGE_KEY)).toBe(before);
   });
 
-  it('cleanup parserはUIDありの待機を認識しlegacy混在はunknownで停止する', async () => {
+  it('cleanup parserはUIDありの待機を認識し、legacy混在でも止めない(3-7。problem P-179・P-194)', async () => {
     await appendStudyEvent(EVENT_A, 'user-a');
     const owned = await AsyncStorage.getItem(STUDY_EVENT_QUEUE_STORAGE_KEY);
     expect(parseLocalAccountData('user-a', [[STUDY_EVENT_QUEUE_STORAGE_KEY, owned]]))
       .toMatchObject({ ownership: 'known', pendingRecords: true });
+    // legacy(UIDの無い送信待ち)が混ざっても known のまま、本人の pendingRecords にも数えない
     await appendStudyEvent(EVENT_B);
     const mixed = await AsyncStorage.getItem(STUDY_EVENT_QUEUE_STORAGE_KEY);
-    expect(parseLocalAccountData('user-a', [[STUDY_EVENT_QUEUE_STORAGE_KEY, mixed]]).ownership).toBe('unknown');
+    expect(parseLocalAccountData('user-a', [[STUDY_EVENT_QUEUE_STORAGE_KEY, mixed]]))
+      .toMatchObject({ ownership: 'known', pendingRecords: true });
   });
 
   it('保存がない場合は空配列', async () => {

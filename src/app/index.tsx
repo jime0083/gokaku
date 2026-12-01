@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as ExpoApple from 'expo-apple-authentication';
@@ -16,6 +17,7 @@ import {
 } from '@/features/account/appleSignIn';
 import { checkAccountRegistration } from '@/features/account/accountRegistrationCheck';
 import { createAccountRegistrationCheckDeps } from '@/features/account/accountRegistrationCheckDeps';
+import { purgeForeignLocalAccountData } from '@/features/account/localAccountData';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { resolveOnboardingResumeRoute } from '@/features/onboarding/navigation';
@@ -128,6 +130,15 @@ export default function LaunchScreen() {
     try {
       const status = await checkAccountRegistration(createAccountRegistrationCheckDeps(), signedInUid);
       if (status === 'registered') {
+        // ログイン中のアカウント以外の端末の記録(他アカウント・legacy)を使う前に消す
+        // (requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。problem P-179・P-194)
+        await purgeForeignLocalAccountData(
+          signedInUid,
+          AsyncStorage,
+          async () => {
+            if (getCurrentUid() !== signedInUid) throw new Error('uid-changed');
+          },
+        );
         await ensureDeviceToken();
         // 以降の遷移(ホーム/課金画面)は SubscriptionBoundary が uid の変化を検知して行う
       } else {

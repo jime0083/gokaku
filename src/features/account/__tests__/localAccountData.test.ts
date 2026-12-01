@@ -1,6 +1,7 @@
 import { relinkIntentKey, RELINK_INTENT_PREFIX } from '../../xLink/relinkIntentData';
 import {
   parseLocalAccountData, inspectLocalAccountData, cleanupLocalAccountData,
+  purgeForeignLocalAccountData,
   type LocalAccountStore, type RawEntry,
 } from '../localAccountData';
 import { INITIAL_ONBOARDING_DRAFT } from '../../onboarding/types';
@@ -51,12 +52,30 @@ it.each([SESSIONS, EVENTS, DRAFT, NOTICE, META, REPLACEMENT + UID])(
     expect(parseLocalAccountData(UID, [entry(key, {})]).ownership).toBe('unknown');
   },
 );
-it('never adopts legacy sessions/events, anonymous drafts or notices', () => {
-  const { uid: _sessionUid, ...legacySession } = session();
+it('ignores legacy (UID-less) sessions, events, drafts and notices without blocking cleanup (problem P-179・P-194)', async () => {
+  // 計測中(stopAt: null)でも legacy は measuring に数えない(ログアウト・削除を妨げない)
+  const { uid: _sessionUid, ...legacySession } = session(UID, null);
   const { uid: _eventUid, ...legacyEvent } = event();
   const values = [entry(SESSIONS, [legacySession]), entry(EVENTS, [legacyEvent]),
     entry(DRAFT, INITIAL_ONBOARDING_DRAFT), entry(NOTICE, { stoppedAt: 200 })];
-  expect(parseLocalAccountData(UID, values).unknownKeys).toEqual(values.map(([key]) => key));
+  expect(parseLocalAccountData(UID, values)).toEqual({
+    ownership: 'known', measuring: false, pendingRecords: false, unknownKeys: [],
+  });
+  const h = harness(values);
+  await cleanupLocalAccountData(UID, h.store, h.guard);
+  // legacy は cleanupLocalAccountData では消さない(消去は purgeForeignLocalAccountData の役目)
+  expect([...h.data]).toEqual(values);
+});
+it('cleans owned data even when legacy records are present, leaving legacy untouched', async () => {
+  const { uid: _sessionUid, ...legacySession } = session();
+  const h = harness([
+    entry(SESSIONS, [session(), legacySession]),
+    entry(META, { uid: UID, expiresAt: 500 }),
+    entry(DRAFT, INITIAL_ONBOARDING_DRAFT),
+  ]);
+  await cleanupLocalAccountData(UID, h.store, h.guard);
+  expect(JSON.parse(h.data.get(SESSIONS)!)).toEqual([legacySession]);
+  expect([...h.data.keys()].sort()).toEqual([SESSIONS, DRAFT].sort());
 });
 it('detects active sessions of any UID, but pending events only for the target', () => {
   expect(parseLocalAccountData(UID, [entry(SESSIONS, [session(OTHER, null)]), entry(EVENTS, [event(OTHER)])]))
@@ -71,7 +90,7 @@ it.each([
   expect(parseLocalAccountData(UID, [entry(SESSIONS, [session(OTHER), value])]).ownership).toBe('unknown');
 });
 it.each([
-  { ...event(), uid: undefined }, { ...event(), checkEnabled: undefined },
+  { ...event(), checkEnabled: undefined },
   { ...event(), action: 'bad' }, { ...event(), clientTimeMs: null },
 ])('rejects invalid event: %j', (value) => {
   expect(parseLocalAccountData(UID, [entry(EVENTS, [value])]).ownership).toBe('unknown');
@@ -406,4 +425,94 @@ it('propagates relink cleanup read and delete failures without changing foreign 
     await cleanupLocalAccountData(UID, h.store, h.guard);
     expect([...h.data]).toEqual([[foreignKey, foreignRaw]]);
   }
+});
+
+describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {
+  it('removes other-UID and legacy records, including measuring/pending ones, before use', async () => {
+    // 本人(UID)の計測中(stopAt: null)は purge の対象ではないことも併せて確かめる
+    const { uid: _sessionUid, ...legacyActiveSession } = session(UID, null);
+    const { uid: _eventUid, ...legacyEvent } = event();
+    const h = harness([
+      entry(SESSIONS, [session(UID, null), session(OTHER, null), legacyActiveSession]),
+      entry(EVENTS, [event(), event(OTHER), legacyEvent]),
+      entry(NOTICE, envelope(OTHER, { stoppedAt: 200 })),
+      entry(META, { uid: OTHER, expiresAt: 500 }),
+      entry(REPLACEMENT + OTHER, replacement(OTHER)),
+      entry(subscriptionCacheKey(OTHER), subscriptionCache(OTHER)),
+      [relinkIntentKey(OTHER), JSON.stringify({ version: 1, uid: OTHER })],
+    ]);
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect(JSON.parse(h.data.get(SESSIONS)!)).toEqual([session(UID, null)]);
+    expect(JSON.parse(h.data.get(EVENTS)!)).toEqual([event()]);
+    expect([...h.data.keys()]).toEqual([SESSIONS, EVENTS]);
+  });
+
+  it('keeps the logged-in UID\'s own records and pending records untouched', async () => {
+    const h = harness([
+      entry(SESSIONS, [session()]),
+      entry(EVENTS, [event()]),
+      entry(NOTICE, envelope(UID, { stoppedAt: 200 })),
+      entry(META, { uid: UID, expiresAt: 500 }),
+      entry(REPLACEMENT + UID, replacement()),
+      entry(subscriptionCacheKey(UID), subscriptionCache()),
+      [relinkIntentKey(UID), JSON.stringify({ version: 1, uid: UID })],
+    ]);
+    const before = [...h.data];
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect([...h.data]).toEqual(before);
+    expect(h.store.removeItem).not.toHaveBeenCalled();
+    expect(h.store.setItem).not.toHaveBeenCalled();
+  });
+
+  it('removes malformed/unparseable managed records instead of blocking', async () => {
+    const h = harness([
+      [META, '{'],
+      entry(SESSIONS, [{}]),
+      entry(EVENTS, [{ uid: OTHER }]),
+    ]);
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect(h.data.size).toBe(0);
+  });
+
+  it('never deletes the onboarding draft (no-UID input left to the retry contract)', async () => {
+    const h = harness([entry(DRAFT, INITIAL_ONBOARDING_DRAFT)]);
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect(h.data.get(DRAFT)).toBe(JSON.stringify(INITIAL_ONBOARDING_DRAFT));
+    expect(h.store.getItem).not.toHaveBeenCalled();
+  });
+
+  it('ignores unrelated and unmanaged keys', async () => {
+    const h = harness([
+      ['timer:notificationPermissionRequested:v1', 'true'],
+      ['account:checkpoint:v1', '{'], ['unrelated', '{'],
+    ]);
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect([...h.data]).toEqual([
+      ['timer:notificationPermissionRequested:v1', 'true'],
+      ['account:checkpoint:v1', '{'], ['unrelated', '{'],
+    ]);
+    expect(h.store.getItem).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when storage is empty', async () => {
+    const h = harness();
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect(h.store.removeItem).not.toHaveBeenCalled();
+    expect(h.store.setItem).not.toHaveBeenCalled();
+  });
+
+  it('checks the guard before/after each storage access and propagates its rejection', async () => {
+    const h = harness([entry(META, { uid: OTHER, expiresAt: 500 })]);
+    h.guard.mockImplementation(async () => {
+      if (h.guard.mock.calls.length === 3) throw new Error('guard-failed');
+    });
+    await expect(purgeForeignLocalAccountData(UID, h.store, h.guard)).rejects.toThrow('guard-failed');
+    expect(h.store.removeItem).not.toHaveBeenCalled();
+  });
+
+  it.each(['', ' '])('rejects empty target UID %j before accessing storage', async (uid) => {
+    const h = harness();
+    await expect(purgeForeignLocalAccountData(uid, h.store, h.guard)).rejects.toThrow('local-account-invalid-uid');
+    expect(h.store.getAllKeys).not.toHaveBeenCalled();
+  });
 });

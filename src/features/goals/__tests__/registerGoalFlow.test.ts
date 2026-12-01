@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { getCurrentUid } from '@/config/firebase';
 import {
   AppleSignInCancelledError,
@@ -8,7 +10,7 @@ import {
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
-import { clearOnboardingDraft } from '@/features/onboarding/storage';
+import { clearOnboardingDraft, ONBOARDING_DRAFT_STORAGE_KEY } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
 import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 
@@ -33,7 +35,10 @@ jest.mock('@/features/account/appleSignIn', () => ({
 jest.mock('@/features/account/ensureUserDocument', () => ({ ensureUserDocument: jest.fn() }));
 jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
 jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
-jest.mock('@/features/onboarding/storage', () => ({ clearOnboardingDraft: jest.fn() }));
+jest.mock('@/features/onboarding/storage', () => ({
+  ...jest.requireActual('@/features/onboarding/storage'),
+  clearOnboardingDraft: jest.fn(),
+}));
 jest.mock('../goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
 jest.mock('../goalReplacementFlow', () => {
   const actual = jest.requireActual('../goalReplacementFlow');
@@ -59,9 +64,18 @@ beforeEach(() => {
   jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
 });
 
+afterEach(async () => {
+  await AsyncStorage.clear();
+});
+
 describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
   it('未ログインなら Sign in with Apple → users作成 → 保存 → デバイストークンの順に呼ぶ', async () => {
-    jest.mocked(signInWithApple).mockResolvedValue({ uid: UID });
+    // 本物の signInWithApple は Firebase Auth の現在のユーザーを切り替える(getCurrentUid が
+    // 以後このUIDを返す)。3-7 の消去の guard がこれを前提にするため、ここでも模す
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID };
+    });
 
     await registerGoal(draft, NOW);
 
@@ -229,6 +243,67 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
 
     await expect(registerGoal(draft, NOW)).resolves.toBeUndefined();
+  });
+
+  describe('ログイン中のアカウント以外の端末の記録の消去(3-7。problem P-179・P-194)', () => {
+    const FOREIGN_UID = 'other-account-on-device';
+    const session = (uid?: string) => ({
+      sessionId: 's', startAt: 1, stopAt: 2, checkEnabled: true, confirmations: [],
+      ...(uid === undefined ? {} : { uid }),
+    });
+
+    it('Sign in with Apple(未ログイン)の後、保存の前に他アカウント・legacy の記録を消す', async () => {
+      jest.mocked(signInWithApple).mockImplementation(async () => {
+        jest.mocked(getCurrentUid).mockReturnValue(UID);
+        return { uid: UID };
+      });
+      await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([
+        session(FOREIGN_UID), session(), session(UID),
+      ]));
+      await AsyncStorage.setItem('deviceToken:meta:v1', JSON.stringify({ uid: FOREIGN_UID, expiresAt: 999 }));
+
+      let storedDuringSave: unknown;
+      jest.mocked(saveGoal).mockImplementation(async () => {
+        storedDuringSave = JSON.parse((await AsyncStorage.getItem('timer:sessions:v1'))!);
+        return { goalId: 'goal-1', goal: {} as never };
+      });
+
+      await registerGoal(draft, NOW);
+
+      expect(storedDuringSave).toEqual([session(UID)]);
+      expect(await AsyncStorage.getItem('deviceToken:meta:v1')).toBeNull();
+    });
+
+    it('すでにログイン中でも、保存の前に他アカウント・legacy の記録を消す(やり直しも同じ)', async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([session(FOREIGN_UID), session()]));
+
+      await registerGoal(draft, NOW);
+
+      expect(await AsyncStorage.getItem('timer:sessions:v1')).toBeNull();
+    });
+
+    it('登録前の入力の一時保存(onboarding:draft:v1)は消さない', async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      await AsyncStorage.setItem(ONBOARDING_DRAFT_STORAGE_KEY, JSON.stringify(INITIAL_ONBOARDING_DRAFT));
+
+      await registerGoal(draft, NOW);
+
+      expect(await AsyncStorage.getItem(ONBOARDING_DRAFT_STORAGE_KEY))
+        .toBe(JSON.stringify(INITIAL_ONBOARDING_DRAFT));
+    });
+
+    it('消去に失敗したら、そのほかの文言で保存を進めない', async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValueOnce(new Error('storage-failed'));
+
+      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+        constructor: RegisterGoalError,
+        message: REGISTER_OTHER_ERROR,
+      });
+      expect(ensureUserDocument).not.toHaveBeenCalled();
+      expect(saveGoal).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -31,12 +31,12 @@ describe('autoStopNotice(5-2b: 無応答による自動停止のお知らせ。r
     expect(parseLocalAccountData('user-a', [[AUTO_STOP_NOTICE_STORAGE_KEY, raw]]).ownership).toBe('known');
   });
 
-  it('UIDなしはlegacy形式のままでcleanupのunknownを維持する', async () => {
+  it('UIDなしはlegacy形式のままで、cleanup parserはknownのまま止めない(3-7。problem P-179・P-194)', async () => {
     await writeAutoStopNotice(12_345);
     const raw = await AsyncStorage.getItem(AUTO_STOP_NOTICE_STORAGE_KEY);
     expect(JSON.parse(raw!)).toEqual({ stoppedAt: 12_345 });
     expect(await loadAutoStopNotice()).toEqual({ stoppedAt: 12_345 });
-    expect(parseLocalAccountData('user-a', [[AUTO_STOP_NOTICE_STORAGE_KEY, raw]]).ownership).toBe('unknown');
+    expect(parseLocalAccountData('user-a', [[AUTO_STOP_NOTICE_STORAGE_KEY, raw]]).ownership).toBe('known');
   });
 
   it.each([

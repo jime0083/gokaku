@@ -2752,3 +2752,27 @@
 - 原因: resolveOnboardingResumeRoute は targetHoursText が空でなければ概算の画面を通らずに目標時間へ進めるため、決め手を変えた後に自動入力が走る機会がない
 - 切り出したタスク: 3-E2E-4c
 - 解決(2026-12-01): 3-E2E-4c で、決め手を更新する updateDraft の中で自動入力の判断を行うようにし、概算の画面を通らずに終了・再開しても新しい上限になる。review PASS
+
+## P-196: App Group(Swift)側に UID のない古い記録が残ると、ネイティブの端末消去が止まる可能性
+- 記録日: 2026-12-01
+- 状態: 記録済み・確認待ち(3-7 の実装担当がコードで発見。3-7 は JS 側だけを直した)
+- 発生箇所: targets/_shared/StudySyncAccountData.swift の inspectUnlocked、StudySyncAccountOperations.swift の requireDrainable・cleanup
+- 問題内容(報告): App Group の activeSession・送信待ちなどに Phase 6 より前の UID のない形が残ると、inspectUnlocked が unknownOwnership になり、ネイティブの cleanupAccountOperation が失敗してログアウト・削除が止まる可能性がある。requirements 3-2(2026-11-29)の「legacy 記録で端末消去を止めない・ログイン時に他アカウント・legacy を消す」は JS 側だけで、ネイティブ側は未対応。リリース版の利用者の端末には legacy の形はない見込み(requirements 3-2 の前の決定)だが、他アカウントの記録が App Group に残る場合の扱いも含めて確認が要る
+- 訂正(2026-12-01、3-7 の review): legacy の形はリリース版の利用者の端末にはない見込みだが、他アカウントの記録が App Group に残る場合は、同じ端末で別の Apple ID に切り替えるなどリリース後の利用者でも起こりうる。ネイティブ側にはログイン時に他アカウントの記録を消す仕組みがない
+- security の評価(2026-12-01): 「ログアウト・削除が止まるだけ」。accountActionFlow の attempt は ownership が unknown なら最初に止まり、サーバーの操作・消去・signOut に進まない。送信・消去は uid で絞られ、サーバー(nativeSync)も本人の端末トークンを確かめるため、他人のデータが見える・送られる経路は見当たらない
+- 切り出したタスク: 3-7b(調査)
+
+## P-197: 「自動停止のお知らせ」の読み込みが uid を確かめていない
+- 記録日: 2026-12-01
+- 状態: 原因特定・修正待ち(3-7 の security で発見。既存のコード)
+- 発生箇所: src/features/timer/autoStopNotice.ts の loadAutoStopNotice(uid に関係なく返す)、src/features/timer/useTimerSession.ts:279-280(uid を確かめずに画面に出す)
+- 問題内容: ほかの記録の読み込みは uid の一致で絞っているが、このお知らせだけは絞っていない。今は 3-7 のログイン時の消去で他アカウント・legacy のお知らせが先に消えるため表に出ないが、消去より前に読む経路ができると、他人・legacy の「自動停止のお知らせ」(停止時刻のみ)が表示されうる
+- 切り出したタスク: 3-7c
+
+## P-198: ログインの切り替え直後、端末トークンの作り直しが終わるまでの間に、前のアカウント名義でロック画面の停止が送られる余地
+- 記録日: 2026-12-01
+- 状態: 記録済み・確認待ち(3-7 の security がコードで指摘。再現はしていない)
+- 発生箇所: src/app/index.tsx(初回起動画面の Apple ログインで、明示的なログアウトを経ずにログイン中のユーザーが切り替わりうる)、ensureDeviceToken(Keychain の端末トークンの上書き)
+- 問題内容(指摘): Apple の認証が成功してから ensureDeviceToken が終わるまでの短い間、Keychain に前のアカウントの有効な端末トークンが残り、その間にライブアクティビティの「停止」が押されると、前のアカウント名義の停止が送られる余地がある。新しいアカウントのデータが見える・送られるわけではなく、前のアカウント自身の記録に操作が付く話
+- 切り出したタスク: 3-7b(調査に含める)
+

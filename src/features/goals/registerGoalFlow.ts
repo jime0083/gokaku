@@ -38,10 +38,13 @@
  *     code のない例外。code のない例外は通信の失敗と判断できないため含めない)。これらは
  *     電波の良い場所で再試行しても直らないため
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { getCurrentUid } from '@/config/firebase';
 import { signInWithApple } from '@/features/account/appleSignIn';
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
+import { purgeForeignLocalAccountData } from '@/features/account/localAccountData';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { clearOnboardingDraft } from '@/features/onboarding/storage';
 import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
@@ -103,6 +106,22 @@ export async function registerGoal(draft: OnboardingDraft, now: number): Promise
   if (!uid) {
     const result = await signInWithApple();
     uid = result.uid;
+  }
+
+  // ログイン中のアカウント以外の端末の記録(他アカウント・legacy)を使う前に消す
+  // (requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。problem P-179・P-194)。
+  // onboarding:draft:v1(今回の入力の一時保存)は対象外(localAccountData.ts のコメント参照)
+  try {
+    const signedInUid = uid;
+    await purgeForeignLocalAccountData(
+      signedInUid,
+      AsyncStorage,
+      async () => {
+        if (getCurrentUid() !== signedInUid) throw new Error('uid-changed');
+      },
+    );
+  } catch (error) {
+    throw new RegisterGoalError(REGISTER_OTHER_ERROR, error);
   }
 
   try {

@@ -107,7 +107,7 @@ it('同UIDの終了後再開→入力保持、修正で戻る→失敗保持→�
   expect(StudySync.setCurrentGoalIdForAccount).toHaveBeenCalledWith('router-user', 'new');
   expect(await loadGoalReplacement('router-user')).toBeNull();
 });
-it('別UIDはreplacementを再開せず新規登録の流れに入る(3-5c-2。ここでは replaceGoal を呼ばない)', async () => {
+it('別UIDはreplacementを再開せず新規登録の流れに入り、他UIDの記録は消す(3-5c-2・3-7。ここでは replaceGoal を呼ばない)', async () => {
   await saveGoalReplacement(record); jest.mocked(getCurrentUid).mockReturnValue('other-user');
   await saveOnboardingDraft(draft); await open('/onboarding/pace');
   await waitFor(() => screen.getByTestId('pace-register-button'));
@@ -116,7 +116,10 @@ it('別UIDはreplacementを再開せず新規登録の流れに入る(3-5c-2。�
   // replaceGoal(他UIDのreplacement)は呼ばれない
   await waitFor(() => screen.getByTestId('pace-replacement-error'));
   expect(replaceGoal).not.toHaveBeenCalled();
-  expect((await loadGoalReplacement('router-user'))?.draft).toEqual(draft);
+  // 他UID(router-user)のreplacementは、ログイン中のアカウント以外の端末の記録として
+  // 「OK、登録する」の処理の前に消える(requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。
+  // problem P-179・P-194。3-7)
+  expect(await loadGoalReplacement('router-user')).toBeNull();
 });
 
 it('空欄の資格入力を最後まで登録し旧cacheを0にしてHomeへ', async () => {

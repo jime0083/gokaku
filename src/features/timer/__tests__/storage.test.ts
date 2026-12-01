@@ -67,14 +67,17 @@ describe('タイマーの端末内保存(requirements 3-2。サーバー保存�
     expect((await loadLocalSessions())[0]).toMatchObject({ uid: 'user-b' });
   });
 
-  it('cleanup parserはUIDありをknown、legacy非空をunknownと判定する', async () => {
+  it('cleanup parserはUIDあり・legacy混在ともknownと判定する(3-7。problem P-179・P-194)', async () => {
     await startLocalSession(1000, 'owned', true, 'user-a');
     await stopLocalSession(2000);
     const owned = await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY);
     expect(parseLocalAccountData('user-a', [[TIMER_SESSIONS_STORAGE_KEY, owned]]).ownership).toBe('known');
+    // legacy(UIDの無い計測中)が混ざっても、ログアウト・削除は止めない(2026-11-29 決定)
     await startLocalSession(3000, 'legacy', true);
     const mixed = await AsyncStorage.getItem(TIMER_SESSIONS_STORAGE_KEY);
-    expect(parseLocalAccountData('user-a', [[TIMER_SESSIONS_STORAGE_KEY, mixed]]).ownership).toBe('unknown');
+    expect(parseLocalAccountData('user-a', [[TIMER_SESSIONS_STORAGE_KEY, mixed]])).toMatchObject({
+      ownership: 'known', measuring: false,
+    });
   });
 
   it('保存がない場合は空配列', async () => {

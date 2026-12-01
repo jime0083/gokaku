@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   act, cleanup, fireEvent, renderRouter, screen, waitFor,
 } from 'expo-router/testing-library';
@@ -869,6 +870,41 @@ describe('3-5b-2 初回起動画面の Apple ログイン導線', () => {
     expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
     expect(signOutCurrentUser).not.toHaveBeenCalled();
     expect(screen.queryByTestId('apple-signin-message')).toBeNull();
+  });
+
+  it('ログイン時に他アカウント・legacy の端末の記録を使う前に消し、本人の記録は残す(3-7。problem P-179・P-194)', async () => {
+    const appleUid = 'apple-returning-purge';
+    const foreignUid = 'other-account-on-device';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    try {
+      await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([
+        { uid: foreignUid, sessionId: 'foreign-s', startAt: 1, stopAt: 2, checkEnabled: true, confirmations: [] },
+        // UID の無い legacy(f2ed71a より前の形)
+        { sessionId: 'legacy-s', startAt: 3, stopAt: 4, checkEnabled: true, confirmations: [] },
+        { uid: appleUid, sessionId: 'own-s', startAt: 5, stopAt: 6, checkEnabled: true, confirmations: [] },
+      ]));
+      await AsyncStorage.setItem('deviceToken:meta:v1', JSON.stringify({ uid: foreignUid, expiresAt: 999 }));
+
+      readActiveGoalId.mockResolvedValue('goal-apple-purge');
+      jest.mocked(loadSubscriptionSession).mockResolvedValue(
+        session({ uid: appleUid, registered: true, access: 'allowed', xLinked: true }),
+      );
+      mockAppleLoginSuccess(appleUid);
+
+      await fireEvent.press(screen.getByTestId('apple-signin-button'));
+      await settled('/home');
+
+      const storedSessions = JSON.parse((await AsyncStorage.getItem('timer:sessions:v1'))!);
+      expect(storedSessions).toEqual([
+        { uid: appleUid, sessionId: 'own-s', startAt: 5, stopAt: 6, checkEnabled: true, confirmations: [] },
+      ]);
+      expect(await AsyncStorage.getItem('deviceToken:meta:v1')).toBeNull();
+    } finally {
+      await AsyncStorage.clear();
+    }
   });
 
   it('登録済み・契約切れの既存ユーザーは課金画面へ進み、デバイストークンを発行する', async () => {

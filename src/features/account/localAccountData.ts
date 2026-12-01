@@ -81,6 +81,25 @@ function requireUid(uid: string): void {
   if (!uidString(uid)) throw new Error('local-account-invalid-uid');
 }
 
+/**
+ * UID 欄の追加(f2ed71a、Phase 6)より前の形・onboarding:draft:v1 のように常に UID を
+ * 持たない形(2026-11-29 ユーザー決定。problem P-179・P-194)の記録かどうか。
+ * UID 欄が無い(undefined。空文字・別の型は含まない)うえ、UID 以外の形が正しいときだけ legacy とみなす。
+ * legacy は「誰のものでもない」として ownership の判定・measuring・pendingRecords から外し、
+ * ログアウト・削除の端末消去(cleanupLocalAccountData)を妨げない。端末からは消さない
+ * (消去は purgeForeignLocalAccountData の役目)
+ */
+function isLegacyArrayItem(key: string, item: unknown): item is RecordValue {
+  return object(item) && item.uid === undefined &&
+    (key === TIMER_SESSIONS_STORAGE_KEY ? validSession(item) : validEvent(item));
+}
+function isLegacySingleValue(key: string, value: RecordValue): boolean {
+  if (value.uid !== undefined) return false;
+  if (key === ONBOARDING_DRAFT_STORAGE_KEY) return validDraft(value);
+  if (key === AUTO_STOP_NOTICE_STORAGE_KEY) return finite(value.stoppedAt);
+  return false;
+}
+
 /** 検査とcleanup計画は同じ純粋parserを通す。壊れ値を捨てる既存loaderは呼ばない。 */
 function analyze(uid: string, entries: readonly RawEntry[]): {
   inspection: LocalAccountInspection;
@@ -101,21 +120,26 @@ function analyze(uid: string, entries: readonly RawEntry[]): {
       const value: unknown = JSON.parse(raw);
       if (ARRAY_KEYS.includes(key)) {
         if (!Array.isArray(value)) { unknownKeys.add(key); continue; }
+        // legacy(UID 無し)は所有の判定から外す(他UIDの記録と同じく、本人の記録ではないため
+        // 消さない。ただし unknown にはしない。problem P-179・P-194)
+        const candidates = value.filter((item) => !isLegacyArrayItem(key, item));
         const valid = (item: unknown): item is RecordValue => object(item) && uidString(item.uid) &&
           (key === TIMER_SESSIONS_STORAGE_KEY ? validSession(item) : validEvent(item));
-        if (!value.every(valid)) { unknownKeys.add(key); continue; }
+        if (!candidates.every(valid)) { unknownKeys.add(key); continue; }
         if (key === TIMER_SESSIONS_STORAGE_KEY) {
-          measuring ||= value.some((item) => item.stopAt === null);
+          measuring ||= candidates.some((item) => item.stopAt === null);
         } else {
-          pendingRecords ||= value.some((item) => item.uid === uid);
+          pendingRecords ||= candidates.some((item) => item.uid === uid);
         }
-        const kept = value.filter((item) => item.uid !== uid);
+        const kept = value.filter((item) => isLegacyArrayItem(key, item) || item.uid !== uid);
         if (kept.length !== value.length) {
           mutations.push({ key, raw: kept.length ? JSON.stringify(kept) : null });
         }
         continue;
       }
-      if (!object(value) || !uidString(value.uid)) { unknownKeys.add(key); continue; }
+      if (!object(value)) { unknownKeys.add(key); continue; }
+      if (isLegacySingleValue(key, value)) continue;
+      if (!uidString(value.uid)) { unknownKeys.add(key); continue; }
       let valid: boolean;
       if (key.startsWith(RELINK_INTENT_PREFIX)) {
         valid = parseRelinkIntent(key, raw) !== null;
@@ -193,5 +217,61 @@ export async function cleanupLocalAccountData(
     if (raw === null) await store.removeItem(key);
     else await store.setItem(key, raw);
     await guard();
+  }
+}
+
+/**
+ * ログインしたとき、ログイン中のアカウント(uid)以外の端末の記録を使う前に消す
+ * (requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。problem P-179・P-194)。
+ * 対象は他アカウントの記録と、UID の無い legacy 記録(計測中・送信待ちを含む)。
+ * 壊れていて持ち主を確認できない値も、本人のものと確認できないため消す。
+ * 何も表示せず・ブロックせず、常に進む(cleanupLocalAccountData の「不明なら止める」とは逆の方針)。
+ *
+ * onboarding:draft:v1(ONBOARDING_DRAFT_STORAGE_KEY)は対象にしない: この保存は登録前の
+ * 入力で、現在の実装(saveOnboardingDraft)は常に UID を持たない(特定のアカウントに属さない)。
+ * 対象にすると「OK、登録する」の途中失敗時に一時保存を残す既存要件(requirements 4-5。
+ * 2026-11-23 決定「入力(一時保存)は消さず」)を壊すおそれがある
+ */
+export async function purgeForeignLocalAccountData(
+  uid: string, store: LocalAccountStore, guard: LocalAccountGuard,
+): Promise<void> {
+  requireUid(uid);
+  await guard();
+  const keys = await store.getAllKeys();
+  await guard();
+  for (const key of keys) {
+    if (!managedKey(key) || key === ONBOARDING_DRAFT_STORAGE_KEY) continue;
+    await guard();
+    const raw = await store.getItem(key);
+    await guard();
+    if (raw === null) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      value = undefined;
+    }
+    if (ARRAY_KEYS.includes(key)) {
+      if (!Array.isArray(value)) {
+        await guard();
+        await store.removeItem(key);
+        await guard();
+        continue;
+      }
+      const kept = value.filter((item) => object(item) && item.uid === uid);
+      if (kept.length !== value.length) {
+        await guard();
+        if (kept.length) await store.setItem(key, JSON.stringify(kept));
+        else await store.removeItem(key);
+        await guard();
+      }
+      continue;
+    }
+    const owned = object(value) && (value as RecordValue).uid === uid;
+    if (!owned) {
+      await guard();
+      await store.removeItem(key);
+      await guard();
+    }
   }
 }
