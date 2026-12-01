@@ -2761,13 +2761,52 @@
 - 訂正(2026-12-01、3-7 の review): legacy の形はリリース版の利用者の端末にはない見込みだが、他アカウントの記録が App Group に残る場合は、同じ端末で別の Apple ID に切り替えるなどリリース後の利用者でも起こりうる。ネイティブ側にはログイン時に他アカウントの記録を消す仕組みがない
 - security の評価(2026-12-01): 「ログアウト・削除が止まるだけ」。accountActionFlow の attempt は ownership が unknown なら最初に止まり、サーバーの操作・消去・signOut に進まない。送信・消去は uid で絞られ、サーバー(nativeSync)も本人の端末トークンを確かめるため、他人のデータが見える・送られる経路は見当たらない
 - 切り出したタスク: 3-7b(調査)
+- 調査結果(2026-12-01、3-7b。コードは変更していない。native-tests/gokaku-shared-tests に一時テスト P196ScratchTests.swift を追加して確認後、削除して後片付け済み):
+  - 止まる条件は2種類あり、どちらも要求元の uid に関係なく発生する:
+    (a) activeSession(測定中の印)が「別の正しい形式の uid」であっても残っていると、measuring として止まる。
+        targets/_shared/StudySyncAccountOperations.swift:288 の `Inspection(measuring: raw?.activeOwner != nil, ...)` は
+        activeOwner が「誰か」であることしか見ておらず、呼び出し元の uid と比較していない。
+        一時テスト test_activeSession_otherUidでもactiveOwnerに別uidが入る で、他 uid の activeSession を入れると
+        StudySyncAccountData.inspectUnlocked().activeOwner に別 uid がそのまま入ることを確認した(targets/_shared/StudySyncAccountData.swift:99-110 は uid でフィルタしない)。
+        このため、例えば A が測定中のまま App Group に activeSession を残した状態で(アプリの異常終了・3-7 の JS 購入消去はネイティブの App Group に触れないため消えない)、別の Apple ID B でログインし B がログアウト・削除をしようとすると、B 自身は測定していないのに measuring で止まる(reason: 'measuring')。
+    (b) Phase 6(receipt 導入)より前の形式・uid 欄の無い queue/activeSession が1件でも残っていると、
+        StudySyncAccountData.inspectUnlocked()(targets/_shared/StudySyncAccountData.swift:79-120)が
+        DataError.unknownOwnership を throw する。一時テスト test_activeSession_legacy形式はunknownOwnershipをthrowする で確認(uid 欄を持たない plist を入れると throw)。
+        StudySyncAccountOperations.inspectUnlocked(uid:)(同ファイル:257-292)はこの throw を catch して
+        `known = false` にするだけで、要求元の uid を見ていない。scalar(currentGoalId 等)は receipt が無い
+        legacy 値だけが .unknown になる(一時テスト test_scalar_receiptが無いレガシー値はunknownになる で確認。
+        targets/_shared/StudySyncAccountData.swift:200-214 の ownership())。この場合は reason: 'unknown-owner'。
+    - 対照として、他 uid の「正しい形式」の scalar・queue 項目は止める原因にならないことも確認した:
+      scalar は owned(他uid) になるだけ(test_scalar_他uidの正しいreceipt付きはownedになり止めない。
+      eraseScalarsForAccountUnlocked は対象 uid 一致分しか消さないため、他 uid の分は残ったまま放置される
+      だけで cleanup を止めない)。queue も queueOwners に積まれるだけで例外にならず
+      (test_queue_otherUidは例外にならずqueueOwnersに入るだけ)、pendingRecords は
+      StudySyncAccountOperations.swift:286 で呼び出し元 uid に絞って数えるため、他 uid の送信待ちは
+      自分の cleanup/drain を止めない。
+  - 利用者に見えること: src/features/account/accountActionFlow.ts:186-187 が measuring/unknown-owner を
+    FlowStopped にし、src/features/account/AccountActionPopup.tsx:27-28 の文言がそのまま出る。
+    - measuring: 「計測中です。先にタイマーを停止してから再試行してください」。本人は測定していないため、
+      案内どおりにタイマーを止める操作ができず、再試行しても同じ reason で止まり続ける(何も自動では消えない)。
+    - unknown-owner: 「端末データの所属アカウントを確認できませんでした。再試行してください」。再試行しても
+      legacy データが残っている限り変わらない。
+    - どちらも AccountActionPopup は再試行だけを出す作り(src/features/account/AccountActionPopup.tsx)で、
+      利用者自身でこの端末データを消す手段は無い。実質、アプリの再インストール(App Group のデータが消える)
+      以外に抜け道が見当たらない。
+  - ログイン時にネイティブ側で消す仕組みがない影響: src/app/index.tsx・src/features/goals/registerGoalFlow.ts の
+    purgeForeignLocalAccountData(src/features/account/localAccountData.ts)は AsyncStorage(JS 側)だけを
+    操作し、App Group(CFPreferences)・Keychain・ActivityKit・通知には一切触れない(grep で native 呼び出し
+    無しを確認)。そのため (a)(b) の状態は「別の Apple ID でログインし直す」だけでは解消されず、
+    次に自分の現在の uid でログアウト・削除をしようとしたときに初めて表面化する(その時点まで気づけない)。
+- 訂正(2026-12-01、3-7b の調査レビューの指摘を反映): 「再試行以外の手段がなく、アプリの入れ直し以外に抜け道が見当たらない」は誤り。初回のログアウト・削除で measuring・unknown-owner に当たった場合、accountActionFlow の inspect は persist より前に呼ばれるため checkpoint は書かれず、releaseOperationBlock(accountActionService.ts:248-271)が cancelAccountOperation でネイティブの排他だけを外し、retryOnly は false になる。ポップアップの「キャンセル」は押せ(AccountActionPopup.test.tsx 74-93行)、押すと AccountActionBoundary が readyState に戻り、タイマーを含む通常の利用に戻れる(accountActionService.test.ts 276-310行)。正しい影響範囲は「App Group に他アカウント・legacy の記録が残っている限り、ログアウト・削除だけが成功しない(直すには入れ直しか案1の修正が要る)。アプリの利用には戻れる」
+- 補足(同レビュー): 他アカウントの計測中の記録も消してよいかは、requirements 3-2(2026-11-29)に「計測中・送信待ちを含む」と書かれており、既に決定の範囲に入っている。P-198 の setAuthContext は modules/study-sync/ios/StudySyncModule.swift にある(挙動の説明は正しい)
 
 ## P-197: 「自動停止のお知らせ」の読み込みが uid を確かめていない
 - 記録日: 2026-12-01
-- 状態: 原因特定・修正待ち(3-7 の security で発見。既存のコード)
+- 状態: 解決済み(2026-12-01。3-7c)
 - 発生箇所: src/features/timer/autoStopNotice.ts の loadAutoStopNotice(uid に関係なく返す)、src/features/timer/useTimerSession.ts:279-280(uid を確かめずに画面に出す)
 - 問題内容: ほかの記録の読み込みは uid の一致で絞っているが、このお知らせだけは絞っていない。今は 3-7 のログイン時の消去で他アカウント・legacy のお知らせが先に消えるため表に出ないが、消去より前に読む経路ができると、他人・legacy の「自動停止のお知らせ」(停止時刻のみ)が表示されうる
 - 切り出したタスク: 3-7c
+- 解決(2026-12-01): 3-7c で、起動時に読み込むお知らせは uid がログイン中の uid と一致するときだけ表示する。review PASS
 
 ## P-198: ログインの切り替え直後、端末トークンの作り直しが終わるまでの間に、前のアカウント名義でロック画面の停止が送られる余地
 - 記録日: 2026-12-01
@@ -2775,4 +2814,90 @@
 - 発生箇所: src/app/index.tsx(初回起動画面の Apple ログインで、明示的なログアウトを経ずにログイン中のユーザーが切り替わりうる)、ensureDeviceToken(Keychain の端末トークンの上書き)
 - 問題内容(指摘): Apple の認証が成功してから ensureDeviceToken が終わるまでの短い間、Keychain に前のアカウントの有効な端末トークンが残り、その間にライブアクティビティの「停止」が押されると、前のアカウント名義の停止が送られる余地がある。新しいアカウントのデータが見える・送られるわけではなく、前のアカウント自身の記録に操作が付く話
 - 切り出したタスク: 3-7b(調査に含める)
+- 調査結果(2026-12-01、3-7b。コードは変更していない):
+  - 順序(src/app/index.tsx の handleAppleSignIn、122-148行付近): ① signInWithApple()(Apple+Firebase Auth。
+    成功した時点で Firebase の現在ユーザーは新しい uid=B になる) → ② checkAccountRegistration(Firestore への
+    通信) → ③ purgeForeignLocalAccountData(uid=B, ...)(JS/AsyncStorage のみ。P-196 の調査で確認した通り
+    App Group・Keychain には触れない) → ④ ensureDeviceToken()(src/features/deviceToken/ensureDeviceToken.ts。
+    AsyncStorage の meta.uid が B と違うので issueDeviceToken を呼び、成功したら Keychain を B のトークンで
+    上書きする。targets/_shared/StudySyncCore.swift の setAuthContext は呼び出し元 uid の一致を要求せず上書きする)。
+    ①が終わった時点から④の Keychain 上書きが終わるまで(②・③・④の通信を含む)、Keychain には前のアカウント
+    A の有効なトークンが残る。
+  - ロック画面の「停止」(targets/_shared/StudyLiveActivityIntent.swift:54-95 の StopStudyIntent)は、
+    送る uid を StudySyncSharedState.activeSession()(App Group の測定中の状態。A が開始したときのまま)の
+    `session.uid` から決めており(63-73行)、Keychain の現在のトークンからは uid を取らない。
+    送信前に targets/_shared/StudySyncCore.swift:604-609 の `post` が
+    `guard auth.uid == event.uid else { return .discard(...) }` で Keychain の uid と送信対象の uid の一致を
+    確認するため、他人(Bのトークン)で A の uid の記録を送ることはできない(discard されるだけ)。
+    - ④より前(Keychain がまだ A のトークン)に「停止」が押された場合: auth.uid(A) == event.uid(A) で一致し、
+      A 自身のまだ有効なトークンで A 自身の session の stop が nativeSync に届く。functions/src/nativeSync.ts は
+      body.uid(A)の持ち主(deviceTokens/A)のハッシュで検証するため、これは A 自身の正当な操作として記録される
+      (他人のデータが見える・書けるわけではない。security の評価と一致)。
+    - ④が終わった後(Keychain がもう B のトークン)に「停止」が押された場合: auth.uid(B) != event.uid(A) で
+      不一致になり discard される。かつ StopStudyIntent は送信結果を見ずに
+      `StudySyncSharedState.setLastLockscreenStop(...)` と `clearActiveSession()` を無条件に実行する
+      (82-84行)ため、A の最後の stop はサーバーに届かないまま端末側だけ「止めた」扱いになり、discard は
+      再送キューにも積まれない(targets/_shared/StudySyncCore.swift:582-585 の applyAndEnqueueIfNeeded)。
+      これは P-198 の指摘(①〜④の間)より後の話だが、同じ「ネイティブ側に A の記録を消す仕組みがない」ことに
+      起因する別経路の データ欠落(A 自身の session がサーバー側で止まらないまま残る)として見つかった。
+  - 影響がありうる範囲: 本人(前のアカウント)自身の記録に対する操作に限られ、新しいアカウント B のデータが
+    見える・書かれる経路ではない(security の P-196 の評価と同じ結論)。実際に再現するには、A が計測中のまま
+    同じ端末で別の Apple ID でログインする操作が必要(アプリ内に明示的な「アカウント切り替え」操作はなく、
+    初回起動画面の「アカウントをお持ちの方」ボタンでのみ起こる)。
+  - P-196 の直し方(次項の案1、ログイン時のネイティブ側の消去)を purgeForeignLocalAccountData と同じ地点
+    (②の後・④の前)に入れた場合、そこで A の activeSession・Live Activity を消す・終了することになるため、
+    ①〜②(checkAccountRegistration の通信)の間の短い window は残るが、②〜④(ensureDeviceToken の
+    issueDeviceToken 通信を含む、より長い window)は閉じる見込み。①〜②の window を完全に閉じるには、
+    購入消去をより早い地点(signInWithApple 成功直後、checkAccountRegistration より前)に動かす必要があり、
+    それは別の検討(ユーザー確認)が要る。
+
+## 直し方の案(P-196・P-198共通。3-7b)
+- 根本原因は同じ: requirements 3-2(2026-11-29 決定)の「ログインしたときに、ログイン中のアカウント以外の
+  記録(他アカウント・legacy。計測中・送信待ちを含む)を使う前に端末から消す」が、3-7 では JS(AsyncStorage)
+  側だけに実装され、ネイティブ(App Group・Keychain・ActivityKit・通知)側は未実装のまま(P-196 の訂正コメント
+  のとおり)。
+- 案1(推奨。根本原因に対応): ログイン時に JS の purgeForeignLocalAccountData と同じ地点(src/app/index.tsx・
+  src/features/goals/registerGoalFlow.ts)で、ネイティブ側にも「ログイン中の uid 以外の記録を消す」処理を
+  追加で呼ぶ。StudySyncAccountOperations.cleanup(uid:) が1つの uid の消去(scalar・Keychain・通知・
+  ActivityKit・送信待ち)のために既にやっていることを参考に、新しい uid 以外の全ての owner(他 uid・legacy・
+  unknown)を対象にした消去処理を Expo Module のメソッドとして追加し、JS から呼ぶ。
+  - 大きさの見立て: 画面は増えない(0)。新しい外部ライブラリ・ネイティブ部品は無い(既存の
+    ActivityKit・Keychain・App Group の仕組みを使うだけ)。仕様は requirements 3-2 の既存決定の範囲内
+    (他アカウント・legacy を「使う前に消す」)で、新しい決定は不要と見ているが、下の「ユーザーに確認すべき点」
+    は要確認。完了条件は次の案を想定(5項目以内に収まる見込み): (1) 他uid・legacyのactiveSession/queue/scalar/
+    Keychain/通知/ActivityKitが消えるテスト (2) ログイン中のuidの記録は消えないテスト (3) 消去後は
+    cleanupAccountOperation(ログアウト・削除)がmeasuring/unknown-ownerで止まらないテスト (4) 既存の
+    StudySyncAccountGateTests等が通る (5) npm run test:swift・npm test・typecheck・lint・iOSビルド。
+    ActivityKit を使う部分(StudySyncAccountOperations・StudyLiveActivityIntent と同系)は macOS の
+    swift test では動かせない(8-6eの既存の制約と同じ)ため、その部分は実機・シミュレータでの確認が必要になり、
+    1タスクとしてはやや大きめ。8-6e-2a/2bの例のように「App Group/Keychainの消去ロジックと、そのテスト」
+    (swift testで検証可能)と「ActivityKit・通知を含めた呼び出し側の統合・JSからの呼び出し」の2つに
+    分割したほうが安全と見ている(その場合2タスク)
+  - P-198への効き目: ②(checkAccountRegistration)の後に消去を入れる設計なら、④(ensureDeviceToken)の
+    通信待ちの間にAの記録が残る問題は解消する。①〜②の間の短い残存windowはこの案だけでは閉じない
+  - 副作用の確認が必要な点: cleanupAccountOperation は「measuring・pendingRecordsが無いこと」を厳密に
+    確認してから消す設計(正しい持ち主のデータを誤って消さないための守り)だが、ログイン時の新しい消去は
+    「ログイン中のuid以外は問答無用で消す」という今の決定(2026-11-29)に従うため、他uidがちょうど計測中
+    (本当にvalidな別アカウントが同じ端末をまだ使っている最中)でも消してよいかは、既存のrequirements 3-2の
+    記載どおりで変更不要と考えるが、念のためユーザー確認に含める
+- 案2(対症療法。根拠不十分なため非推奨): StudySyncAccountOperationsのmeasuring/unknown判定を要求元のuidに
+  絞る(例: `raw?.activeOwner == uid`への変更、legacy項目はtry?でuid単位にスキップする等)。P-196(a)は防げるが、
+  (b)の「legacy項目が1件でもあると全体がthrowする」設計(targets/_shared/StudySyncAccountData.swift:79-120)
+  まで直すには、scalarと同じ「項目単位でunknown化し呼び出し側のuidで絞る」設計変更が必要で、むしろ案1より
+  変更範囲が広がる。また他アカウント・legacyの記録を「消さずに残して使わない」扱いに戻すことになり、
+  2026-11-29に廃止した方針(requirements 3-2)を部分的に復元する形になるため、仕様の後退にならないか
+  ユーザー確認が必要。CLAUDE.mdの「対症療法の禁止」に反するおそれがあるため案1を推奨する
+
+## ユーザーに確認すべき点(3-7b)
+1. 案1(ログイン時のネイティブ側消去)で進めてよいか。進める場合、1タスクか、App Group/Keychainの消去ロジック
+   (swift testで検証可能)と、ActivityKit・通知を含めた呼び出し側の統合の2タスクに分けるか
+2. 他の正当なアカウントが「ちょうど計測中」のときも、ログインした新しいアカウントのために問答無用で
+   消してよいか(2026-11-29決定の確認。前のアカウントの未送信の計測は失われる前提は既に決定済みだが、
+   「計測中」という状態も対象にすることの再確認)
+3. P-198の①〜②(signInWithApple成功後〜checkAccountRegistrationの通信が終わるまで)の短いwindowを
+   案1でも閉じきれない点について、追加対応(例: ネイティブ消去をより早い地点に移す)が必要か、
+   それとも実害がほぼ無い(前のアカウント自身の記録に前のアカウント自身の有効なトークンでstopが届くだけ)
+   ことを理由に許容するか
+4. P-197(3-7c)は別タスクとして進行中のため、本タスクでは触れていない。3-7bの対応(案1)を3-7cより先に
+   やるか後にやるかの順序(依存関係は無さそうだが、progress.txtへの追記順の確認)
 
