@@ -339,11 +339,17 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 共通の土台と使い方の説明(テストの中のコメント) (2) 受験・資格の両ルートで、初回起動から登録後の行き先までのつなぎのテスト(行き先・入力値・概算の値を確かめる) (3) 既存のテストが PASS (4) npm test・typecheck・lint
     ※完了(2026-11-30): review PASS。src/test-utils/renderApp.ts(本物の RootLayout を通し、ログインの通知は switchAuthUid の仕組み。renderRouter の結果は { result } に包んで返す)、registrationIntegration.test.tsx 3件(受験 locked→/paywall・受験 allowed→/home・資格 allowed→/x-link。概算・自動入力・ペース確認の値を確認)。P-188 の修正を戻すと RED。npm test 2143件・typecheck・lint 緑。「その他」の流れは未追加
 
-[ ] 3-E2E-4b 目標時間の画面での入力中に、概算の画面の自動入力が動かないことの回帰テスト(problem P-192)
+[x] 3-E2E-4b 目標時間の画面での入力中に、概算の画面の自動入力が動かないことの回帰テスト(problem P-192)
     ※3-E2E-4・3-E2E-6a の review で、estimate.tsx・cert-estimate.tsx の useFocusEffect を元の useEffect に戻してもテストが RED にならないと確認(hasUserEditedTargetHours の修正だけで既存テストが通る)
     内容: renderApp の土台で、目標時間の画面にいる間(概算の画面が裏に残る)に入力しても自動入力の処理が動かないこと(例: 欄に上限と同じ値を打ち直す・別の draft の項目が変わる、など useFocusEffect でなければ上書きされる場面)をテストする。受験・資格の両方
     ※hasUserEditedTargetHours の修正の後では、元の useEffect でも利用者から見える違いが出ない可能性がある。その場合は無理にテストを作らず、違いが出ないことを根拠付きで報告する
     完了条件: (1) useFocusEffect を元の useEffect に戻すと RED になるテスト(受験・資格)、または利用者から見える違いが出ないことの根拠(コードの追跡と試したテスト) (2) 既存のテストが PASS (3) npm test・typecheck・lint
+    ※完了(2026-12-01): review PASS。違いが出ない根拠で完了(resolveAutoFillPatch の同値のガード・空欄は書き換え扱い・target.tsx は決め手を変えない。useEffect に戻しても77件 PASS をレビュー担当も再現)。useFocusEffect は残す。調査中に P-195 を発見(review で画面の流れでも再現、useEffect の頃から起きていた)
+
+[ ] 3-E2E-4c 決め手を変えたときに目標時間の自動入力を行う(problem P-195)
+    内容: requirements 4-2(247行付近)の「戻って偏差値・科目数(資格なら選び直し)を変えた場合、書き換えていなければ新しい上限に置き換える」を、概算の画面を通るかどうかに関係なく満たす。決め手(偏差値・科目数・資格の選択)を更新するときに、同じ更新の中で resolveAutoFillPatch(資格の「その他」は resolveAutoFillClearPatch)を当てる(画面ごとに書かず、draft の更新の1か所にまとめるのが望ましい)。概算の画面の useFocusEffect による自動入力との重なりを整理する(二重に書き換えない・初回の自動入力は今までどおり)
+    完了条件: (1) 偏差値・科目数を変えて概算の画面を通らずに終了・再開しても、書き換えていなければ新しい上限になる renderApp のテスト(受験) (2) 資格を選び直して同様のテスト(資格・「その他」を含む) (3) 書き換えていれば(空欄を含む)その値のままのテスト (4) 既存のテストが PASS (5) npm test・typecheck・lint
+
 
 
 [x] 3-E2E-6b 共通の土台で、ログイン済みの起動 → ホーム → タイマーの開始・停止のつなぎのテストを足す(problem P-194)
