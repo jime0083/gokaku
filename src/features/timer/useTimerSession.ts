@@ -128,6 +128,16 @@ function assertTimerOwner(value: { uid?: string } | null, expectedUid: string): 
   }
 }
 
+/**
+ * 画面に出す「自動停止のお知らせ」は、ログイン中のUIDの記録だけに絞る(problem P-197)。
+ * assertTimerOwner(操作対象の判定。UIDなしのlegacyを本人として許す)とは違い、表示は厳格に
+ * 一致だけを許す: 他UID・UIDなし(legacy)は、3-7のログイン時の消去(purgeForeignLocalAccountData)が
+ * まだ行われていなくても表示しない(端末からは消さない。消去は purgeForeignLocalAccountData の役目)
+ */
+function ownsAutoStopNotice(notice: AutoStopNotice | null, expectedUid: string | null): boolean {
+  return notice !== null && expectedUid !== null && notice.uid === expectedUid;
+}
+
 /** background入口でのみ拒否を受け止める。子処理の完了待ちはtask内で行う。 */
 async function runBackgroundTimerMutation(
   task: (lease: AccountOperationLease, expectedUid: string) => Promise<void>,
@@ -277,7 +287,8 @@ export function useTimerSession(): TimerSessionState {
     });
 
     void loadAutoStopNotice().then((notice) => {
-      if (mounted) setAutoStopNoticeState(notice);
+      if (!mounted) return;
+      setAutoStopNoticeState(ownsAutoStopNotice(notice, getCurrentUid()) ? notice : null);
     }).catch(() => {
       // 読込失敗時も保存済みnoticeを消去しない。
     });

@@ -690,6 +690,26 @@ describe('background timer gate', () => {
     },
   );
 
+  it('起動前からのログイン中UIDの自動停止お知らせは、今までどおり表示される(problem P-197)', async () => {
+    await timerNotice.writeAutoStopNotice(START_AT - 1000, 'user-a');
+    const hook = await openHook();
+    await idle();
+    expect(hook.result.current.autoStopNotice).toEqual({ stoppedAt: START_AT - 1000, uid: 'user-a' });
+  });
+
+  it.each(['foreign', 'legacy'] as const)(
+    '%s の自動停止お知らせは表示しない。端末からは消さない(problem P-197)',
+    async (kind) => {
+      if (kind === 'foreign') await timerNotice.writeAutoStopNotice(START_AT - 1000, 'user-b');
+      else await timerNotice.writeAutoStopNotice(START_AT - 1000);
+      const before = await AsyncStorage.getItem(timerNotice.AUTO_STOP_NOTICE_STORAGE_KEY);
+      const hook = await openHook();
+      await idle();
+      expect(hook.result.current.autoStopNotice).toBeNull();
+      expect(await AsyncStorage.getItem(timerNotice.AUTO_STOP_NOTICE_STORAGE_KEY)).toBe(before);
+    },
+  );
+
   it.each(['null', 'blocked', 'unknown'] as const)(
     'startup %s admits no mutation and handles rejection',
     async (state) => {

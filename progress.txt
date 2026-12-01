@@ -373,9 +373,10 @@ Phase 3: オンボーディング・認証
     内容: App Group の activeSession・送信待ち・scalar に他アカウント・UID のない記録が残ったとき、ログアウト・削除(cleanupAccountOperation)が止まる条件と、ログイン時に消す仕組みがネイティブ側にない影響を、Swift のコードと npm run test:swift で確かめる。P-198(ログインの切り替え直後、Keychain に前のアカウントの端末トークンが残る間にロック画面の停止が押された場合)の起こりうる範囲もあわせて確かめる。コードは変えない
     完了条件: (1) 止まる条件・影響の範囲を根拠(ファイル:行・テスト)付きで記録 (2) JS の purgeForeignLocalAccountData に合わせてネイティブ側でも消す場合の直し方の案と大きさ (3) ユーザーに確認すべき点
 
-[ ] 3-7c 「自動停止のお知らせ」の読み込みでも uid を確かめる(problem P-197)
+[x] 3-7c 「自動停止のお知らせ」の読み込みでも uid を確かめる(problem P-197)
     内容: src/features/timer/autoStopNotice.ts の loadAutoStopNotice と useTimerSession.ts の読み込みで、お知らせの uid がログイン中の uid と一致するときだけ表示する(ほかの記録の読み込みと同じ守り)
     完了条件: (1) 他アカウント・legacy のお知らせが表示されないテスト (2) 本人のお知らせは今までどおり一度だけ表示されるテスト (3) npm test・typecheck・lint
+    ※完了(2026-12-01): review PASS。useTimerSession.ts の起動時の読み込みで ownsAutoStopNotice(uid の完全一致)のときだけ表示。一致しないものは表示しないが消さない(消すのは purgeForeignLocalAccountData の役目)。修正前で foreign・legacy の2件 RED。npm test 2175件
 
 
 [ ] 3-E2E Phase 3 の E2E まとめ
