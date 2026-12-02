@@ -39,6 +39,9 @@ const studySyncModuleMock = {
   >(() => { throw new Error('cancelAccountOperation mock is not configured'); }),
   setAuthContext: jest.fn<void, [uid: string, deviceToken: string]>(),
   clearAuthContext: jest.fn<void, []>(),
+  // 既定値は成功(3-7e。problem P-196): ログインのたびに毎回呼ばれるため、ほかの既定値
+  // (setAuthContext・startMeasurement 等)と同じく「失敗しないテスト」が明示せずに通るようにする
+  purgeForeignAccountData: jest.fn<Promise<void>, [uid: string]>(() => Promise.resolve(undefined)),
   getLastSyncErrorReason: jest.fn<string | null, []>(() => null),
   setCurrentGoalId: jest.fn<void, [goalId: string | null]>(),
   setCurrentGoalIdForAccount: jest.fn<void, [uid: string, goalId: string]>(),

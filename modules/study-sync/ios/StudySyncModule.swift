@@ -102,6 +102,15 @@ public class StudySyncModule: Module {
             }
         }
 
+        /// ログイン時、ログイン中の uid(`uid`)以外の App Group の記録・Keychain の端末トークン・
+        /// 「勉強中？」確認の通知・ライブアクティビティを使う前に消す(requirements 3-2 2026-11-29 決定。
+        /// problem P-196。3-7e)。JS の purgeForeignLocalAccountData(localAccountData.ts)と同じ地点
+        /// (初回起動画面のログイン・「OK、登録する」)から呼ぶ。渡す uid は呼び出し側がログイン直後に
+        /// 確定した値であること(StudySyncAccountOperations.purgeForeignAccountData のコメント参照)
+        AsyncFunction("purgeForeignAccountData") { (uid: String) in
+            try await StudySyncAccountOperations().purgeForeignAccountData(uid: uid)
+        }
+
         /// 直前の送信(startMeasurement/stopMeasurement/flushQueue)が失敗した理由。
         /// 成功している場合、または理由が記録されていない場合は nil
         Function("getLastSyncErrorReason") { () -> String? in

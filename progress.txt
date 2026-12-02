@@ -385,10 +385,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 他アカウント・legacy の activeSession・送信待ち・scalar が消え、ログイン中の uid の記録は残る swift test (2) 消した後にログイン中の uid でログアウト・削除の検査(inspect)が止まらない swift test (3) 途中で失敗したときに安全に止まり再実行できる swift test (4) npm run test:swift・typecheck・lint
     ※完了(2026-12-02): review・security とも PASS。StudySyncAccountData.purgeForeignUnlocked(activeSession・queue・scalar のうちログイン中の uid 以外と形の壊れたものを消し、最後に inspect で確かめる)、StudySyncAccountOperations.purgeForeignAccountData(withNormalOperation。ログアウト・削除の block 中は blocked で止まる)。swift test 15件追加(計82件)、xcodebuild 成功。申し送り(3-7e): purgeForeignAccountData は渡された uid をそのまま信じるため、呼ぶ側がログイン直後に確定した uid を渡すことを確かめる(誤った uid だと本人の記録が消える)
 
-[ ] 3-7e ログイン時にネイティブ側の他アカウントの記録も消す(problem P-196)  【セキュリティ確認】
+[x] 3-7e ログイン時にネイティブ側の他アカウントの記録も消す(problem P-196)  【セキュリティ確認】
     ※開始前確認: 3-7d 完了
     内容: JS の purgeForeignLocalAccountData と同じ地点(初回起動画面のログイン・「OK、登録する」)で、3-7d の処理を Expo のネイティブモジュール経由で呼ぶ。Keychain の前のアカウントの端末トークン・通知・ライブアクティビティのうち、ログイン中の uid のものでないものも片付ける(ActivityKit は macOS の swift test で確かめられないため、JS 側のテストとコードの追跡、W12 の実機確認の手順に残す)。消去に失敗したときの表示と再試行は、JS の消去の失敗と同じ扱い
     完了条件: (1) 両方のログインで、ネイティブの消去が JS の消去と同じ地点で呼ばれるテスト (2) ネイティブの消去が失敗したときの表示・再試行のテスト(初回起動画面のログインの失敗だけの専用テストも足す。3-7 の申し送り) (3) ライブアクティビティ・通知の片付けを W12 の実機確認の手順に追記 (4) npm test・test:swift・typecheck・lint
+    ※完了(2026-12-02): review・security とも PASS。nativeAccountPurge.ts(getCurrentUid と一致するときだけネイティブを呼ぶ)を JS の消去の直後に呼ぶ(初回起動画面のログイン・「OK、登録する」)。ネイティブは App Group の後に Keychain(StudySyncKeychain.purgeForeign)・通知・ライブアクティビティのうち他の uid のものを片付ける。初回起動画面のログインでの失敗だけの専用テストを追加。npm test 2185件・test:swift 87件・xcodebuild 成功。W12 に手順4を追記
 
 
 [ ] 3-E2E Phase 3 の E2E まとめ

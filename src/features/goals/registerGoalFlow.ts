@@ -45,6 +45,7 @@ import { signInWithApple } from '@/features/account/appleSignIn';
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
 import { purgeForeignLocalAccountData } from '@/features/account/localAccountData';
+import { purgeForeignNativeAccountData } from '@/features/account/nativeAccountPurge';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { clearOnboardingDraft } from '@/features/onboarding/storage';
 import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
@@ -110,7 +111,8 @@ export async function registerGoal(draft: OnboardingDraft, now: number): Promise
 
   // ログイン中のアカウント以外の端末の記録(他アカウント・legacy)を使う前に消す
   // (requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。problem P-179・P-194)。
-  // onboarding:draft:v1(今回の入力の一時保存)は対象外(localAccountData.ts のコメント参照)
+  // onboarding:draft:v1(今回の入力の一時保存)は対象外(localAccountData.ts のコメント参照)。
+  // ネイティブ側(App Group・Keychain・通知・ライブアクティビティ)も同じ地点で消す(problem P-196。3-7e)
   try {
     const signedInUid = uid;
     await purgeForeignLocalAccountData(
@@ -120,6 +122,7 @@ export async function registerGoal(draft: OnboardingDraft, now: number): Promise
         if (getCurrentUid() !== signedInUid) throw new Error('uid-changed');
       },
     );
+    await purgeForeignNativeAccountData(signedInUid);
   } catch (error) {
     throw new RegisterGoalError(REGISTER_OTHER_ERROR, error);
   }

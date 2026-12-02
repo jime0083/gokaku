@@ -6,6 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, Text, TextInput, type AppStateStatus } from 'react-native';
 
+import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import RootLayout from '@/app/_layout';
 import LaunchScreen from '@/app/index';
 import XLinkScreen from '@/app/x-link';
@@ -49,6 +50,9 @@ jest.mock('@/config/firebase', () => ({
 }));
 jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({ useDeviceTokenSync: jest.fn() }));
 jest.mock('@/features/deviceToken/ensureDeviceToken', () => ({ ensureDeviceToken: jest.fn() }));
+// 初回起動画面のログインがネイティブ側の消去(problem P-196。3-7e)を呼ぶため、他の
+// StudySyncModule を使う画面テストと同じく手動モックに差し替える
+jest.mock('../../../../modules/study-sync/src/StudySyncModule');
 jest.mock('@/features/onboarding/replacementStorage', () => ({ loadGoalReplacement: jest.fn() }));
 jest.mock('@/features/onboarding/storage', () => ({ loadOnboardingDraft: jest.fn() }));
 // signInWithApple だけを置き換え、エラークラスは本物のまま使う(instanceof の一致を保つため)
@@ -208,6 +212,8 @@ beforeEach(() => {
   readActiveGoalId.mockReset();
   jest.mocked(createAccountRegistrationCheckDeps).mockReset()
     .mockReturnValue({ readActiveGoalId });
+  // ネイティブ側の消去(problem P-196。3-7e)の既定値は成功(各テストで上書きする)
+  jest.mocked(StudySync.purgeForeignAccountData).mockReset().mockResolvedValue(undefined);
   jest.mocked(ensureDeviceToken).mockReset().mockResolvedValue(undefined);
   jest.mocked(signOutCurrentUser).mockReset().mockImplementation(async (expectedUid: string) => {
     if (getCurrentUid() !== expectedUid) return;
@@ -902,9 +908,42 @@ describe('3-5b-2 初回起動画面の Apple ログイン導線', () => {
         { uid: appleUid, sessionId: 'own-s', startAt: 5, stopAt: 6, checkEnabled: true, confirmations: [] },
       ]);
       expect(await AsyncStorage.getItem('deviceToken:meta:v1')).toBeNull();
+      // JS の消去と同じ地点で、ネイティブ側(App Group・Keychain・通知・ライブアクティビティ)の
+      // 消去(problem P-196。3-7e)も、ログイン直後に確定した uid で1回だけ呼ばれる
+      expect(StudySync.purgeForeignAccountData).toHaveBeenCalledTimes(1);
+      expect(StudySync.purgeForeignAccountData).toHaveBeenCalledWith(appleUid);
     } finally {
       await AsyncStorage.clear();
     }
+  });
+
+  it('ネイティブ側の消去(problem P-196。3-7e)に失敗したら、通信エラーの文言を表示してログアウトし、再試行できる', async () => {
+    const appleUid = 'apple-native-purge-failed';
+    jest.mocked(getCurrentUid).mockReturnValue(null);
+    await open();
+    await settled('/');
+
+    readActiveGoalId.mockResolvedValue('goal-apple-native-purge-failed');
+    jest.mocked(loadSubscriptionSession).mockResolvedValue(
+      session({ uid: appleUid, registered: true, access: 'allowed', xLinked: true }),
+    );
+    mockAppleLoginSuccess(appleUid);
+    jest.mocked(StudySync.purgeForeignAccountData).mockRejectedValueOnce(new Error('native-purge-failed'));
+
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await waitFor(() => expect(screen.getByTestId('apple-signin-message')).toHaveTextContent(
+      '通信できませんでした。電波の良い場所で再度お試しください',
+    ));
+    expect(signOutCurrentUser).toHaveBeenCalledWith(appleUid);
+    expect(ensureDeviceToken).not.toHaveBeenCalled();
+    await settled('/');
+    expect(getCurrentUid()).toBeNull();
+
+    // 再試行(2回目)は成功する
+    jest.mocked(StudySync.purgeForeignAccountData).mockResolvedValueOnce(undefined);
+    await fireEvent.press(screen.getByTestId('apple-signin-button'));
+    await settled('/home');
+    expect(screen.queryByTestId('apple-signin-message')).toBeNull();
   });
 
   it('登録済み・契約切れの既存ユーザーは課金画面へ進み、デバイストークンを発行する', async () => {

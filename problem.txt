@@ -2755,7 +2755,7 @@
 
 ## P-196: App Group(Swift)側に UID のない古い記録が残ると、ネイティブの端末消去が止まる可能性
 - 記録日: 2026-12-01
-- 状態: 記録済み・確認待ち(3-7 の実装担当がコードで発見。3-7 は JS 側だけを直した)
+- 状態: 解決済み(2026-12-02。3-7d・3-7e。ライブアクティビティ・通知の片付けは W12 の実機確認で確かめる)
 - 発生箇所: targets/_shared/StudySyncAccountData.swift の inspectUnlocked、StudySyncAccountOperations.swift の requireDrainable・cleanup
 - 問題内容(報告): App Group の activeSession・送信待ちなどに Phase 6 より前の UID のない形が残ると、inspectUnlocked が unknownOwnership になり、ネイティブの cleanupAccountOperation が失敗してログアウト・削除が止まる可能性がある。requirements 3-2(2026-11-29)の「legacy 記録で端末消去を止めない・ログイン時に他アカウント・legacy を消す」は JS 側だけで、ネイティブ側は未対応。リリース版の利用者の端末には legacy の形はない見込み(requirements 3-2 の前の決定)だが、他アカウントの記録が App Group に残る場合の扱いも含めて確認が要る
 - 訂正(2026-12-01、3-7 の review): legacy の形はリリース版の利用者の端末にはない見込みだが、他アカウントの記録が App Group に残る場合は、同じ端末で別の Apple ID に切り替えるなどリリース後の利用者でも起こりうる。ネイティブ側にはログイン時に他アカウントの記録を消す仕組みがない
@@ -2799,6 +2799,7 @@
     次に自分の現在の uid でログアウト・削除をしようとしたときに初めて表面化する(その時点まで気づけない)。
 - 訂正(2026-12-01、3-7b の調査レビューの指摘を反映): 「再試行以外の手段がなく、アプリの入れ直し以外に抜け道が見当たらない」は誤り。初回のログアウト・削除で measuring・unknown-owner に当たった場合、accountActionFlow の inspect は persist より前に呼ばれるため checkpoint は書かれず、releaseOperationBlock(accountActionService.ts:248-271)が cancelAccountOperation でネイティブの排他だけを外し、retryOnly は false になる。ポップアップの「キャンセル」は押せ(AccountActionPopup.test.tsx 74-93行)、押すと AccountActionBoundary が readyState に戻り、タイマーを含む通常の利用に戻れる(accountActionService.test.ts 276-310行)。正しい影響範囲は「App Group に他アカウント・legacy の記録が残っている限り、ログアウト・削除だけが成功しない(直すには入れ直しか案1の修正が要る)。アプリの利用には戻れる」
 - 補足(同レビュー): 他アカウントの計測中の記録も消してよいかは、requirements 3-2(2026-11-29)に「計測中・送信待ちを含む」と書かれており、既に決定の範囲に入っている。P-198 の setAuthContext は modules/study-sync/ios/StudySyncModule.swift にある(挙動の説明は正しい)
+- 解決(2026-12-02): 3-7d で App Group の他アカウント・legacy の記録を消す処理を作り、3-7e でログイン時(JS の消去の直後)に呼ぶ。Keychain・通知・ライブアクティビティの他の uid のものも片付ける。review・security PASS
 
 ## P-197: 「自動停止のお知らせ」の読み込みが uid を確かめていない
 - 記録日: 2026-12-01

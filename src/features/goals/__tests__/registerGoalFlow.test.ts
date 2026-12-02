@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import { getCurrentUid } from '@/config/firebase';
 import {
   AppleSignInCancelledError,
@@ -48,6 +49,7 @@ jest.mock('../saveGoal', () => {
   const actual = jest.requireActual('../saveGoal');
   return { ...actual, saveGoal: jest.fn() };
 });
+jest.mock('../../../../modules/study-sync/src/StudySyncModule');
 
 const UID = 'new-user';
 const NOW = Date.parse('2027-01-01T10:00:00+09:00');
@@ -303,6 +305,41 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       });
       expect(ensureUserDocument).not.toHaveBeenCalled();
       expect(saveGoal).not.toHaveBeenCalled();
+    });
+
+    describe('ネイティブ側(App Group・Keychain・通知・ライブアクティビティ)の消去(problem P-196。3-7e)', () => {
+      it('JS の消去と同じ地点で、ログイン直後に確定した uid を渡して呼ぶ', async () => {
+        jest.mocked(signInWithApple).mockImplementation(async () => {
+          jest.mocked(getCurrentUid).mockReturnValue(UID);
+          return { uid: UID };
+        });
+        const callOrder: string[] = [];
+        jest.mocked(StudySync.purgeForeignAccountData).mockImplementation(async () => {
+          callOrder.push('native-purge');
+        });
+        jest.mocked(ensureUserDocument).mockImplementation(async () => {
+          callOrder.push('ensure-user-document');
+          return { status: 'created' };
+        });
+
+        await registerGoal(draft, NOW);
+
+        expect(StudySync.purgeForeignAccountData).toHaveBeenCalledTimes(1);
+        expect(StudySync.purgeForeignAccountData).toHaveBeenCalledWith(UID);
+        expect(callOrder).toEqual(['native-purge', 'ensure-user-document']);
+      });
+
+      it('ネイティブの消去に失敗したら、そのほかの文言で保存を進めない', async () => {
+        jest.mocked(getCurrentUid).mockReturnValue(UID);
+        jest.mocked(StudySync.purgeForeignAccountData).mockRejectedValueOnce(new Error('native-purge-failed'));
+
+        await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+          constructor: RegisterGoalError,
+          message: REGISTER_OTHER_ERROR,
+        });
+        expect(ensureUserDocument).not.toHaveBeenCalled();
+        expect(saveGoal).not.toHaveBeenCalled();
+      });
     });
   });
 });

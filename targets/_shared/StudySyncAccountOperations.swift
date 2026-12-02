@@ -40,6 +40,9 @@ struct StudySyncAccountOperations {
     private let removeOwnedNotifications: (String) async throws -> Void
     private let activityOwners: () throws -> [String]
     private let endOwnedActivities: (String) async throws -> Void
+    private let purgeForeignKeychain: (String) throws -> Void
+    private let removeForeignNotifications: (String) async throws -> Void
+    private let endForeignActivities: (String) async throws -> Void
 
     init() throws {
         self.init(gate: try StudySyncAccountGate())
@@ -64,7 +67,13 @@ struct StudySyncAccountOperations {
         activityOwners: @escaping () throws -> [String] =
             StudySyncAccountOperations.loadActivityOwners,
         endOwnedActivities: @escaping (String) async throws -> Void =
-            StudySyncAccountOperations.endActivitiesForAccount
+            StudySyncAccountOperations.endActivitiesForAccount,
+        purgeForeignKeychain: @escaping (String) throws -> Void =
+            { _ = try StudySyncKeychain.purgeForeign(expectedUid: $0) },
+        removeForeignNotifications: @escaping (String) async throws -> Void =
+            StudySyncAccountOperations.removeForeignNotificationsForAccount,
+        endForeignActivities: @escaping (String) async throws -> Void =
+            StudySyncAccountOperations.endForeignActivitiesForAccount
     ) {
         self.gate = gate
         self.data = data
@@ -75,6 +84,9 @@ struct StudySyncAccountOperations {
         self.removeOwnedNotifications = removeOwnedNotifications
         self.activityOwners = activityOwners
         self.endOwnedActivities = endOwnedActivities
+        self.purgeForeignKeychain = purgeForeignKeychain
+        self.removeForeignNotifications = removeForeignNotifications
+        self.endForeignActivities = endForeignActivities
     }
 
     /// 新規beginはblock確立だけ。所属の追認・計測停止・queue操作はしない。
@@ -91,19 +103,31 @@ struct StudySyncAccountOperations {
     }
 
     /// ログイン時、ログイン中の uid 以外(他アカウント・legacy)の App Group の記録
-    /// (activeSession・送信待ち・scalar)を使う前に消す(requirements 3-2 2026-11-29 決定。
-    /// problem P-196)。JS の purgeForeignLocalAccountData と同じ地点から呼ぶ想定(3-7e)。
-    /// ここでは Keychain・通知・ActivityKit は扱わない(3-7e で別に片付ける)。
+    /// (activeSession・送信待ち・scalar)・Keychain の端末トークン・「勉強中？」確認の通知・
+    /// ライブアクティビティを使う前に消す(requirements 3-2 2026-11-29 決定。problem P-196)。
+    /// JS の purgeForeignLocalAccountData と同じ地点(初回起動画面のログイン・「OK、登録する」)から
+    /// Expo Module(StudySyncModule.purgeForeignAccountData)経由で呼ぶ(3-7e)。
+    /// ログイン中の uid(`uid`)の記録は変更しない。
+    ///
+    /// 呼び出し側は、ログイン直後に確定した uid を渡すこと(3-7d の review の申し送り)。
+    /// この関数は渡された uid をそのまま信じるため、古い uid・途中で変わった uid を渡すと
+    /// 本人の記録を消してしまう
+    ///
     /// 排他は cleanup 等の専用account操作と同じ `StudySyncAccountGate` のファイルlockを使うが、
     /// この操作自体は特定の uid の logout/delete に紐づく専用block(beginAccount/resumeAccount)を
     /// 前提にしない単発の操作のため、`withNormalOperation`(StudySyncAPI.send 等の通常操作と同じ形。
     /// 進行中の logout/delete の専用block がある間は GateError.blocked で安全に止まる)を使う
-    func purgeForeignAccountData(uid: String) throws {
+    func purgeForeignAccountData(uid: String) async throws {
         guard !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw StudySyncAccountGate.GateError.invalidIdentity
         }
-        try gate.withNormalOperation {
+        try await gate.withNormalOperation {
             try data.purgeForeignUnlocked(uid: uid)
+            try purgeForeignKeychain(uid)
+            try Task.checkCancellation()
+            try await removeForeignNotifications(uid)
+            try Task.checkCancellation()
+            try await endForeignActivities(uid)
         }
     }
 
@@ -246,6 +270,41 @@ struct StudySyncAccountOperations {
                 !owner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw OperationError.unknownOwnership }
             guard owner != uid else { throw OperationError.incompleteCleanup }
+        }
+    }
+
+    /// ログイン時、ログイン中の uid(`uid`)以外の「勉強中？」確認の通知を消す(problem P-196。3-7e)。
+    /// 識別子は固定(checkNotificationIdentifier)のため、通常は pending・delivered それぞれ最大1件。
+    /// uid が無い・別の型(壊れている=legacy相当)の場合も、uid と一致しない(nil != uid)として消す対象にする
+    private static func removeForeignNotificationsForAccount(uid: String) async throws {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        let delivered = await center.deliveredNotifications()
+        let pendingForeignIds = pending.filter {
+            $0.identifier == checkNotificationIdentifier &&
+                ($0.content.userInfo["uid"] as? String) != uid
+        }.map { $0.identifier }
+        let deliveredForeignIds = delivered.filter {
+            $0.request.identifier == checkNotificationIdentifier &&
+                ($0.request.content.userInfo["uid"] as? String) != uid
+        }.map { $0.request.identifier }
+        if !pendingForeignIds.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: pendingForeignIds)
+        }
+        if !deliveredForeignIds.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: deliveredForeignIds)
+        }
+    }
+
+    /// ログイン時、ログイン中の uid(`uid`)以外のライブアクティビティを終了する(problem P-196。3-7e)
+    private static func endForeignActivitiesForAccount(uid: String) async throws {
+        for activity in Activity<StudyActivityAttributes>.activities
+        where activity.attributes.uid != uid {
+            try Task.checkCancellation()
+            await activity.end(
+                ActivityContent(state: activity.content.state, staleDate: nil),
+                dismissalPolicy: .immediate
+            )
         }
     }
 

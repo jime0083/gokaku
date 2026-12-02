@@ -18,6 +18,7 @@ import {
 import { checkAccountRegistration } from '@/features/account/accountRegistrationCheck';
 import { createAccountRegistrationCheckDeps } from '@/features/account/accountRegistrationCheckDeps';
 import { purgeForeignLocalAccountData } from '@/features/account/localAccountData';
+import { purgeForeignNativeAccountData } from '@/features/account/nativeAccountPurge';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { resolveOnboardingResumeRoute } from '@/features/onboarding/navigation';
@@ -139,6 +140,9 @@ export default function LaunchScreen() {
             if (getCurrentUid() !== signedInUid) throw new Error('uid-changed');
           },
         );
+        // ネイティブ側(App Group・Keychain・通知・ライブアクティビティ)も同じ地点で消す
+        // (problem P-196。3-7e)。失敗時は下の catch で JS の消去の失敗と同じ扱いにする
+        await purgeForeignNativeAccountData(signedInUid);
         await ensureDeviceToken();
         // 以降の遷移(ホーム/課金画面)は SubscriptionBoundary が uid の変化を検知して行う
       } else {

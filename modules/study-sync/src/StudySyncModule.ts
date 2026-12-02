@@ -37,6 +37,18 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
   /** 検証用のデバイストークンを Keychain(App Group 共有)に保存する */
   setAuthContext(uid: string, deviceToken: string): void;
   clearAuthContext(): void;
+  /**
+   * ログイン時、ログイン中の uid(`uid`)以外(他アカウント・legacy)の App Group の記録・
+   * Keychain の端末トークン・「勉強中？」確認の通知・ライブアクティビティを使う前に消す
+   * (requirements 3-2 2026-11-29 決定。problem P-196)。ログイン中の uid の記録は変更しない。
+   * JS の purgeForeignLocalAccountData(src/features/account/localAccountData.ts)と同じ地点
+   * (初回起動画面のログイン・「OK、登録する」)で呼ぶこと。
+   *
+   * 渡す uid は呼び出し側がログイン直後に確定した値であること(古い uid・空の uid・途中で変わった
+   * uid を渡すと本人の記録を消してしまう)。失敗時は throw する(呼び出し側が JS の消去の失敗と
+   * 同じ扱いで表示・再試行する)
+   */
+  purgeForeignAccountData(uid: string): Promise<void>;
   /** legacy入口。owner receiptを無効化し、現在UIDへ追認しない。 */
   setCurrentGoalId(goalId: string | null): void;
   /** 新値と明示UIDのowner receiptを同じnative lease内に保存。失敗時throw。 */

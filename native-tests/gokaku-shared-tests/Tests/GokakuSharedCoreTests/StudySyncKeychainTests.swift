@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import GokakuSharedCore
 
@@ -146,6 +147,83 @@ final class StudySyncKeychainTests: XCTestCase {
             guard case StudySyncKeychain.AccountInspectionError.invalidExpectedUid = error else {
                 return XCTFail("invalidExpectedUid になるべき。実際: \(error)")
             }
+        }
+    }
+
+    // MARK: - ログイン時、ログイン中の uid 以外の端末トークンを消す(purgeForeign。problem P-196。3-7e)
+
+    func test_purgeForeign_何も保存していなければempty() throws {
+        let result = try StudySyncKeychain.purgeForeign(
+            expectedUid: "uid-self", serviceName: serviceName, accessGroup: nil
+        )
+
+        XCTAssertEqual(result, .empty)
+    }
+
+    func test_purgeForeign_自分のトークンは消さずkept() throws {
+        try StudySyncKeychain.save(
+            uid: "uid-self", token: "token-self", serviceName: serviceName, accessGroup: nil
+        )
+
+        let result = try StudySyncKeychain.purgeForeign(
+            expectedUid: "uid-self", serviceName: serviceName, accessGroup: nil
+        )
+
+        XCTAssertEqual(result, .kept)
+        let auth = StudySyncKeychain.readDeviceToken(serviceName: serviceName, accessGroup: nil)
+        XCTAssertEqual(auth?.uid, "uid-self")
+        XCTAssertEqual(auth?.token, "token-self")
+    }
+
+    func test_purgeForeign_他uidのトークンは消してcleared() throws {
+        try StudySyncKeychain.save(
+            uid: "uid-other", token: "token-other", serviceName: serviceName, accessGroup: nil
+        )
+
+        let result = try StudySyncKeychain.purgeForeign(
+            expectedUid: "uid-self", serviceName: serviceName, accessGroup: nil
+        )
+
+        XCTAssertEqual(result, .cleared)
+        XCTAssertNil(StudySyncKeychain.readDeviceToken(serviceName: serviceName, accessGroup: nil))
+    }
+
+    func test_purgeForeign_uidの無いlegacy相当は消してcleared() throws {
+        // uid 無しでトークンだけがある壊れた形(inspectForAccountOperation が unknownOwner)
+        try write(account: StudySyncConstants.keychainAccountDeviceToken, value: "legacy-token")
+
+        let result = try StudySyncKeychain.purgeForeign(
+            expectedUid: "uid-self", serviceName: serviceName, accessGroup: nil
+        )
+
+        XCTAssertEqual(result, .cleared)
+        XCTAssertNil(StudySyncKeychain.readDeviceToken(serviceName: serviceName, accessGroup: nil))
+    }
+
+    func test_purgeForeign_空文字はinvalidExpectedUid() {
+        XCTAssertThrowsError(
+            try StudySyncKeychain.purgeForeign(expectedUid: "", serviceName: serviceName, accessGroup: nil)
+        ) { error in
+            guard case StudySyncKeychain.AccountInspectionError.invalidExpectedUid = error else {
+                return XCTFail("invalidExpectedUid になるべき。実際: \(error)")
+            }
+        }
+    }
+
+    /// StudySyncKeychain.write 相当(private)を使わず、テスト側だけで壊れた形(uid 無し)を作る。
+    /// save(uid:token:) は常に両方の account を書くため、uid 無しの壊れた状態は作れない
+    private func write(account: String, value: String) throws {
+        var query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: serviceName as String,
+            kSecAttrAccount: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        query[kSecValueData] = value.data(using: .utf8)
+        query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw NSError(domain: "test", code: Int(status))
         }
     }
 

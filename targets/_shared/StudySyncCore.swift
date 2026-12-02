@@ -205,6 +205,58 @@ enum StudySyncKeychain {
         return .owned(uid: uid, hasToken: token != nil)
     }
 
+    /// purgeForeign の結果(ログイン時、ログイン中の uid 以外の端末トークンの消去。
+    /// problem P-196。3-7e)。`AccountClearResult` とは意味が逆(あちらは expectedUid と
+    /// 一致したときだけ消す。こちらは expectedUid と一致しないときに消す)のため、
+    /// 混同を避けて別の型にする
+    enum ForeignClearResult: Equatable {
+        /// 何も保存していなかった
+        case empty
+        /// owner が expectedUid と一致したため、変更しなかった(本人の端末トークン)
+        case kept
+        /// owner が他 uid、または壊れていた(legacy相当)ため消した
+        case cleared
+    }
+
+    /// ログイン時、ログイン中の uid(`expectedUid`)以外の端末トークンを使う前に消す
+    /// (requirements 3-2 2026-11-29 決定。problem P-196。3-7e)。
+    /// - 何も保存していない: 何もしない(.empty)
+    /// - owner が expectedUid と一致: 変更しない(.kept。本人の端末トークン)
+    /// - owner が他 uid、または壊れている(unknownOwner・invalidData。legacy相当で
+    ///   持ち主を確認できない): expectedUid との一致を求めず無条件に消す(.cleared)
+    /// IO失敗(readFailed)はそのまま伝える(握りつぶさない)
+    @discardableResult
+    static func purgeForeign(
+        expectedUid: String,
+        serviceName: String = StudySyncKeychain.defaultServiceName,
+        accessGroup: String? = StudySyncKeychain.defaultAccessGroup
+    ) throws -> ForeignClearResult {
+        guard !expectedUid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AccountInspectionError.invalidExpectedUid
+        }
+        let owner: String?
+        do {
+            switch try inspectForAccountOperation(serviceName: serviceName, accessGroup: accessGroup) {
+            case .empty:
+                return .empty
+            case .owned(let uid, _):
+                owner = uid
+            }
+        } catch AccountInspectionError.unknownOwner, AccountInspectionError.invalidData {
+            owner = nil
+        }
+        guard owner != expectedUid else { return .kept }
+        try deleteOrThrow(
+            account: StudySyncConstants.keychainAccountDeviceToken,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
+        try deleteOrThrow(
+            account: StudySyncConstants.keychainAccountUid,
+            serviceName: serviceName, accessGroup: accessGroup
+        )
+        return .cleared
+    }
+
     @discardableResult
     static func clear(
         expectedUid: String,

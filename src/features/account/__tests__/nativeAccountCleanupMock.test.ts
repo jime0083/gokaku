@@ -10,6 +10,21 @@ test('native and mock expose the same three signatures', () => {
   expect(signatures).toBe(mock);
 });
 
+// problem P-196・3-7e: purgeForeignAccountData も native/mock で同じ型(Promise<void>)であることを
+// 確かめる(既定値は成功のため、上の「requires an explicit result」の対象には含めない)
+test('native and mock expose the same purgeForeignAccountData signature', () => {
+  const signature: Pick<typeof native, 'purgeForeignAccountData'> = mock;
+  expect(signature).toBe(mock);
+});
+
+test('purgeForeignAccountData default resolves and preserves its uid argument', async () => {
+  await expect(mock.purgeForeignAccountData('A')).resolves.toBeUndefined();
+  expect(mock.purgeForeignAccountData).toHaveBeenCalledWith('A');
+  const failure = new Error('isolated failure');
+  mock.purgeForeignAccountData.mockRejectedValueOnce(failure);
+  await expect(mock.purgeForeignAccountData('A')).rejects.toBe(failure);
+});
+
 test.each(['cleanupAccountOperation', 'finishAccountOperation'] as const)(
   '%s requires an explicit result',
   async (method) => {
