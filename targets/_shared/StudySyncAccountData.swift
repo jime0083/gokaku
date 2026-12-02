@@ -18,7 +18,10 @@ struct StudySyncAccountData {
         case unknown
     }
 
-    enum DataError: Error {
+    /// Equatable は 3-7d(problem P-196)で追加: XCTest から `catch`・パターンマッチ無しで
+    /// `XCTAssertEqual` で比較できるようにするための最小の変更。全ケースが連想値を持たないため、
+    /// 挙動は変えない
+    enum DataError: Error, Equatable {
         case synchronizationFailed
         case unknownOwnership
         case measuring
@@ -195,6 +198,103 @@ struct StudySyncAccountData {
             let written = preferences.read(field.rawValue),
             Self.equalScalar(written, value, field: field)
         else { throw DataError.writeVerificationFailed }
+    }
+
+    /// ログイン時、ログイン中の uid(`uid`)以外(他アカウント・UID の無い legacy・壊れた形式)の
+    /// App Group の記録(activeSession・送信待ち・scalar)を使う前に消す
+    /// (requirements 3-2 2026-11-29 決定。problem P-196)。ログイン中の uid の記録は変更しない。
+    /// ActivityKit・Keychain・通知はここでは扱わない(呼び出し側・3-7e の役目)。
+    /// 呼び出し側が排他(StudySyncAccountGate)を保持すること。
+    /// 各対象(activeSession・queue・scalarの各field)を独立して検査・消去・書込検証するため、
+    /// 途中で synchronize 等が失敗して throw しても、それより前に消したものは消えたままになる
+    /// (再実行すれば、まだ残っている分だけを続けて消せる。冪等)
+    func purgeForeignUnlocked(uid: String) throws {
+        guard Self.validIdentity(uid) else { throw DataError.invalidIdentity }
+        try purgeActiveSessionUnlocked(keeping: uid)
+        try purgeQueueUnlocked(keeping: uid)
+        try purgeScalarsUnlocked(keeping: uid)
+
+        let after = try inspectUnlocked()
+        guard !after.scalarOwners.values.contains(.unknown) else {
+            throw DataError.unknownOwnership
+        }
+        guard after.scalarOwners.values.allSatisfy({ $0 == .absent || $0 == .owned(uid) }) else {
+            throw DataError.writeVerificationFailed
+        }
+        guard after.activeOwner == nil || after.activeOwner == uid else {
+            throw DataError.writeVerificationFailed
+        }
+        guard after.queueOwners.allSatisfy({ $0 == uid }) else {
+            throw DataError.writeVerificationFailed
+        }
+    }
+
+    /// activeSession が uid 以外(他uid・壊れた形式=legacy相当)なら消す。uid 自身のものは残す
+    private func purgeActiveSessionUnlocked(keeping uid: String) throws {
+        try synchronize()
+        guard let raw = preferences.read(Self.activeSessionKey) else { return }
+        let ownUid: String?
+        if let data = raw as? Data,
+            let active = try? JSONDecoder().decode(StudySyncActiveSession.self, from: data),
+            Self.validIdentity(active.uid), Self.validIdentity(active.sessionId),
+            Self.validIdentity(active.goalId), active.startAt.isFinite,
+            active.confirmations.allSatisfy({ $0.isFinite }) {
+            ownUid = active.uid
+        } else {
+            ownUid = nil
+        }
+        guard ownUid != uid else { return }
+        preferences.write(Self.activeSessionKey, nil)
+        try synchronize()
+        guard preferences.read(Self.activeSessionKey) == nil else {
+            throw DataError.writeVerificationFailed
+        }
+    }
+
+    /// 送信待ちキューのうち uid 以外(他uid・壊れた形式=legacy相当)の項目を消す。uid 自身の項目は残す
+    private func purgeQueueUnlocked(keeping uid: String) throws {
+        try synchronize()
+        guard let raw = preferences.read(StudySyncConstants.pendingQueueKey) else { return }
+        guard let entries = raw as? [Data] else {
+            preferences.write(StudySyncConstants.pendingQueueKey, nil)
+            try synchronize()
+            guard preferences.read(StudySyncConstants.pendingQueueKey) == nil else {
+                throw DataError.writeVerificationFailed
+            }
+            return
+        }
+        let kept = entries.filter { data in
+            guard let item = try? JSONDecoder().decode(StudySyncQueueItem.self, from: data),
+                Self.validIdentity(item.event.uid),
+                Self.validIdentity(item.event.sessionId),
+                Self.validIdentity(item.event.goalId),
+                Self.validIdentity(item.event.idempotencyKey),
+                item.event.clientTimeMs.isFinite,
+                item.event.action != .start || item.event.checkEnabled != nil
+            else { return false }
+            return item.event.uid == uid
+        }
+        guard kept.count != entries.count else { return }
+        preferences.write(StudySyncConstants.pendingQueueKey, kept.isEmpty ? nil : kept)
+        try synchronize()
+        let after = (preferences.read(StudySyncConstants.pendingQueueKey) as? [Data]) ?? []
+        guard after == kept else { throw DataError.writeVerificationFailed }
+    }
+
+    /// scalar(currentGoalId 等)のうち uid 以外の所有(他uid所有・unknown=legacy相当)を消す。
+    /// uid 自身の所有・未設定(absent)は変更しない(既存の eraseScalarsForAccountUnlocked と同じ形)
+    private func purgeScalarsUnlocked(keeping uid: String) throws {
+        try synchronize()
+        for field in Field.allCases {
+            let current = ownership(field: field)
+            guard current != .owned(uid), current != .absent else { continue }
+            preferences.write(field.rawValue, nil)
+            preferences.write(field.receiptKey, nil)
+            try synchronize()
+            guard preferences.read(field.rawValue) == nil,
+                preferences.read(field.receiptKey) == nil
+            else { throw DataError.writeVerificationFailed }
+        }
     }
 
     private func ownership(field: Field) -> Ownership {

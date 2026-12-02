@@ -90,6 +90,23 @@ struct StudySyncAccountOperations {
         }
     }
 
+    /// ログイン時、ログイン中の uid 以外(他アカウント・legacy)の App Group の記録
+    /// (activeSession・送信待ち・scalar)を使う前に消す(requirements 3-2 2026-11-29 決定。
+    /// problem P-196)。JS の purgeForeignLocalAccountData と同じ地点から呼ぶ想定(3-7e)。
+    /// ここでは Keychain・通知・ActivityKit は扱わない(3-7e で別に片付ける)。
+    /// 排他は cleanup 等の専用account操作と同じ `StudySyncAccountGate` のファイルlockを使うが、
+    /// この操作自体は特定の uid の logout/delete に紐づく専用block(beginAccount/resumeAccount)を
+    /// 前提にしない単発の操作のため、`withNormalOperation`(StudySyncAPI.send 等の通常操作と同じ形。
+    /// 進行中の logout/delete の専用block がある間は GateError.blocked で安全に止まる)を使う
+    func purgeForeignAccountData(uid: String) throws {
+        guard !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw StudySyncAccountGate.GateError.invalidIdentity
+        }
+        try gate.withNormalOperation {
+            try data.purgeForeignUnlocked(uid: uid)
+        }
+    }
+
     func inspect(
         uid: String, action: StudySyncAccountGate.Action, operationId: UUID
     ) async throws -> Inspection {

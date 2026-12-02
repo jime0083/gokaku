@@ -379,10 +379,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 他アカウント・legacy のお知らせが表示されないテスト (2) 本人のお知らせは今までどおり一度だけ表示されるテスト (3) npm test・typecheck・lint
     ※完了(2026-12-01): review PASS。useTimerSession.ts の起動時の読み込みで ownsAutoStopNotice(uid の完全一致)のときだけ表示。一致しないものは表示しないが消さない(消すのは purgeForeignLocalAccountData の役目)。修正前で foreign・legacy の2件 RED。npm test 2175件
 
-[ ] 3-7d App Group(Swift)でログイン中の uid 以外の記録を消す処理(problem P-196)  【セキュリティ確認】
+[x] 3-7d App Group(Swift)でログイン中の uid 以外の記録を消す処理(problem P-196)  【セキュリティ確認】
     ※2026-12-01 ユーザー決定: 3-7b の案1を2タスクで進める(3-7d・3-7e)。P-198 のログイン直後の数秒の窓は許容する
     内容: targets/_shared の StudySyncAccountData・StudySyncAccountOperations に、ログイン中の uid 以外(他アカウント・UID のない legacy。計測中・送信待ち・scalar を含む)の App Group の記録を消す処理を足す(既存の cleanup の uid ごとの消去を応用。ログイン中の uid の記録は消さない)。requirements 3-2(2026-11-29)のとおり何も表示しない。ActivityKit・通知・JS からの呼び出しは 3-7e
     完了条件: (1) 他アカウント・legacy の activeSession・送信待ち・scalar が消え、ログイン中の uid の記録は残る swift test (2) 消した後にログイン中の uid でログアウト・削除の検査(inspect)が止まらない swift test (3) 途中で失敗したときに安全に止まり再実行できる swift test (4) npm run test:swift・typecheck・lint
+    ※完了(2026-12-02): review・security とも PASS。StudySyncAccountData.purgeForeignUnlocked(activeSession・queue・scalar のうちログイン中の uid 以外と形の壊れたものを消し、最後に inspect で確かめる)、StudySyncAccountOperations.purgeForeignAccountData(withNormalOperation。ログアウト・削除の block 中は blocked で止まる)。swift test 15件追加(計82件)、xcodebuild 成功。申し送り(3-7e): purgeForeignAccountData は渡された uid をそのまま信じるため、呼ぶ側がログイン直後に確定した uid を渡すことを確かめる(誤った uid だと本人の記録が消える)
 
 [ ] 3-7e ログイン時にネイティブ側の他アカウントの記録も消す(problem P-196)  【セキュリティ確認】
     ※開始前確認: 3-7d 完了
