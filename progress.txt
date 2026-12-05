@@ -400,11 +400,12 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 原因の確認(修正前の SE で再現・修正後に解消を、screen-hierarchy の座標かスクショで示す) (2) onboarding_exam_route.yaml を自然な順序に戻して 2機種で緑 (3) StepScreen を使う既存の画面テストが PASS (4) npm run e2e が2機種で緑 (5) npm test・typecheck・lint
     ※取り下げ(2026-12-05): review で、P-199 はアプリの不具合ではなく E2E の押し方の問題と確定(スクロールすれば押せる)。足した flex: 1 は効果がなく取り消した。フローを自然な順序に戻す作業は 3-E2E-7 で済んでいる
 
-[ ] 3-E2E Phase 3 の E2E まとめ
+[x] 3-E2E Phase 3 の E2E まとめ
     ※開始前確認: 3-E2E-0・3-E2E-0b 完了。※4回目(2026-11-29): 全フロー緑だが SE で科目数の + が押されないまま緑(P-193)で review FAIL(3回続けて FAIL)。ユーザー指示で根本原因を分析(P-194)。3-E2E-5・3-E2E-6a/6b・3-E2E-7・3-7・W15 の後に、主な流れに絞って再判定。※3回目(2026-11-28): 3-E2E-2 の後は全フロー緑だが、P-192 の原因の記録が実測と合わず review FAIL。3-E2E-3(調査)・3-E2E-4(修正)の後に再判定。※2回目(2026-11-28): SE 7/8・Pro Max 6/7(onboarding_exam_route_back だけ FAIL)。review FAIL(P-016 の原因が未確定)。3-E2E-1 の後に再判定。フローの変更(資格ルート2本・ペース確認・errors の repeat・paywall_display)は未コミット。1回目(2026-11-25)は別プロジェクト(sokumeishi)の Emulator・Metro がポートを使っていて未実行。フローは追加済み(onboarding_cert_route_list/other、onboarding_exam_route にペース確認を追加。未コミット)
     内容: Phase 3 の各タスクの完了条件にある E2E(正常系2機種、エラー系は SE)を npm run e2e でまとめて流し、失敗を problem.txt に記録して直す。
           P-016(npm run e2e でだけ「戻る」のフローが失敗)の扱いもここで決める(手がかり: 文字入力直後の「次へ」とキーボードの片付けの競合、2機種同時起動)
     完了条件: npm run e2e が全フロー緑、または失敗がすべて problem.txt に記録され、原因と方針が決まっている
+    ※完了(2026-12-05): review PASS。主な流れに絞った決まり(2026-11-29)で、npm run e2e が SE 8/8・Pro Max 6/6 で全フロー緑。P-016・P-151・P-190・P-191・P-192・P-193・P-199 は解決済み
 
 =====================================
 Phase 4: 課金
