@@ -41,6 +41,9 @@ appId: ${APP_ID}
 - tapOn:
     id: "university-input"
 - inputText: "合格大学"
+- assertVisible:
+    id: "university-input"
+    text: "合格大学"
 - tapOn:
     id: "university-next-button"
 - extendedWaitUntil:

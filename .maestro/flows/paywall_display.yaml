@@ -1,4 +1,12 @@
-# P-022: CLI起動での商品取得成功は対象外。
+# 4-E2E(2026-10-21)の完了条件どおり「課金画面の表示まで」を確かめる。商品の取得(成功/失敗)は
+# この端末からの Apple への問い合わせ結果に左右されるため対象外にする(problem P-022・2026-11-28 改訂)。
+# - P-022 の技術的な原因(スキームの StoreKit 設定は Xcode の Run の時だけ使われ、CLI 起動
+#   (npx expo run:ios・simctl)では常に Apple のサーバーへ問い合わせる)は変わっていない。
+# - 2026-11-17(manual-work W6)に App Store Connect で製品(月額/年額)を実際に作成したため、
+#   以後は CLI 起動でも Apple のサーバーから実際の価格が返り、商品が読み込めてしまう
+#   (以前は製品が未登録で0件 = 必ずエラー表示だった。問い合わせ先・結果は環境に依存し再現性がない)。
+# - 実際の購入・復元・キャンセルの確認は、要件どおり 4-E2E でユーザーが Xcode の Run
+#   (StoreKit テスト設定が効く)で行う。このフローでは購入操作は行わない
 # 前提: 未ログイン、保留中のアカウント操作なし、テスト専用端末。
 appId: ${APP_ID}
 ---
@@ -11,13 +19,12 @@ appId: ${APP_ID}
     text: "Open"
     optional: true
 - openLink: "${APP_SCHEME}:///paywall"
+# 読み込み中(paywall-loading-text)から、成功(商品表示)・失敗(paywall-error-text)の
+# どちらかに進んだことだけを確かめる(読み込み結果そのものは対象外)
 - extendedWaitUntil:
-    visible:
-      id: "paywall-error-text"
+    notVisible:
+      id: "paywall-loading-text"
     timeout: 8000
-- assertVisible:
-    id: "paywall-reload-button"
-    enabled: true
 - assertNotVisible:
     id: "account-action-guard"
 - assertNotVisible:

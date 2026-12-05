@@ -1,4 +1,9 @@
-# problem P-013 の回帰防止フロー。
+# problem P-013 の回帰防止フロー。Maestro の選択子(id/text セレクタ)の挙動そのものを確認する
+# テスト道具の回帰確認であり、Phase 3 の E2E を「主な流れの通し確認」に絞った方針(progress.txt
+# 3-E2E-7・problem P-194)の対象外。2機種で確認する必要はないため single-device タグを付け、
+# npm run e2e の通常実行では primary の機種だけで動かす(npm run e2e -- dev_maestro_text_probe.yaml
+# で直接指定したときは対象外になる。3-E2E-7 で決定: 消さずに残す)。
+#
 # src/app/dev-maestro-text-probe.tsx(開発ビルド専用。本番の画面遷移からは到達しない)を使い、
 # ScrollView の末尾に state 更新で追加された Text を、testID(id セレクタ・完全一致)で検出できることを確認する。
 # P-013 の原因は、assertVisible / extendedWaitUntil の text/textRegex が Kotlin の Regex.matches()
@@ -8,6 +13,8 @@
 # 対処として、動的に追加される要素は testID を付けて `id:` セレクタで判定する
 # (文字列の一部だけを判定したい場合は、text/textRegex を `.*...*.` で囲んで全体一致させる)。
 appId: ${APP_ID}
+tags:
+  - single-device
 ---
 - launchApp
 - openLink: ${DEV_CLIENT_URL}

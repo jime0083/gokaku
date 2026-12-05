@@ -36,6 +36,9 @@ tags:
 - tapOn:
     id: "university-input"
 - inputText: "合格大学"
+- assertVisible:
+    id: "university-input"
+    text: "合格大学"
 - tapOn:
     id: "university-next-button"
 
@@ -47,6 +50,11 @@ tags:
 - tapOn:
     id: "target-deviation-input"
 - inputText: "90.0"
+# text は正規表現として完全一致で評価されるため、"." を正規表現の「任意の1文字」ではなく
+# 文字どおりの小数点として扱わせる(\. でエスケープ。CLAUDE.md の決まり)
+- assertVisible:
+    id: "target-deviation-input"
+    text: "90\\.0"
 - assertVisible:
     id: "target-deviation-error"
 - assertVisible:
@@ -55,11 +63,17 @@ tags:
 - takeScreenshot: onboarding_exam_error_02_deviation_out_of_range
 - eraseText: 10
 - inputText: "60.0"
+- assertVisible:
+    id: "target-deviation-input"
+    text: "60\\.0"
 - assertNotVisible:
     id: "target-deviation-error"
 - tapOn:
     id: "current-deviation-input"
 - inputText: "50.0"
+- assertVisible:
+    id: "current-deviation-input"
+    text: "50\\.0"
 - tapOn:
     id: "deviation-next-button"
 
@@ -130,6 +144,9 @@ tags:
     point: "50%,75%"
 - tapOn:
     id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "min-daily-time-value"
+    text: "2時間10分"
 - tapOn:
     id: "goal-daily-time-row"
 - extendedWaitUntil:
@@ -141,6 +158,9 @@ tags:
     point: "50%,75%"
 - tapOn:
     id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "goal-daily-time-value"
+    text: "1時間10分"
 - assertVisible:
     id: "goal-vs-min-error"
 # P-014 の対処により、ドラムロールを常時表示しないため次へボタンまでスクロールなしで届く

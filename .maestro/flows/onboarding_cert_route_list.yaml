@@ -1,0 +1,142 @@
+# progress.txt 3-2b(3-E2E で追加): 資格ルートの正常系(一覧から選ぶ)。
+# 絞り込み → 資格をタップ → 概算(範囲あり・出典・あくまで目安)→ 目標時間(概算の上限が初期値)・試験日
+# → 1日の時間 → ペース確認まで進めることを確認する。
+# 「OK、登録する」の先(Sign in with Apple・Firebase への登録・課金シート)は Maestro では扱えないため押さない
+# (renderRouter の画面テストで確認済み)。
+appId: ${APP_ID}
+---
+- clearState
+- launchApp
+- openLink: ${DEV_CLIENT_URL}
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+
+# 0. 初回起動画面 → 受験/資格の選択 → 資格
+- extendedWaitUntil:
+    visible:
+      id: "onboarding-start-button"
+    timeout: 8000
+- tapOn:
+    id: "onboarding-start-button"
+- extendedWaitUntil:
+    visible:
+      id: "route-select-cert-button"
+    timeout: 8000
+- tapOn:
+    id: "route-select-cert-button"
+- extendedWaitUntil:
+    visible:
+      id: "cert-search-input"
+    timeout: 8000
+
+# 1. 資格名で絞り込み、日商簿記3級(約50〜100時間。shared/certifications.ts)を選ぶ
+- tapOn:
+    id: "cert-search-input"
+- inputText: "簿記"
+- assertVisible:
+    id: "cert-search-input"
+    text: "簿記"
+- extendedWaitUntil:
+    visible:
+      id: "cert-row-bookkeeping-3"
+    timeout: 8000
+- takeScreenshot: onboarding_cert_list_01_filtered
+- tapOn:
+    id: "cert-row-bookkeeping-3"
+
+# 2. 資格の概算
+- extendedWaitUntil:
+    visible:
+      id: "cert-estimate-amount-text"
+    timeout: 8000
+- assertVisible:
+    id: "cert-estimate-name-text"
+    text: "日商簿記3級"
+- assertVisible:
+    id: "cert-estimate-amount-text"
+    text: "約50〜100時間"
+- assertVisible:
+    id: "cert-estimate-source-text"
+- assertVisible:
+    id: "cert-estimate-disclaimer-text"
+- takeScreenshot: onboarding_cert_list_02_estimate
+- tapOn:
+    id: "cert-estimate-next-button"
+
+# 3. 目標勉強時間の初期値は概算の上限(requirements 4-3)
+- extendedWaitUntil:
+    visible:
+      id: "target-hours-input"
+    timeout: 8000
+- assertVisible:
+    id: "target-hours-input"
+    text: "100"
+
+# 目標勉強時間・試験日 → 1日の時間 → ペース確認(受験ルートと同じ画面に合流する)
+#  試験日はカレンダーを開いた時点で最小の選択可能日(明日)に確定する(target.tsx)ため、日付のタップはしない
+- tapOn:
+    id: "exam-date-select-button"
+- extendedWaitUntil:
+    visible:
+      id: "exam-date-picker"
+    timeout: 8000
+- assertVisible:
+    id: "exam-date-display"
+- scrollUntilVisible:
+    element:
+      id: "target-next-button"
+    direction: DOWN
+- tapOn:
+    id: "target-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "min-daily-time-row"
+    timeout: 8000
+- tapOn:
+    id: "min-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "min-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "min-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "min-daily-time-value"
+    text: "1時間10分"
+- tapOn:
+    id: "goal-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "goal-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "goal-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "goal-daily-time-value"
+    text: "1時間10分"
+- assertVisible:
+    id: "daily-time-next-button"
+    enabled: true
+- tapOn:
+    id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "pace-question-text"
+    timeout: 8000
+- assertVisible:
+    id: "pace-target-hours-text"
+    text: "目標勉強時間: 100時間"
+- assertVisible:
+    id: "pace-register-button"
+    enabled: true
+- takeScreenshot: onboarding_cert_list_03_pace

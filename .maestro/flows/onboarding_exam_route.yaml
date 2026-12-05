@@ -1,5 +1,8 @@
-# progress.txt 3-1: オンボーディング(受験ルート)を、ペース確認画面(3-3・未実装)の手前の
+# progress.txt 3-1: オンボーディング(受験ルート)を、ペース確認画面の手前の
 # 1日の最低・努力目標勉強時間の入力画面まで、有効な入力で進められることを確認する。
+# progress.txt 3-3(3-E2E で追加): 続けてペース確認画面の正常系(表示・「修正する」で1日の時間の画面へ戻る)を確認する。
+# 「OK、登録する」の先(Sign in with Apple のシート・Firebase への登録・課金シート)は Maestro では扱えないため
+# 押さない(renderRouter の画面テストで確認済み。3-5c-2・3-5c-3)。
 #
 # ドラムロール(@react-native-picker/picker)・カレンダー(@react-native-community/datetimepicker)の
 # 操作方法(problem 調査済み。報告済み):
@@ -26,9 +29,6 @@ appId: ${APP_ID}
     optional: true
 - tapOn:
     text: "Open"
-    optional: true
-- tapOn:
-    text: "Close"
     optional: true
 
 # 0. 初回起動画面
@@ -57,11 +57,18 @@ appId: ${APP_ID}
 - tapOn:
     id: "university-input"
 - inputText: "合格大学"
+- assertVisible:
+    id: "university-input"
+    text: "合格大学"
 - takeScreenshot: onboarding_exam_02_university
 - tapOn:
     id: "university-next-button"
 
-# 3. 偏差値・受験科目数
+# 3. 偏差値・受験科目数(problem P-193・P-199: SE はキーボード表示中、ScrollView の見える枠の
+#    外(固定の「次へ」の手前の隙間)に科目数の + の当たり判定が落ちるため、scrollUntilVisible は
+#    (要素の座標が画面内にあると判定して)実際にはスクロールせず押せない。3-E2E-8 で、実際に指で
+#    なぞる操作(swipe)でスクロールしてから押す形にした(自然な操作順: 偏差値を入れた後、
+#    キーボードが出たままスクロールして + を押す))
 - extendedWaitUntil:
     visible:
       id: "target-deviation-input"
@@ -69,31 +76,52 @@ appId: ${APP_ID}
 - tapOn:
     id: "target-deviation-input"
 - inputText: "60.0"
+# text は正規表現として完全一致で評価されるため、"." を正規表現の「任意の1文字」ではなく
+# 文字どおりの小数点として扱わせる(\. でエスケープ。CLAUDE.md の決まり)
+- assertVisible:
+    id: "target-deviation-input"
+    text: "60\\.0"
 - tapOn:
     id: "current-deviation-input"
 - inputText: "50.0"
+- assertVisible:
+    id: "current-deviation-input"
+    text: "50\\.0"
+- swipe:
+    start: "50%,30%"
+    end: "50%,10%"
+    duration: 400
 - tapOn:
     id: "subject-count-increment-button"
+- assertVisible:
+    id: "subject-count-value"
+    text: "4"
 - takeScreenshot: onboarding_exam_03_deviation
 - tapOn:
     id: "deviation-next-button"
 
-# 4. 必要勉強時間の概算(3科目 50.0→60.0 = 約1,080〜1,800時間。mokuhyo.txt の例)
+# 4. 必要勉強時間の概算(4科目 50.0→60.0 = 約1,440〜2,400時間。shared/estimatedHours.ts の計算どおり)
 - extendedWaitUntil:
     visible:
       id: "estimate-range-text"
     timeout: 8000
+- assertVisible:
+    id: "estimate-range-text"
+    text: "約1,440〜2,400時間"
 - assertVisible:
     id: "estimate-disclaimer-text"
 - takeScreenshot: onboarding_exam_04_estimate
 - tapOn:
     id: "estimate-next-button"
 
-# 5. 目標勉強時間・試験日
+# 5. 目標勉強時間・試験日(初期値は概算の上限 2400。requirements 4-2)
 - extendedWaitUntil:
     visible:
       id: "target-hours-input"
     timeout: 8000
+- assertVisible:
+    id: "target-hours-input"
+    text: "2400"
 - takeScreenshot: onboarding_exam_05_target_before_date
 - tapOn:
     id: "exam-date-select-button"
@@ -134,6 +162,10 @@ appId: ${APP_ID}
     point: "50%,75%"
 - tapOn:
     id: "daily-time-sheet-done-button"
+# 選んだ値(0時間10分 の次の行 = 1時間10分)が反映されたことを確認する
+- assertVisible:
+    id: "min-daily-time-value"
+    text: "1時間10分"
 - tapOn:
     id: "goal-daily-time-row"
 - extendedWaitUntil:
@@ -145,6 +177,9 @@ appId: ${APP_ID}
     point: "50%,75%"
 - tapOn:
     id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "goal-daily-time-value"
+    text: "1時間10分"
 # 「次へ」まで画面内(またはスクロールで)届き、有効な入力になっている(エラーが出ていない)ことを確認する
 - assertNotVisible:
     id: "min-daily-minutes-error"
@@ -156,3 +191,46 @@ appId: ${APP_ID}
     id: "daily-time-next-button"
     enabled: true
 - takeScreenshot: onboarding_exam_09_daily_time_valid
+
+# 7. ペース確認(progress.txt 3-3。requirements 4-4)
+#    試験日はカレンダーを開いた時点の最小の選択可能日(明日)で確定しているため、表示は実行日によらずペースの計算ができる
+- tapOn:
+    id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "pace-question-text"
+    timeout: 8000
+- assertVisible:
+    id: "pace-exam-date-text"
+- assertVisible:
+    id: "pace-target-hours-text"
+    text: "目標勉強時間: 2,400時間"
+- assertVisible:
+    id: "pace-min-line-text"
+- assertVisible:
+    id: "pace-goal-line-text"
+- assertVisible:
+    id: "pace-fix-button"
+    enabled: true
+- assertVisible:
+    id: "pace-register-button"
+    enabled: true
+- takeScreenshot: onboarding_exam_10_pace
+# 「修正する」で1日の時間の画面に戻る(ステップの順序から戻り先を決める。requirements 4-4)
+- tapOn:
+    id: "pace-fix-button"
+- extendedWaitUntil:
+    visible:
+      id: "min-daily-time-row"
+    timeout: 8000
+# 入力した値(1時間10分)が保持されたまま戻ることを確認する(requirements 4-1)
+- assertVisible:
+    id: "min-daily-time-value"
+    text: "1時間10分"
+- assertVisible:
+    id: "goal-daily-time-value"
+    text: "1時間10分"
+- assertVisible:
+    id: "daily-time-next-button"
+    enabled: true
+- takeScreenshot: onboarding_exam_11_pace_fix_back
