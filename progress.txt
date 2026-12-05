@@ -415,7 +415,9 @@ Phase 3: オンボーディング・認証
 [ ] 3-9 数字を入れる欄のキーボードに「完了」を付ける(problem P-201・requirements 4)
     ※開始前確認: 3-9a の結果をユーザーに確認済み
     内容: 数字のキーボードを出す欄(TextField を使うオンボーディングの欄・GoalEditPopup の欄)に、3-9a で確かめた方法で「完了」を付け、押すとキーボードを閉じる
-    完了条件: (1) 対象の欄すべてで「完了」が出て押すと閉じる画面テスト (2) iPhone SE で偏差値を入力 →「完了」→ 科目数の「+」を押して科目数が変わる E2E(onboarding_exam_route を swipe ではなくこの操作に変える) (3) 既存のテストが PASS (4) npm test・typecheck・lint・npm run e2e(2機種)
+    ※2026-12-05 ユーザー確認: 3-9a の結果(1つの「完了」を複数の欄で共有すると2つ目の欄で消えるため、欄ごとに別の nativeID で置く)で進める
+    内容(追記): 共通の部品(例: NumericKeyboardAccessory)を作り、欄ごとに別の nativeID で置く。対象は deviation(2欄)・target(1欄)・GoalEditPopup(3欄)
+    完了条件: (1) 対象の欄すべてで「完了」が出て押すと閉じる画面テスト (2) iPhone SE で偏差値を入力 →「完了」→ 科目数の「+」を押して科目数が変わる E2E(onboarding_exam_route を swipe ではなくこの操作に変える。目標偏差値 → 現在の偏差値と欄を行き来しても「完了」が出ることも確かめる) (3) GoalEditPopup の3欄を順に行き来して「完了」が出ることを E2E か実機の手順(W15・W12)で確かめる (4) 既存のテストが PASS (5) npm test・typecheck・lint・npm run e2e(2機種)
 
 =====================================
 Phase 4: 課金
