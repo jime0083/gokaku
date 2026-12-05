@@ -64,11 +64,10 @@ appId: ${APP_ID}
 - tapOn:
     id: "university-next-button"
 
-# 3. 偏差値・受験科目数(problem P-193・P-199: SE はキーボード表示中、ScrollView の見える枠の
-#    外(固定の「次へ」の手前の隙間)に科目数の + の当たり判定が落ちるため、scrollUntilVisible は
-#    (要素の座標が画面内にあると判定して)実際にはスクロールせず押せない。3-E2E-8 で、実際に指で
-#    なぞる操作(swipe)でスクロールしてから押す形にした(自然な操作順: 偏差値を入れた後、
-#    キーボードが出たままスクロールして + を押す))
+# 3. 偏差値・受験科目数(3-9: 数字の欄ごとに別の nativeID の「完了」ボタンでキーボードを閉じる。
+#    problem P-201・P-193・P-199。キーボードを閉じずに欄を移っても「完了」が出たままであること
+#    (3-9a で、同じ nativeID を共有すると2番目以降の欄で消えることを確認済み)を確かめたうえで
+#    「完了」を押してキーボードを閉じてから科目数の + を押す(自然な操作順。もう swipe は不要))
 - extendedWaitUntil:
     visible:
       id: "target-deviation-input"
@@ -81,16 +80,17 @@ appId: ${APP_ID}
 - assertVisible:
     id: "target-deviation-input"
     text: "60\\.0"
+# キーボードを閉じずに現在の偏差値の欄へ移る。移った先の欄の「完了」が出たままであることを確かめる
 - tapOn:
     id: "current-deviation-input"
+- assertVisible:
+    id: "current-deviation-done-button"
 - inputText: "50.0"
 - assertVisible:
     id: "current-deviation-input"
     text: "50\\.0"
-- swipe:
-    start: "50%,30%"
-    end: "50%,10%"
-    duration: 400
+- tapOn:
+    id: "current-deviation-done-button"
 - tapOn:
     id: "subject-count-increment-button"
 - assertVisible:
@@ -122,6 +122,13 @@ appId: ${APP_ID}
 - assertVisible:
     id: "target-hours-input"
     text: "2400"
+# 目標勉強時間の欄にも「完了」があることを確かめる(3-9・problem P-201)
+- tapOn:
+    id: "target-hours-input"
+- assertVisible:
+    id: "target-hours-done-button"
+- tapOn:
+    id: "target-hours-done-button"
 - takeScreenshot: onboarding_exam_05_target_before_date
 - tapOn:
     id: "exam-date-select-button"

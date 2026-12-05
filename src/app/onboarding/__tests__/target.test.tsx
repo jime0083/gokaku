@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TARGET_HOURS_RANGE } from '@shared/index';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 import { OnboardingDraftProvider } from '@/features/onboarding/OnboardingDraftContext';
 import TargetScreen from '@/app/onboarding/target';
@@ -89,5 +90,15 @@ describe('TargetScreen(オンボーディング 5歩目)', () => {
 
     expect(screen.getByTestId('target-next-button')).not.toBeDisabled();
     expect(screen.getByTestId('exam-date-display').props.children).toContain('あと4日');
+  });
+
+  it('目標勉強時間の欄に「完了」が出て、押すとキーボードを閉じる(problem P-201)', async () => {
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    await renderScreen();
+
+    await fireEvent.press(screen.getByTestId('target-hours-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+    dismissSpy.mockRestore();
   });
 });

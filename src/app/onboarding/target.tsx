@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text } from 'react-native';
 
 import { ErrorText } from '@/components/ErrorText';
+import { NumericKeyboardAccessory } from '@/components/NumericKeyboardAccessory';
 import { StepScreen } from '@/components/StepScreen';
 import { TextField } from '@/components/TextField';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
@@ -14,6 +15,9 @@ import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+
+/** 数字のキーボードの上に出す「完了」の nativeID(3-9・problem P-201) */
+const TARGET_HOURS_ACCESSORY_ID = 'target-hours-input-accessory';
 
 function pad(value: number, length: number): string {
   return String(value).padStart(length, '0');
@@ -105,6 +109,11 @@ export default function TargetScreen() {
         error={visibleTargetHoursError}
         testID="target-hours-input"
         errorTestID="target-hours-error"
+        inputAccessoryViewID={TARGET_HOURS_ACCESSORY_ID}
+      />
+      <NumericKeyboardAccessory
+        nativeID={TARGET_HOURS_ACCESSORY_ID}
+        doneButtonTestID="target-hours-done-button"
       />
 
       <Text style={styles.label}>試験日</Text>

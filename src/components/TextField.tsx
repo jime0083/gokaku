@@ -18,6 +18,11 @@ type TextFieldProps = {
   testID?: string;
   labelTestID?: string;
   errorTestID?: string;
+  /**
+   * 数字のキーボードの上に「完了」ボタンを出すための ID(3-9・problem P-201)。
+   * src/components/NumericKeyboardAccessory の nativeID と同じ値を渡す
+   */
+  inputAccessoryViewID?: string;
 };
 
 /** ラベル・エラー表示付きの共通入力欄(3-4a デザインの土台) */
@@ -32,6 +37,7 @@ export function TextField({
   testID,
   labelTestID,
   errorTestID,
+  inputAccessoryViewID,
 }: TextFieldProps) {
   return (
     <View style={styles.container}>
@@ -47,6 +53,7 @@ export function TextField({
         placeholderTextColor={colors.textSecondary}
         keyboardType={keyboardType}
         maxLength={maxLength}
+        inputAccessoryViewID={inputAccessoryViewID}
       />
       <ErrorText message={error} testID={errorTestID} />
     </View>

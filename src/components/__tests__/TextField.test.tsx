@@ -46,4 +46,20 @@ describe('TextField(3-4a デザインの土台)', () => {
     );
     expect(screen.getByTestId('university-error')).toHaveTextContent('51文字以上は入力できません');
   });
+
+  it('inputAccessoryViewID を渡すと TextInput に転送される(3-9・problem P-201)', async () => {
+    await render(
+      <TextField
+        label="目標偏差値"
+        value=""
+        onChangeText={jest.fn()}
+        keyboardType="decimal-pad"
+        testID="target-deviation-input"
+        inputAccessoryViewID="target-deviation-input-accessory"
+      />,
+    );
+    expect(screen.getByTestId('target-deviation-input').props.inputAccessoryViewID).toBe(
+      'target-deviation-input-accessory',
+    );
+  });
 });

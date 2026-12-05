@@ -2,6 +2,7 @@ import { SUBJECT_COUNT_RANGE } from '@shared/index';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { NumericKeyboardAccessory } from '@/components/NumericKeyboardAccessory';
 import { StepScreen } from '@/components/StepScreen';
 import { TextField } from '@/components/TextField';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
@@ -11,6 +12,13 @@ import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+
+/**
+ * 数字のキーボードの上に出す「完了」の nativeID(3-9・problem P-201)。
+ * 欄ごとに別の値にする(3-9a: 同じ nativeID を複数の欄で共有すると、2番目以降の欄で表示されなくなる)
+ */
+const TARGET_DEVIATION_ACCESSORY_ID = 'target-deviation-input-accessory';
+const CURRENT_DEVIATION_ACCESSORY_ID = 'current-deviation-input-accessory';
 
 /**
  * オンボーディング 3歩目(受験ルート): 目標偏差値・現在の偏差値・受験科目数の入力(requirements 4-2)。
@@ -59,6 +67,11 @@ export default function DeviationScreen() {
         error={visibleTargetError}
         testID="target-deviation-input"
         errorTestID="target-deviation-error"
+        inputAccessoryViewID={TARGET_DEVIATION_ACCESSORY_ID}
+      />
+      <NumericKeyboardAccessory
+        nativeID={TARGET_DEVIATION_ACCESSORY_ID}
+        doneButtonTestID="target-deviation-done-button"
       />
       <TextField
         label="現在の偏差値"
@@ -69,6 +82,11 @@ export default function DeviationScreen() {
         error={visibleCurrentError}
         testID="current-deviation-input"
         errorTestID="current-deviation-error"
+        inputAccessoryViewID={CURRENT_DEVIATION_ACCESSORY_ID}
+      />
+      <NumericKeyboardAccessory
+        nativeID={CURRENT_DEVIATION_ACCESSORY_ID}
+        doneButtonTestID="current-deviation-done-button"
       />
       <Text style={styles.label}>受験科目数</Text>
       <View style={styles.counterRow}>

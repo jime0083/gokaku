@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEVIATION_RANGE, SUBJECT_COUNT_RANGE } from '@shared/index';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 import { OnboardingDraftProvider } from '@/features/onboarding/OnboardingDraftContext';
 import DeviationScreen from '@/app/onboarding/deviation';
@@ -61,5 +62,18 @@ describe('DeviationScreen(オンボーディング 3歩目)', () => {
     expect(screen.getByTestId('deviation-next-button')).not.toBeDisabled();
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
     expect(mockPush).toHaveBeenCalledWith('/onboarding/estimate');
+  });
+
+  it('目標偏差値・現在の偏差値それぞれに「完了」が出て、押すとキーボードを閉じる(problem P-201)', async () => {
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    await renderScreen();
+
+    await fireEvent.press(screen.getByTestId('target-deviation-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('current-deviation-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(2);
+
+    dismissSpy.mockRestore();
   });
 });
