@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ErrorText } from '@/components/ErrorText';
+import { NumericKeyboardAccessory } from '@/components/NumericKeyboardAccessory';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { TextField } from '@/components/TextField';
 import { colors } from '@/theme/colors';
@@ -14,6 +15,14 @@ import { spacing } from '@/theme/spacing';
 import { buildGoalEditPatch, createGoalEditDraft, validateGoalEditDraft, type GoalEditDraft, type GoalEditPatch } from './editGoal';
 import { updateGoalNumbers } from './editGoalRepository';
 import type { GoalDocument } from './types';
+
+/**
+ * 数字のキーボードの上に出す「完了」の nativeID(3-9b・problem P-201)。
+ * 欄ごとに別の値にする(3-9a: 同じ nativeID を複数の欄で共有すると、2番目以降の欄で表示されなくなる)
+ */
+const TARGET_HOURS_ACCESSORY_ID = 'edit-target-hours-input-accessory';
+const TARGET_DEVIATION_ACCESSORY_ID = 'edit-target-deviation-input-accessory';
+const CURRENT_DEVIATION_ACCESSORY_ID = 'edit-current-deviation-input-accessory';
 
 function localDate(key: DateKey): Date {
   const [year, month, day] = key.split('-').map(Number);
@@ -101,7 +110,10 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
           <View pointerEvents={saving || editingTime !== null ? 'none' : 'auto'}>
             <TextField label="目標勉強時間(時間)" value={draft.targetHoursText}
               onChangeText={(targetHoursText) => change({ targetHoursText })} keyboardType="number-pad"
-              error={errors.targetHours} testID="edit-target-hours-input" />
+              error={errors.targetHours} testID="edit-target-hours-input"
+              inputAccessoryViewID={TARGET_HOURS_ACCESSORY_ID} />
+            <NumericKeyboardAccessory nativeID={TARGET_HOURS_ACCESSORY_ID}
+              doneButtonTestID="edit-target-hours-done-button" />
             <Pressable accessibilityRole="button" testID="edit-exam-date-open" style={styles.row} onPress={() => {
               Keyboard.dismiss();
               if (draft.examDate < tomorrow) change({ examDate: tomorrow });
@@ -116,10 +128,16 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
             {goal.type === 'exam' ? <>
               <TextField label="目標偏差値" value={draft.targetDeviationText} keyboardType="decimal-pad"
                 onChangeText={(targetDeviationText) => change({ targetDeviationText })}
-                error={errors.targetDeviation} testID="edit-target-deviation-input" />
+                error={errors.targetDeviation} testID="edit-target-deviation-input"
+                inputAccessoryViewID={TARGET_DEVIATION_ACCESSORY_ID} />
+              <NumericKeyboardAccessory nativeID={TARGET_DEVIATION_ACCESSORY_ID}
+                doneButtonTestID="edit-target-deviation-done-button" />
               <TextField label="現在の偏差値" value={draft.currentDeviationText} keyboardType="decimal-pad"
                 onChangeText={(currentDeviationText) => change({ currentDeviationText })}
-                error={errors.currentDeviation} testID="edit-current-deviation-input" />
+                error={errors.currentDeviation} testID="edit-current-deviation-input"
+                inputAccessoryViewID={CURRENT_DEVIATION_ACCESSORY_ID} />
+              <NumericKeyboardAccessory nativeID={CURRENT_DEVIATION_ACCESSORY_ID}
+                doneButtonTestID="edit-current-deviation-done-button" />
               <Text style={styles.label}>受験科目数</Text>
               <View style={styles.counter}>
                 <PrimaryButton title="−" variant="secondary" testID="edit-subject-decrement"

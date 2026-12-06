@@ -419,10 +419,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 対象の欄で「完了」が出て押すと閉じる画面テスト (2) iPhone SE で目標偏差値 → 現在の偏差値と欄を行き来しても「完了」が出て、「完了」→ 科目数の「+」で科目数が変わる E2E(onboarding_exam_route を swipe ではなくこの操作に変える) (3) 既存のテストが PASS (4) npm test・typecheck・lint・npm run e2e(2機種)
     ※完了(2026-12-05): review PASS。src/components/NumericKeyboardAccessory.tsx(InputAccessoryView と「完了」。押すと Keyboard.dismiss)、TextField に inputAccessoryViewID。deviation 2欄・target 1欄に欄ごとの nativeID で設置。onboarding_exam_route は「目標偏差値 → 現在の偏差値(完了が出たまま)→ 完了 → 科目数 + → 4」に変更(swipe を撤去)。npm test 2189件・npm run e2e SE 8/8・Pro Max 6/6
 
-[ ] 3-9b 目標の編集の数字の欄のキーボードに「完了」を付ける(problem P-201・requirements 4)
+[x] 3-9b 目標の編集の数字の欄のキーボードに「完了」を付ける(problem P-201・requirements 4)
     ※開始前確認: 3-9 完了
     内容: 3-9 の共通の部品を GoalEditPopup の3欄(目標勉強時間・目標偏差値・現在の偏差値)に欄ごとの nativeID で付ける
     完了条件: (1) 3欄で「完了」が出て押すと閉じる画面テスト (2) 3欄を順に行き来しても「完了」が出ることを、W15 のチェック表に手順として足す(Jest では欄の切り替えの不具合を見つけられないため。E2E で確かめられるならそれでもよい) (3) 既存のテストが PASS (4) npm test・typecheck・lint
+    ※完了(2026-12-07): review PASS。GoalEditPopup の3欄に欄ごとの nativeID で「完了」(testID edit-*-done-button)。home.test.tsx で本物のつなぎ方で開いて3つの「完了」で Keyboard.dismiss。W15 に 9-5a(3欄の行き来)を追加。npm test 2190件
 
 =====================================
 Phase 4: 課金

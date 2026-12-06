@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
@@ -535,6 +535,22 @@ describe('6-2a goal edit popup through real tabs', () => {
     await fireEvent.press(screen.getByTestId('x-link-home'));
     await waitFor(() => expect(screen.getByTestId('home-screen')).toBeTruthy());
     expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('目標勉強時間・目標偏差値・現在の偏差値それぞれに「完了」が出て、押すとキーボードを閉じる(3-9b・problem P-201)', async () => {
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    await openEdit();
+
+    await fireEvent.press(screen.getByTestId('edit-target-hours-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('edit-target-deviation-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(2);
+
+    await fireEvent.press(screen.getByTestId('edit-current-deviation-done-button'));
+    expect(dismissSpy).toHaveBeenCalledTimes(3);
+
+    dismissSpy.mockRestore();
   });
 
   it('prefills all fields; cancel discards and reopens original values', async () => {
