@@ -20,9 +20,9 @@ export type ActiveGoalDailyTargets = {
 /**
  * users/{uid}.activeGoalId の生の読み取り(3-5b-1 で追加)。エラーはそのまま呼び出し側に伝える
  * (ここでは「見つからない」と「読めなかった」を区別せず、呼び出し側がそれぞれの事情で扱う)。
- * fetchActiveGoalId(未ログイン・エラー時は null に畳む)と
- * src/features/account/accountRegistrationCheckDeps.ts(checkAccountRegistration の本番用の依存。
- * エラーは呼び出し元で区別して例外にする)が、この生の読み取りだけを共有する(重複実装を避けるため)
+ * fetchActiveGoalId(未ログイン・エラー時は null に畳む)が使う
+ * (3-10 で、この生の読み取りを共有していた accountRegistrationCheckDeps.ts は削除した。
+ * problem P-202。初回起動画面からのログイン導線の廃止でしか使われなくなったため)
  */
 export async function readRawActiveGoalId(uid: string): Promise<string | null> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -97,26 +97,3 @@ export function getCurrentUid(): string | null {
   const { getAuth } = require('@react-native-firebase/auth') as typeof RNFBAuth;
   return getAuth(getApp()).currentUser?.uid ?? null;
 }
-
-/**
- * 現在ログイン中のユーザー(expectedUid)を Firebase Auth からサインアウトする(3-5b-2。requirements 4-1)。
- * 初回起動画面からの Sign in with Apple で、その Apple アカウントに登録済みの目標が見つからない・
- * 登録状況の確認(checkAccountRegistration)に失敗したときに、その場で自動的にログアウトするために使う。
- * 既存の「ログアウト」アカウント操作(accountActionService の 'logout'。設定画面からの確認ポップアップ・
- * サーバーでの失効処理を伴う)とは別の、素のサインアウトのみを行う(このケースではまだ users/デバイス
- * トークンなどを作っていないため、失効処理の対象がない)。
- * 呼び出し時点の currentUser が expectedUid と異なる場合は何もしない(別の uid へのログインが
- * 先に進んでいた場合に、それを巻き込んでサインアウトしないため)
- */
-export async function signOutCurrentUser(expectedUid: string): Promise<void> {
-  connectFirebaseEmulatorsIfNeeded();
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getApp } = require('@react-native-firebase/app') as typeof RNFBApp;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getAuth, signOut } = require('@react-native-firebase/auth') as typeof RNFBAuth;
-  const auth = getAuth(getApp());
-  if (auth.currentUser?.uid !== expectedUid) {
-    return;
-  }
-  await signOut(auth);
-}
