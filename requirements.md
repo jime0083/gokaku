@@ -20,8 +20,8 @@
 | 種別 | できること | ログイン |
 |------|-----------|---------|
 | 未登録ユーザー | オンボーディングの目標入力〜ペース確認まで | 不要 |
-| 課金中ユーザー | 全機能(タイマー・ホーム・編集・X自動投稿) | Sign in with Apple |
-| 課金切れユーザー | 課金画面のみ(記録は保持。再課金で復帰) | Sign in with Apple |
+| 課金中ユーザー | 全機能(タイマー・ホーム・編集・X自動投稿) | Google ログイン または Sign in with Apple(2026-12-07) |
+| 課金切れユーザー | 課金画面のみ(記録は保持。再課金で復帰) | Google ログイン または Sign in with Apple(2026-12-07) |
 
 管理画面は作らない。
 
@@ -218,6 +218,12 @@
   - ログインした既存ユーザーは、課金状態に応じてホームまたは課金画面へ
   - 見た目(2026-11-18 ユーザー決定): 「はじめる」の下に小さく「アカウントをお持ちの方(機種変更)」と書き、その下に Apple 公式の黒い「Appleでサインイン」ボタン(expo-apple-authentication の AppleAuthenticationButton)を置く
   - ログインしたが、その Apple アカウントで登録した目標が見つからない場合(2026-11-18 ユーザー決定): 「この Apple アカウントの登録は見つかりませんでした。『はじめる』から目標を登録してください」と表示してログアウトし、初回起動画面のまま。データ(users など)は作らない
+- ログインの方法(2026-12-07 ユーザー決定。problem P-203):
+  - Google ログインと Sign in with Apple の両方を用意する。ほとんどの利用者は Google を使う想定で、Apple は App Store の審査(ほかのログインを置くなら Apple も置く決まり)のために置く
+  - 「OK、登録する」を押すと、同じ画面の上に「ログインして登録する」の表示を重ね(Modal は使わない)、上に「Googleでログイン」、下に Apple 公式の「Appleでサインイン」を並べる。キャンセル・失敗・通信できないときの表示は下の Apple と同じ扱い
+  - Google でログインした人のアカウント削除: 削除の前に Google でもう一度ログインして本人確認し、削除のときに Google とアプリの連携も解除する(Apple と同じ考え方)
+  - 同じ人が Google と Apple の両方でログインした場合: 同じメールアドレスが届いたときは1つのアカウントにまとめる。「メールを非公開」の Apple(中継用のアドレス)は同じ人と分からないので別のアカウントのまま。まとめるときの画面・本人確認の手順は、検証(3-11a)の後で決める(未決定)
+  - 手動の確認(W15 など)は Google のログインだけで行う(Apple はシミュレータで動かすのに Apple アカウントのサインインが要るため)
 - Sign in with Apple のキャンセル・失敗の表示(2026-11-18 ユーザー決定。初回起動画面と「OK、登録する」の両方): キャンセルは何も表示せずその画面のまま。失敗は「ログインできませんでした。時間をおいてもう一度お試しください」。通信できないときは既存の「通信できませんでした。電波の良い場所で再度お試しください」
 - ログイン後のデータの作成とデバイストークン(2026-11-19。main 設計。上の「データは作らない」決定に沿う):
   - users/{uid} は「OK、登録する」の流れで、Sign in with Apple の後・目標の保存の前に作る(項目は createdAt のみ。ほかの項目はサーバーの初期化で入る)。初回起動画面からのログインでは作らない
@@ -458,7 +464,7 @@ X 開発者ポータルの OAuth 2.0 設定(2026-11-17 ユーザー入力・確�
 - Bundle ID: com.jime0083.gokakuwatch / App Group ID: group.com.jime0083.gokakuwatch(2026-10-07 決定。最初のビルドを App Store Connect に送った後は変更不可)
 - ネイティブ拡張(Swift): ライブアクティビティ(ActivityKit)、ロック画面コントロール(WidgetKit ControlWidget, iOS 18+)、App Intents、App Group での共有
 - 課金: StoreKit 2(expo-iap)
-- 認証: Firebase Auth + Sign in with Apple(expo-apple-authentication)
+- 認証: Firebase Auth + Google ログイン(ライブラリは 3-11a で検証して決める)+ Sign in with Apple(expo-apple-authentication)(2026-12-07 Google を追加)
 - アプリからの Firebase 利用: React Native Firebase(@react-native-firebase/*。ネイティブ SDK)(2026-10-07 決定)
 - バックエンド: Firebase(Firestore、Cloud Functions for Firebase(TypeScript, Node.js)、Cloud Scheduler による毎日0:00(Asia/Tokyo)の定期実行、Firebase Hosting)
 - テスト: Jest、Firebase Emulator Suite、Maestro(iOS シミュレータ E2E)、Xcode StoreKit 設定ファイル

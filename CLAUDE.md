@@ -194,7 +194,7 @@ manual-work.txt(手動作業)に追加
 - iOSアプリ: React Native(Expo 開発ビルド。Expo Go不可)+ TypeScript、expo-router
 - ネイティブ拡張(Swift): ActivityKit(ライブアクティビティ)、WidgetKit ControlWidget(iOS 18+)、App Intents、App Group
 - 課金: StoreKit 2(expo-iap)。契約状態は App Store Server API + Server Notifications V2 で自前管理
-- 認証: Firebase Auth + Sign in with Apple
+- 認証: Firebase Auth + Google ログイン + Sign in with Apple(2026-12-07 ユーザー決定で Google を追加。problem P-203)
 - アプリからの Firebase 利用: React Native Firebase(ネイティブ SDK)
 - バックエンド: Firestore、Cloud Functions for Firebase(TypeScript)、Cloud Scheduler(毎日0:00 Asia/Tokyo)、Firebase Hosting
 - 外部API: X API(OAuth 2.0 PKCE、従量課金)
