@@ -229,7 +229,7 @@ Work 15: シミュレータでのアプリ全体の通し確認(problem P-194)
 =====================================
 Work 16: Firebase で Google ログインを有効にする(problem P-203)
 =====================================
-[ ] 状態: 未着手(手順は 3-11a の結果で確定。2026-12-07)
+[x] 状態: 完了(2026-12-07。ユーザー報告: Google は以前から有効、「同じメールアドレスを使用するアカウントをリンク」も既定のまま。今の GoogleService-Info.plist に CLIENT_ID・REVERSED_CLIENT_ID が既に入っていることを Claude が確認(値は表示せず)したため、ダウンロードし直しは不要)
 目的: Google ログインを使えるようにする
 内容:
   1. Firebase コンソールでプロジェクト gokakuwatch(ID: syuchyuchyu)を開き、Authentication → Sign-in method → 「新しいプロバイダを追加」→「Google」を選び、「有効にする」をオンにして保存する
