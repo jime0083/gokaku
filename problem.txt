@@ -2951,3 +2951,29 @@
   - 同じメールのまとめ: 公式ドキュメント(https://firebase.google.com/docs/auth/users#verified_email_addresses)では Google は @gmail.com のときだけ「信頼できるプロバイダ」。Apple と @gmail.com の Google は自動でまとまる。@gmail.com 以外の Google(信頼できないプロバイダ)は、(a) Apple が先で Google が後なら account-exists-with-different-credential になる、(b) Google が先で Apple が後なら、同じアカウントのまま信頼できる Apple が上書きし、Google のログインが外れる(別のアカウントは作られない。公式ドキュメントの「Facebook followed by Google. The trusted provider overwrites the untrusted provider」「If the user attempts to sign in again with Facebook, it will cause an error requiring account linking」。2026-12-07 メインエージェントが確認)。(b) の後にまた Google でログインすると (a) と同じエラーになり、案内の流れで Apple の本人確認から Google をつなぎ直せる。Emulator はこの区別を再現せず、どの組み合わせも自動でまとめる(調査レビューが github.com → microsoft.com で確認)
   - Maestro は Google のログイン画面を操作できない見込み(Apple と同じ。確証のある出典はない)。E2E は「ログインして登録する」の表示まで
 - ユーザー決定(2026-12-07、requirements 4-1): @gmail.com 以外でエラーになったときは案内を重ねて本人確認のログインを求め、通ったら最初のログインをつなぐ(文言も決定)
+
+## P-204: app.json の plugins を変えた後に npm run ios(expo run:ios)だけを実行すると、変更が反映されず古い ios/ のままビルドされ、フォント設定も folly のコンパイルエラーも起きたまま
+- 記録日: 2026-12-08
+- 状態: 解決済み(2026-12-08。3-11g)
+- 発生箇所: ios/(expo prebuild が生成する、gitignore 済みのネイティブプロジェクト)。npm run ios(package.json の `expo run:ios --port 8181`)
+- 問題内容(報告): 3-11g で app.json の plugins に expo-font の設定を追加した後、`npm run ios -- --device <SE の UDID>` を実行したところ、`xcodebuild` が exit code 65 で失敗した。エラーは `ios/Pods/Headers/Public/ReactNativeDependencies/folly/lang/New.h:88,94,113,66` の
+  `no matching function for call to object of type 'const conditional_t<false, op_new_builtin_fn_, op_new_library_fn_>'`(@react-native-google-signin/google-signin の RNGoogleSignInButtonComponentView.mm をコンパイルする際に発生)。
+- 原因調査(2026-12-08): `expo run:ios` はすでに ios/ ディレクトリが存在する場合、plugins の変更を ios/ に反映する「config sync(プラグインの再適用)」を行わない(ビルドログに prebuild・config sync 等の記録が一切ない)。実際に確認したところ、ビルド失敗後も `ios/gokaku/Info.plist` に `UIAppFonts` の追加がなく、`ios/gokaku.xcodeproj/project.pbxproj` にも `GoogleSans` の参照が一切なかった(= 自分の app.json の変更はまだ ios/ に反映されていなかった)。つまり npm run ios が使っていた ios/ は 2026-12-07 19:53(自分が app.json を変更する前)に生成されたものがそのまま使われていた。この古い ios/ 自体(自分の変更とは無関係)で、RNGoogleSignInButtonComponentView.mm を実際にフルコンパイルしたのはこのときが初めてだったため、それまで潜在していた(Xcode 26.5 の Clang と、その時点の ios/Pods に入っていた folly ヘッダの組み合わせの)非互換が表面化したと考えられる。`npx expo prebuild --platform ios --clean`(ios/ を削除して app.json の現在の plugins から作り直し、pod install も新しく実行)をしてから同じ `npm run ios -- --device <同じ UDID>` を実行したところ、Info.plist に UIAppFonts(GoogleSans-Medium-latin.ttf)・project.pbxproj に GoogleSans の参照が入り、ビルドは 0 エラーで成功した(RNGoogleSignInButtonComponentView.mm もエラーなくコンパイルされた)。つまり ① app.json の plugins の変更は npm run ios だけでは反映されず明示的な prebuild が要ること、② 古い(2026-12-07 時点の)ios/Pods のヘッダの組み合わせが今回初めてのフルコンパイルで folly のコンパイルエラーを起こしていたこと、の両方が今回の現象の原因で、`npx expo prebuild --platform ios --clean` のやり直しで両方解決した
+- 対応: 3-11g で `npx expo prebuild --platform ios --clean` を実行後に `npm run ios` でビルド成功を確認。CLAUDE.md の「ネイティブ部品を追加・更新したら、使っているシミュレータのアプリはすべて作り直す(npx expo run:ios)」は、app.json の plugins(設定プラグイン)を変えた場合は `npx expo run:ios` だけでは反映されないため、`npx expo prebuild --platform ios --clean` を先に行う必要がある旨をメインエージェントに申し送る(CLAUDE.md の更新はメインエージェントが判断)
+
+## P-205: npm run e2e で iPhone SE だけ、ホーム画面に「Apple Account の確認」(macOS のApple ID のパスワード再入力を促す)システムの警告が重なり、アプリの最初の画面が見えずアプリ側の最初の assertVisible が毎回失敗する
+- 記録日: 2026-12-08
+- 状態: 記録済み(アプリ・テストコードの不具合ではないため 3-11g の範囲では直していない。E2E の道具・開発機の環境側の割り込み)
+- 発生箇所: iPhone SE (3rd generation) シミュレータ(UDID 6DAC94C9-7151-48AB-A6B5-FF712A1D61FF)。iPhone 16 Pro Max では発生しない
+- 問題内容: `npm run e2e -- onboarding_exam_route.yaml` を2回実行したところ、どちらも SE だけ最初の `assertVisible: id: onboarding-start-button` で FAILED。screen-hierarchy を確認すると、ホーム画面の上に iOS 標準のアラート「Apple Account の確認」「"設定"で"(Mac にサインインしている Apple ID のメール)"のパスワードを入力してください。」(ボタン「今はしない」「設定」)が重なっており、clearState・launchApp をしても gokaku アプリの画面が前面に出ない(アラートに隠れる)
+- 原因(推測。確証ある出典はなし): このアラートはアプリ自体や gokaku のコードとは無関係な、シミュレータ(ホストの Mac の Apple ID のサインイン状態)側のシステムレベルの通知で、定期的にパスワードの再確認を促すもの。SE のシミュレータだけで起きている理由は不明(そのシミュレータが Apple ID の確認対象になっている可能性があるが未確認)
+- 確認した回避策: `maestro --device <SE の UDID> test <「今はしない」を tapOn するだけの一時フロー>` を1回実行してアラートを閉じると、ホーム画面に戻ることを screenshot で確認した(アプリのコード・テストコードは変えていない)。閉じた後に同じ `npm run e2e` を再実行すればアラートは出ない見込み(未検証。3-11g では時間の都合でアラートを閉じた後にアプリを直接ビルド・起動してスクショを撮る方法に切り替えた)
+- 今後の対応(提案): Phase末の E2E 実行者は、SE でこの現象が起きたら上記の回避策(「今はしない」を一度閉じる)を行ってから再実行する。繰り返し起きるようなら、開発機の Apple ID のサインイン状態を確認する(手動作業)か、.maestro/flows の launchApp 直後に「今はしない」への optional tapOn を足すことを検討する(P-191 の開発メニューの Close の扱いと同様の対応パターン)
+
+## P-206: Sign in with Apple でメールの開示(EMAIL スコープ)を求めていないため、Firebase の Apple のアカウントにメールが入らず、同じメールのまとめが働かない
+- 記録日: 2026-12-08
+- 状態: 原因特定・修正中(3-11d の review で発見。原因は 3-5b-1 からある既存のコード)
+- 発生箇所: src/features/account/appleSignIn.ts の Apple.signInAsync({ nonce }) が requestedScopes を渡していない
+- 問題内容: expo-apple-authentication は requestedScopes を渡さないと(既定 [])メールを開示しない。Firebase が Apple のアカウントのメールを知るのは identityToken の email だけなので、Apple のアカウントにはメールが入らない。そのため (1) 同じメールの Google でログインしても account-exists-with-different-credential が起きず、黙って別のアカウントができる (2) 起きたとしても本人確認の安全の確認(メールの一致)で必ず止まる。requirements 4-1 の「同じメールアドレスが届いたときは1つのアカウントにまとめる」が実現しない
+- 根拠: node_modules/expo-apple-authentication/src/AppleAuthentication.types.ts 42-46行、@react-native-firebase/auth の AppleAuthProvider.credential の引数(idToken・nonce・fullName だけ)
+- 対応方針: Apple のログインで EMAIL のスコープを求める。安全の確認には、Apple の応答の credential.email(初回だけ返る)ではなく Firebase のユーザーのメール(identityToken から入る)を使う。3-11d の差し戻しで直す
