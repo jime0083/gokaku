@@ -2945,4 +2945,9 @@
 - 問題内容: 「OK、登録する」で Apple の画面が出たまま進めない(シミュレータの Apple アカウントのサインインが要る)。ユーザーの想定では Apple は審査のために置くだけで、ほとんどの人は Google でログインする
 - 対応方針(2026-12-07 ユーザー決定、requirements 4-1・技術スタック): Google ログインを追加し、「OK、登録する」で Google と Apple の両方を出す。Google の人の削除は Google で本人確認して連携も解除。同じメールの Google と Apple は1つのアカウントにまとめる(手順は検証後に決める)。手動の確認は Google だけで行う
 - 切り出したタスク: 3-11a(検証)、W16(Firebase で Google ログインを有効にする手動作業)
-
+- 3-11a の調査(2026-12-07。1回目の調査レビューは FAIL: まとめ方の結論の一般化)と調査レビューで分かったこと:
+  - ライブラリ: @react-native-google-signin/google-signin 17.0.0(無料版・MIT)。Expo の設定プラグインあり、GoogleService-Info.plist の REVERSED_CLIENT_ID から URL スキームを自動で足す。Expo SDK 57・RN 0.86.3・New Architecture で prebuild・pod install・シミュレータ向けのビルドと起動まで成功(scratchpad の検証用アプリ)。本物の Google でのログインは W16 の後に確かめる(未確認)。RNFirebase 26 系との組み合わせで iosDependencyManager: "cocoapods"・ios.disableSPM: true が要るかは組み込み時に確かめる
+  - Auth Emulator では作り物の JWT で GoogleAuthProvider の signInWithCredential・reauthenticateWithCredential が通る。連携の解除は GoogleSignin.revokeAccess()(Firebase の revokeToken は Apple 専用)で、動きは未確認
+  - 同じメールのまとめ: 公式ドキュメント(https://firebase.google.com/docs/auth/users#verified_email_addresses)では Google は @gmail.com のときだけ「信頼できるプロバイダ」。Apple と @gmail.com の Google は自動でまとまるが、@gmail.com 以外の Google は account-exists-with-different-credential になる(または信頼できる Apple が上書きする)。Emulator はこの区別を再現せず、どの組み合わせも自動でまとめる(調査レビューが github.com → microsoft.com で確認)
+  - Maestro は Google のログイン画面を操作できない見込み(Apple と同じ。確証のある出典はない)。E2E は「ログインして登録する」の表示まで
+- ユーザー決定(2026-12-07、requirements 4-1): @gmail.com 以外でエラーになったときは案内を重ねて本人確認のログインを求め、通ったら最初のログインをつなぐ(文言も決定)
