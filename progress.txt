@@ -436,10 +436,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 上の5点の結果と根拠 (2) ライブラリの選定理由と導入の手順・アプリの作り直しの要否 (3) 手動作業の一覧 (4) まとめ方の画面・手順の案とユーザーに確認すべき点
     ※完了(2026-12-07): 調査レビュー PASS(1・2回目 FAIL: まとめ方の結論の一般化、requirements と problem の食い違い)。結果は problem.txt P-203 と requirements 4-1 のとおり
 
-[ ] 3-11b Google ログインの部品の導入とログインの処理(画面には未接続)(problem P-203)  【セキュリティ確認】
+[x] 3-11b Google ログインの部品の導入とログインの処理(画面には未接続)(problem P-203)  【セキュリティ確認】
     ※開始前確認: W16 完了(本番の plist に CLIENT_ID・REVERSED_CLIENT_ID が入っていること)
     内容: @react-native-google-signin/google-signin(無料版)を入れ、設定プラグインを app.json に足す(RNFirebase 26 系との組み合わせで iosDependencyManager・ios.disableSPM が要るかを確かめる)。開発用の config/GoogleService-Info.emulator.plist にも Google の iOS クライアント ID(秘密情報ではない)を入れ、開発ビルドでも Google のログイン画面が出るようにする(Firebase は今までどおり Emulator)。appleSignIn.ts にならって Google でログインして Firebase Auth に入る処理(googleSignIn.ts)を作る(キャンセル・失敗・通信できないの区別)。画面には接続しない
     完了条件: (1) ログインの処理のユニットテスト(成功・キャンセル・失敗・通信できない) (2) Auth Emulator で Google の credential のログインが通るテスト (3) 本番の plist・本番の設定が開発ビルドに混ざらないことの確認 (4) アプリを作り直してシミュレータで起動できる (5) npm test・typecheck・lint
+    ※完了(2026-12-07): review・security とも PASS。@react-native-google-signin/google-signin 17.0.0(MIT)を app.json のプラグインに追加(iosDependencyManager・disableSPM は不要)。開発用 plist に CLIENT_ID・REVERSED_CLIENT_ID(公開の識別子)を写した。googleSignIn.ts(キャンセル・失敗・通信不可)と Emulator の credential ログインのテスト。作り直した .app は demo-gokaku。npm test 2183件・test:functions 1910件
 
 [ ] 3-11c 「OK、登録する」で Google と Apple を選べるようにする(problem P-203・requirements 4-1)
     ※開始前確認: 3-11b 完了

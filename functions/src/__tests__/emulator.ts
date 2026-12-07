@@ -104,3 +104,42 @@ export async function listFirestoreDocs(path: string): Promise<Record<string, un
   const body = (await res.json()) as { documents?: { fields?: Record<string, Record<string, unknown>> }[] };
   return (body.documents ?? []).map((doc) => unwrapFirestoreFields(doc.fields ?? {}));
 }
+
+type AuthEmulatorFirebaseJson = {
+  emulators?: { auth?: { host?: string; port?: number } };
+};
+
+function authEmulatorBaseUrl(): string {
+  const firebaseJson = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../firebase.json'), 'utf8'),
+  ) as AuthEmulatorFirebaseJson;
+  const authEmulator = firebaseJson.emulators?.auth;
+  if (!authEmulator?.host || !authEmulator.port) {
+    throw new Error('firebase.json に Auth Emulator の host/port がありません');
+  }
+  return `http://${authEmulator.host}:${authEmulator.port}/identitytoolkit.googleapis.com/v1`;
+}
+
+/**
+ * Auth Emulator は OIDC の id_token の署名を検証しない(sub クレームだけが必須。firebase-tools の
+ * operations.js の parseClaims で確認)ため、作り物の JWT で signInWithIdp を再現できる。
+ * アプリの GoogleAuthProvider.credential(idToken) + signInWithCredential が実際に送るリクエスト
+ * (requestUri: 'http://localhost'・postBody: 'id_token=...&providerId=google.com'・
+ * returnSecureToken: true)を node_modules/@firebase/auth の実装から確認し、同じ形で呼ぶ
+ */
+export async function signInWithIdpFakeIdToken(
+  providerId: string,
+  idToken: string,
+): Promise<{ localId: string; email?: string; isNewUser: boolean }> {
+  const postBody = `id_token=${encodeURIComponent(idToken)}&providerId=${encodeURIComponent(providerId)}`;
+  const res = await fetch(`${authEmulatorBaseUrl()}/accounts:signInWithIdp?key=fake-api-key-for-emulator`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postBody, requestUri: 'http://localhost', returnSecureToken: true }),
+  });
+  const body = (await res.json()) as { localId?: string; email?: string; isNewUser?: boolean; error?: unknown };
+  if (!res.ok || !body.localId) {
+    throw new Error(`Auth Emulator の signInWithIdp に失敗しました(${res.status}): ${JSON.stringify(body)}`);
+  }
+  return { localId: body.localId, email: body.email, isNewUser: !!body.isNewUser };
+}
