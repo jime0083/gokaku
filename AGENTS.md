@@ -151,6 +151,7 @@ manual-work.txt(手動作業)に追加
 ### UI 部品の決まり
 - ネイティブ部品(npm パッケージにネイティブコードを含むもの)を追加・更新したら、使っているシミュレータのアプリはすべて作り直す(npx expo run:ios)。
   古いビルドのアプリが同じ Metro につながると、JS 側だけ新しくなり「Native module ... is not registered」で落ちる(3-5a、problem P-019)
+  app.json の plugins やネイティブの設定を変えたときは、先に `npx expo prebuild --platform ios --clean` を行ってから作り直す(既存の ios/ があると expo run:ios は設定を反映せず、古い ios/ のままビルドされる。2026-12-08 追加。problem P-204)
 - React Native の Modal は使わない(iOS では別ウィンドウに描画され Maestro から見えない。3-1 で確認)。重ねる表示は同じ画面内の View で作る
 - ドラムロールは画面に常時並べず、行をタップすると下から出る形にする(スクロールとの取り合い・小さい画面対策。P-014)
 - iOS のカレンダーは表示中の日を再タップしても選択にならない。開いた時点の日付を選択済みにして、選んだ日を大きく表示する
