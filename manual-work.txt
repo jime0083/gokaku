@@ -229,11 +229,14 @@ Work 15: シミュレータでのアプリ全体の通し確認(problem P-194)
 =====================================
 Work 16: Firebase で Google ログインを有効にする(problem P-203)
 =====================================
-[ ] 状態: 未着手(手順は 3-11a の検証の結果で確定させる)
+[ ] 状態: 未着手(手順は 3-11a の結果で確定。2026-12-07)
 目的: Google ログインを使えるようにする
-内容(案。3-11a の後で Claude が確定させる):
-  1. Firebase コンソールのプロジェクト gokakuwatch → Authentication → Sign-in method で「Google」を有効にする
-  2. アカウントの扱いの設定(同じメールのアカウントをまとめる)を、3-11a で決めた内容にする
-  3. GoogleService-Info.plist を取り直す(Google を有効にすると CLIENT_ID・REVERSED_CLIENT_ID が入る)。置き場所はこれまでと同じ(チャットには貼らない)
-最終ライン: 3-11 の実装の前
+内容:
+  1. Firebase コンソールでプロジェクト gokakuwatch(ID: syuchyuchyu)を開き、Authentication → Sign-in method → 「新しいプロバイダを追加」→「Google」を選び、「有効にする」をオンにして保存する
+     - プロジェクトのサポートメールの選択を求められたら、akito14140099@gmail.com を選ぶ(求められるかは未確認)
+  2. Authentication → 設定(Settings)で、「ユーザー アカウントのリンク」が「同じメールアドレスを使用するアカウントをリンクする」になっていることだけ確かめる(既定の設定。変えない。画面の場所は未確認)
+  3. プロジェクトの設定 → iOS アプリ(com.jime0083.gokakuwatch)から GoogleService-Info.plist をダウンロードし直し、/Users/jime0083/gokaku/GoogleService-Info.plist を置き換える(Google を有効にすると CLIENT_ID・REVERSED_CLIENT_ID が入る。チャットには貼らない。gitignore 済み)
+  4. 終わったら Claude に「W16完了」と伝える(Claude が plist に CLIENT_ID・REVERSED_CLIENT_ID があることだけを確かめる。中身は表示しない)
+  ※ URL スキームは設定プラグインが自動で足すので、Xcode での手作業は要らない(3-11a で確認)
+最終ライン: 3-11b 開始前
 

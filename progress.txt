@@ -430,10 +430,31 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 初回起動画面に「はじめる」と説明だけが出て、Apple のログインの部品がない画面テスト (2) 外したコードがほかから使われていないことの確認(typecheck・lint・grep) (3) 「OK、登録する」の流れの既存のテストが PASS (4) npm test・typecheck・lint・npm run e2e(2機種) (5) W15 のチェック表の初回起動画面の項目を更新
     ※完了(2026-12-07): review PASS。index.tsx を説明と「はじめる」だけにし(ログイン済みの起動の再開の判定は残す)、accountRegistrationCheck・signOutCurrentUser と関連テストを削除。launchScreen.test.tsx(Apple の部品がないこと)を追加、修正前で RED。npm test 2173件・test:rules 624件・npm run e2e は2機種で緑(SE の2件は高負荷・OS のダイアログで落ち、単独の再実行で PASS)
 
-[ ] 3-11a 検証: Google ログインの部品と、Google・Apple のアカウントのまとめ方(problem P-203)  ※調査・検証タスク・1時間以内
+[x] 3-11a 検証: Google ログインの部品と、Google・Apple のアカウントのまとめ方(problem P-203)  ※調査・検証タスク・1時間以内
     ※2026-12-07 ユーザー決定(requirements 4-1 のログインの方法)。新しいネイティブ部品を初めて使うため、作る前に制約を確かめる
     内容: React Native Firebase と組み合わせて使う Google ログインのライブラリ(例: @react-native-google-signin/google-signin。Expo の開発ビルドの設定プラグインがあるか)を選び、(1) シミュレータで Google アカウントでログインできるか (2) Firebase Auth Emulator(demo-gokaku)でそのログインが通るか(本物の Google の ID トークンが要るか・iOS のクライアント ID の扱い・本番の設定が混ざらないか) (3) Firebase の「同じメールのアカウントをまとめる」設定と、Google と Apple のまとめ方(account-exists-with-different-credential の扱い・linkWithCredential・乗っ取りを防ぐ本人確認)が Emulator で再現できるか (4) Google の再認証と連携の解除(revokeAccess)の方法 (5) Maestro から Google のログイン画面を操作できるか(できなければ E2E の扱い) を確かめる。必要な手動作業(Firebase コンソール・Google Cloud のクライアント ID・plist の取り直し)を洗い出す。コードは変えない
     完了条件: (1) 上の5点の結果と根拠 (2) ライブラリの選定理由と導入の手順・アプリの作り直しの要否 (3) 手動作業の一覧 (4) まとめ方の画面・手順の案とユーザーに確認すべき点
+    ※完了(2026-12-07): 調査レビュー PASS(1・2回目 FAIL: まとめ方の結論の一般化、requirements と problem の食い違い)。結果は problem.txt P-203 と requirements 4-1 のとおり
+
+[ ] 3-11b Google ログインの部品の導入とログインの処理(画面には未接続)(problem P-203)  【セキュリティ確認】
+    ※開始前確認: W16 完了(本番の plist に CLIENT_ID・REVERSED_CLIENT_ID が入っていること)
+    内容: @react-native-google-signin/google-signin(無料版)を入れ、設定プラグインを app.json に足す(RNFirebase 26 系との組み合わせで iosDependencyManager・ios.disableSPM が要るかを確かめる)。開発用の config/GoogleService-Info.emulator.plist にも Google の iOS クライアント ID(秘密情報ではない)を入れ、開発ビルドでも Google のログイン画面が出るようにする(Firebase は今までどおり Emulator)。appleSignIn.ts にならって Google でログインして Firebase Auth に入る処理(googleSignIn.ts)を作る(キャンセル・失敗・通信できないの区別)。画面には接続しない
+    完了条件: (1) ログインの処理のユニットテスト(成功・キャンセル・失敗・通信できない) (2) Auth Emulator で Google の credential のログインが通るテスト (3) 本番の plist・本番の設定が開発ビルドに混ざらないことの確認 (4) アプリを作り直してシミュレータで起動できる (5) npm test・typecheck・lint
+
+[ ] 3-11c 「OK、登録する」で Google と Apple を選べるようにする(problem P-203・requirements 4-1)
+    ※開始前確認: 3-11b 完了
+    内容: ペース確認の「OK、登録する」を押すと、同じ画面の上に「ログインして登録する」を重ね(Modal は使わない)、上に「Googleでログイン」、下に Apple 公式の「Appleでサインイン」を並べる。registerGoalFlow を、選んだ方法でログインしてから今までの保存の流れに進む形にする(他アカウントの消去・登録済みの確認・失敗の表示は今までどおり)
+    完了条件: (1) 重ねた表示に2つのボタンが出て、閉じる・キャンセルで元の画面に戻る画面テスト (2) Google・Apple それぞれで登録まで進むつなぎのテスト(renderApp) (3) 失敗・通信できないの表示のテスト (4) E2E は「ログインして登録する」の表示まで確かめる形に直す (5) npm test・typecheck・lint
+
+[ ] 3-11d 同じメールのアカウントをまとめる案内(problem P-203・requirements 4-1)  【セキュリティ確認】
+    ※開始前確認: 3-11c 完了
+    内容: ログインが account-exists-with-different-credential になったら、requirements 4-1 の案内(文言・ボタン)を重ねて表示し、もう片方で本人確認のログインが通ったら最初のログインの credential を linkWithCredential でつなぐ。「やめる」は何もせず戻る。つなぐのに失敗したら決まった文言。Emulator はこの区別を再現しないため、エラーを返す作り物で画面テストを書き、本番の動きは W12 に手順を足す
+    完了条件: (1) Google → 案内 → Apple の本人確認 → つなぐ、のテスト (2) 逆向きの案内のテスト (3) やめる・失敗のテスト (4) 本人確認のログインが別の人(別のメール・uid)だったときにつながないテスト (5) npm test・typecheck・lint、W12 への手順の追記
+
+[ ] 3-11e Google でログインした人のアカウント削除(problem P-203・requirements 4-1・4-7)  【セキュリティ確認】
+    ※開始前確認: 3-11b 完了
+    内容: アカウント削除の本人確認を、ログインに使った方法(Google・Apple。両方つながっている場合の扱いは requirements に従い、不明なら止まって確認)で行う。Google の人は reauthenticateWithCredential で本人確認し、削除のときに GoogleSignin.revokeAccess() で連携を解除する(Apple の revokeToken と同じ位置)。ログアウトでは Google のサインアウトも行う
+    完了条件: (1) Google の人の削除で Google の本人確認・連携の解除が呼ばれるテスト (2) Apple の人の削除は今までどおりのテスト (3) 本人確認のキャンセル・失敗のテスト (4) ログアウトで Google のサインアウトが呼ばれるテスト (5) npm test・typecheck・lint
 
 =====================================
 Phase 4: 課金
