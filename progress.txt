@@ -453,7 +453,7 @@ Phase 3: オンボーディング・認証
 
 [ ] 3-11e Google でログインした人のアカウント削除(problem P-203・requirements 4-1・4-7)  【セキュリティ確認】
     ※開始前確認: 3-11b 完了
-    内容: アカウント削除の本人確認を、ログインに使った方法(Google・Apple。両方つながっている場合の扱いは requirements に従い、不明なら止まって確認)で行う。Google の人は reauthenticateWithCredential で本人確認し、削除のときに GoogleSignin.revokeAccess() で連携を解除する(Apple の revokeToken と同じ位置)。ログアウトでは Google のサインアウトも行う
+    内容: アカウント削除の本人確認を、ログインに使った方法(Google・Apple。両方つながっている場合は両方のボタンを出してどちらかで確かめ、削除のときは両方の連携を解除する。requirements 4-1 の 2026-12-07 決定)で行う。Google の人は reauthenticateWithCredential で本人確認し、削除のときに GoogleSignin.revokeAccess() で連携を解除する(Apple の revokeToken と同じ位置)。ログアウトでは Google のサインアウトも行う
     完了条件: (1) Google の人の削除で Google の本人確認・連携の解除が呼ばれるテスト (2) Apple の人の削除は今までどおりのテスト (3) 本人確認のキャンセル・失敗のテスト (4) ログアウトで Google のサインアウトが呼ばれるテスト (5) npm test・typecheck・lint
 
 =====================================
