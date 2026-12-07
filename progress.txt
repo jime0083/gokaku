@@ -442,10 +442,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) ログインの処理のユニットテスト(成功・キャンセル・失敗・通信できない) (2) Auth Emulator で Google の credential のログインが通るテスト (3) 本番の plist・本番の設定が開発ビルドに混ざらないことの確認 (4) アプリを作り直してシミュレータで起動できる (5) npm test・typecheck・lint
     ※完了(2026-12-07): review・security とも PASS。@react-native-google-signin/google-signin 17.0.0(MIT)を app.json のプラグインに追加(iosDependencyManager・disableSPM は不要)。開発用 plist に CLIENT_ID・REVERSED_CLIENT_ID(公開の識別子)を写した。googleSignIn.ts(キャンセル・失敗・通信不可)と Emulator の credential ログインのテスト。作り直した .app は demo-gokaku。npm test 2183件・test:functions 1910件
 
-[ ] 3-11c 「OK、登録する」で Google と Apple を選べるようにする(problem P-203・requirements 4-1)
+[x] 3-11c 「OK、登録する」で Google と Apple を選べるようにする(problem P-203・requirements 4-1)
     ※開始前確認: 3-11b 完了
     内容: ペース確認の「OK、登録する」を押すと、同じ画面の上に「ログインして登録する」を重ね(Modal は使わない)、上に「Googleでログイン」、下に Apple 公式の「Appleでサインイン」を並べる。registerGoalFlow を、選んだ方法でログインしてから今までの保存の流れに進む形にする(他アカウントの消去・登録済みの確認・失敗の表示は今までどおり)
     完了条件: (1) 重ねた表示に2つのボタンが出て、閉じる・キャンセルで元の画面に戻る画面テスト (2) Google・Apple それぞれで登録まで進むつなぎのテスト(renderApp) (3) 失敗・通信できないの表示のテスト (4) E2E は「ログインして登録する」の表示まで確かめる形に直す (5) npm test・typecheck・lint
+    ※完了(2026-12-07): review PASS。pace.tsx で「OK、登録する」→「ログインして登録する」(Google・Apple・やめる)を重ねる(ログイン済み・入れ替えは出さない)。registerGoal(draft, now, method)。Google のボタンは自前(GoogleSignInButton。ブランドの決まりの色・公式のロゴ・余白・中央揃え。フォントは太字のシステムフォントで代用、ユーザーに確認)。npm test 2194件、E2E 2機種 PASS
 
 [ ] 3-11d 同じメールのアカウントをまとめる案内(problem P-203・requirements 4-1)  【セキュリティ確認】
     ※開始前確認: 3-11c 完了

@@ -5,6 +5,7 @@ import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import { getCurrentUid } from '@/config/firebase';
 import { signInWithApple } from '@/features/account/appleSignIn';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
+import { signInWithGoogle } from '@/features/account/googleSignIn';
 import {
   loadSubscriptionSession, subscribeSubscriptionAuth,
 } from '@/features/billing/subscriptionRepository';
@@ -68,10 +69,15 @@ jest.mock('@/features/xLink/relinkIntentStorage', () => ({
   saveRelinkIntent: jest.fn(async () => {}),
   clearRelinkIntent: jest.fn(async () => {}),
 }));
-// signInWithApple だけを置き換え、エラークラスは本物のまま使う(register.test.tsx と同じ理由)
+// signInWithApple・signInWithGoogle だけを置き換え、エラークラスは本物のまま使う
+// (register.test.tsx と同じ理由)
 jest.mock('@/features/account/appleSignIn', () => ({
   ...jest.requireActual('@/features/account/appleSignIn'),
   signInWithApple: jest.fn(),
+}));
+jest.mock('@/features/account/googleSignIn', () => ({
+  ...jest.requireActual('@/features/account/googleSignIn'),
+  signInWithGoogle: jest.fn(),
 }));
 jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
 jest.mock('@/features/goals/goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
@@ -171,6 +177,10 @@ beforeEach(() => {
     switchAuthUid(UID);
     return { uid: UID };
   });
+  jest.mocked(signInWithGoogle).mockImplementation(async () => {
+    switchAuthUid(UID);
+    return { uid: UID };
+  });
   jest.mocked(fetchHomeData).mockResolvedValue({ status: 'ok', data: home });
   jest.mocked(xLinkApi.getPending).mockResolvedValue({ pending: null });
 });
@@ -217,6 +227,18 @@ async function confirmDailyTimeAndReachPace(): Promise<void> {
   await waitFor(() => screen.getByTestId('pace-register-button'));
 }
 
+/**
+ * requirements 4-1「ログインの方法」(2026-12-07。problem P-203)。未ログインで「OK、登録する」を
+ * 押すと「ログインして登録する」が重なって表示される(3-11c)。選んだ方法のボタンを押して登録を進める
+ */
+async function pressRegisterButton(method: 'google' | 'apple' = 'apple') {
+  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await waitFor(() => screen.getByTestId('pace-login-picker'));
+  await fireEvent.press(
+    screen.getByTestId(method === 'google' ? 'pace-login-google-button' : 'pace-login-apple-button'),
+  );
+}
+
 describe('受験ルート: 初回起動 → オンボーディング → ペース確認 →「OK、登録する」', () => {
   it('契約切れ(locked)は課金画面に留まる', async () => {
     sessionAfterRegistration('locked');
@@ -244,7 +266,7 @@ describe('受験ルート: 初回起動 → オンボーディング → ペー�
       '目標勉強時間: 1,800時間',
     );
 
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await pressRegisterButton('apple');
 
     await waitFor(() => expect(result.getPathname()).toBe('/paywall'));
     expect(signInWithApple).toHaveBeenCalledTimes(1);
@@ -273,9 +295,11 @@ describe('受験ルート: 初回起動 → オンボーディング → ペー�
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 
     await confirmDailyTimeAndReachPace();
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await pressRegisterButton('google');
 
     await waitFor(() => expect(result.getPathname()).toBe('/home'));
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(signInWithApple).not.toHaveBeenCalled();
     expect((await loadOnboardingDraft()).university).toBe('');
   });
 });
@@ -301,7 +325,7 @@ describe('資格ルート(一覧から選ぶ): 初回起動 → オンボーデ�
       '目標勉強時間: 100時間',
     );
 
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await pressRegisterButton('apple');
 
     await waitFor(() => expect(result.getPathname()).toBe('/x-link'));
     expect(signInWithApple).toHaveBeenCalledTimes(1);

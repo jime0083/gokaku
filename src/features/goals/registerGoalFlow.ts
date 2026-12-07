@@ -1,16 +1,19 @@
 /**
- * 「OK、登録する」からの登録の流れ(3-5c-2。requirements 4-1「ログイン後のデータの作成とデバイストークン」・
- * 4-5「登録〜X連携」の 1)。ペース確認画面(src/app/onboarding/pace.tsx)がこの関数だけを呼ぶ。
+ * 「OK、登録する」からの登録の流れ(3-5c-2・3-11c。requirements 4-1「ログイン後のデータの作成とデバイストークン」・
+ * 「ログインの方法」(2026-12-07。problem P-203)・4-5「登録〜X連携」の 1)。
+ * ペース確認画面(src/app/onboarding/pace.tsx)がこの関数だけを呼ぶ。
  *
- * 順序: Sign in with Apple(すでにログイン中なら飛ばす)→ users/{uid} の作成(ensureUserDocument)
+ * 順序: 選んだ方法(method。google/apple)でログイン(すでにログイン中なら飛ばす)
+ * → users/{uid} の作成(ensureUserDocument)
  * → 目標の保存(saveGoal。成功したら一時保存(3-1)も saveGoal が消す)→ デバイストークンの発行(ensureDeviceToken)。
  *
  * 失敗時の扱い(requirements 4-5, 2026-11-23 決定): 入力(一時保存)は消さず、ログインした状態のまま返す。
- * そのため、もう一度呼ぶと(uid が既にある)Apple のログインを飛ばして ensureUserDocument からやり直す
+ * そのため、もう一度呼ぶと(uid が既にある)ログインを飛ばして ensureUserDocument からやり直す
  *
  * 表示文言の振り分け:
- * - Sign in with Apple のキャンセル・失敗・通信不可は signInWithApple(appleSignIn.ts)のエラークラスの
- *   ままにする(画面側(3-5b-2 の index.tsx と同じ扱い): キャンセルは無表示、ほかは error.message を表示)
+ * - ログイン(signInWithGoogle・signInWithApple)のキャンセル・失敗・通信不可は、それぞれの
+ *   エラークラスのままにする(画面側(pace.tsx): キャンセルは無表示、ほかは error.message を表示。
+ *   Google・Apple とも requirements 4-1 により文言は同じ)
  * - 目標の保存(saveGoal。Firestore のトランザクション)の失敗のうち、ActiveGoalAlreadyExistsError
  *   (ログインした Apple アカウントに登録済みの目標があった)はラップせずそのまま投げる。
  *   saveGoal は書き込み前に例外を投げるため、新規の保存で既存の目標を上書きすることはない。
@@ -44,6 +47,7 @@ import { getCurrentUid } from '@/config/firebase';
 import { signInWithApple } from '@/features/account/appleSignIn';
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
+import { signInWithGoogle } from '@/features/account/googleSignIn';
 import { purgeForeignLocalAccountData } from '@/features/account/localAccountData';
 import { purgeForeignNativeAccountData } from '@/features/account/nativeAccountPurge';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
@@ -60,8 +64,11 @@ export const REGISTER_COMMUNICATION_ERROR = '通信できませんでした。�
 export const REGISTER_DATE_ERROR = '登録できませんでした。端末の日付と時刻が正しいか確認してください';
 export const REGISTER_OTHER_ERROR = '登録できませんでした。時間をおいてもう一度お試しください';
 
+/** requirements 4-1「ログインの方法」(2026-12-07。problem P-203)で選べる2つの方法 */
+export type SignInMethod = 'google' | 'apple';
+
 /**
- * Sign in with Apple より後(users/{uid} の作成・目標の保存)で起きた失敗(requirements 4-5)。
+ * ログインより後(users/{uid} の作成・目標の保存)で起きた失敗(requirements 4-5)。
  * message はそのまま画面に表示する文言(上の3定数のいずれか)
  */
 export class RegisterGoalError extends Error {
@@ -96,16 +103,21 @@ function isEnsureUserDocumentCommunicationFailure(error: unknown): boolean {
   return code === 'unknown';
 }
 
+/** 選んだ方法(method)でログインする(signInWithGoogle・signInWithApple のどちらかを呼ぶだけ) */
+function performSignIn(method: SignInMethod): Promise<{ uid: string }> {
+  return method === 'google' ? signInWithGoogle() : signInWithApple();
+}
+
 /**
  * 「OK、登録する」を押したときに呼ぶ。すでにログイン中(getCurrentUid がある)なら
- * Sign in with Apple を飛ばす(保存の失敗の後にもう一度呼ばれた場合)。
- * Apple のエラー(AppleSignInCancelledError・AppleSignInFailedError・AppleSignInNetworkError)は
+ * ログイン(method で選んだ方法)を飛ばす(保存の失敗の後にもう一度呼ばれた場合)。
+ * ログインのエラー(GoogleSignInCancelledError・AppleSignInCancelledError 等)は
  * そのまま投げる(呼び出し側の画面が表示を分ける)
  */
-export async function registerGoal(draft: OnboardingDraft, now: number): Promise<void> {
+export async function registerGoal(draft: OnboardingDraft, now: number, method: SignInMethod): Promise<void> {
   let uid = getCurrentUid();
   if (!uid) {
-    const result = await signInWithApple();
+    const result = await performSignIn(method);
     uid = result.uid;
   }
 

@@ -12,6 +12,12 @@ import {
 } from '@/features/account/appleSignIn';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
 import {
+  GoogleSignInCancelledError,
+  GoogleSignInFailedError,
+  GoogleSignInNetworkError,
+  signInWithGoogle,
+} from '@/features/account/googleSignIn';
+import {
   loadSubscriptionSession, subscribeSubscriptionAuth,
 } from '@/features/billing/subscriptionRepository';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
@@ -80,10 +86,15 @@ jest.mock('@/features/xLink/relinkIntentStorage', () => ({
   clearRelinkIntent: jest.fn(async () => {}),
 }));
 
-// signInWithApple だけを置き換え、エラークラスは本物のまま使う(instanceof の一致を保つため。index.tsx のテストと同じ理由)
+// signInWithApple・signInWithGoogle だけを置き換え、エラークラスは本物のまま使う(instanceof の一致を
+// 保つため。index.tsx のテストと同じ理由)
 jest.mock('@/features/account/appleSignIn', () => ({
   ...jest.requireActual('@/features/account/appleSignIn'),
   signInWithApple: jest.fn(),
+}));
+jest.mock('@/features/account/googleSignIn', () => ({
+  ...jest.requireActual('@/features/account/googleSignIn'),
+  signInWithGoogle: jest.fn(),
 }));
 jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
 jest.mock('@/features/goals/goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
@@ -223,6 +234,10 @@ beforeEach(() => {
     switchAuthUid(UID);
     return { uid: UID };
   });
+  jest.mocked(signInWithGoogle).mockImplementation(async () => {
+    switchAuthUid(UID);
+    return { uid: UID };
+  });
   // /home・/x-link へ実際に進めるようになったため(3-5c-3a・P-188)、両画面が
   // 最小限必要とするデータの既定値を用意する
   jest.mocked(fetchHomeData).mockResolvedValue({ status: 'ok', data: home });
@@ -232,13 +247,28 @@ beforeEach(() => {
 afterEach(async () => { await cleanup(); await AsyncStorage.clear(); });
 
 /**
- * 登録済みの目標がある(users/{uid}.activeGoalId がある)Apple アカウントの実際の契約の状態
+ * 登録済みの目標がある(users/{uid}.activeGoalId がある)アカウントの実際の契約の状態
  * (subscriptionRepository.ts の registered は activeGoalId の有無。problem P-189)
  */
 function registeredSession(access: 'allowed' | 'locked', xLinked = false) {
   jest.mocked(loadSubscriptionSession).mockResolvedValue({
     uid: UID, registered: true, xLinked, access,
   });
+}
+
+/**
+ * requirements 4-1「ログインの方法」(2026-12-07。problem P-203)。未ログインで「OK、登録する」を
+ * 押すと「ログインして登録する」が重なって表示される(3-11c)。選んだ方法のボタンを押して登録を
+ * 進める。すでにログイン中(保存の失敗の後のやり直し等)は重ねた表示が出ないため、その場合は
+ * 何もしない(register() が直接呼ばれる)
+ */
+async function pressRegisterButton(method: 'google' | 'apple' = 'apple') {
+  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  if (screen.queryByTestId('pace-login-picker')) {
+    await fireEvent.press(
+      screen.getByTestId(method === 'google' ? 'pace-login-google-button' : 'pace-login-apple-button'),
+    );
+  }
 }
 
 async function openPaceWithDraft() {
@@ -250,13 +280,51 @@ async function openPaceWithDraft() {
 it('新規登録: Apple → users作成 → 保存 → デバイストークン → 一時保存の削除 → 課金画面', async () => {
   await openPaceWithDraft();
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton('apple');
 
   await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
   expect(signInWithApple).toHaveBeenCalledTimes(1);
+  expect(signInWithGoogle).not.toHaveBeenCalled();
   expect(createEnsureUserDocumentDeps().callEnsureUserAccount).toBeDefined();
   expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
   expect((await loadOnboardingDraft()).university).toBe('');
+});
+
+it('新規登録: Google → users作成 → 保存 → デバイストークン → 一時保存の削除 → 課金画面', async () => {
+  await openPaceWithDraft();
+
+  await pressRegisterButton('google');
+
+  await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
+  expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+  expect(signInWithApple).not.toHaveBeenCalled();
+  expect(createEnsureUserDocumentDeps().callEnsureUserAccount).toBeDefined();
+  expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+  expect((await loadOnboardingDraft()).university).toBe('');
+});
+
+/**
+ * requirements 4-1(2026-12-07。problem P-203): 「OK、登録する」を押すと「ログインして登録する」が
+ * 重なり、「Googleでログイン」「Appleでサインイン」「やめる」が見える。「やめる」は何もせず
+ * ペース確認に戻る(3-11c)
+ */
+it('「OK、登録する」を押すと「ログインして登録する」が重なり、「やめる」で何もせず元に戻る', async () => {
+  await openPaceWithDraft();
+
+  await fireEvent.press(screen.getByTestId('pace-register-button'));
+
+  await waitFor(() => screen.getByTestId('pace-login-picker'));
+  expect(screen.getByTestId('pace-login-google-button')).toBeTruthy();
+  expect(screen.getByTestId('pace-login-apple-button')).toBeTruthy();
+  expect(screen.getByTestId('pace-login-cancel-button')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('pace-login-cancel-button'));
+
+  expect(screen.queryByTestId('pace-login-picker')).toBeNull();
+  expect(screen.getByTestId('pace-question-text')).toBeTruthy();
+  expect(signInWithApple).not.toHaveBeenCalled();
+  expect(signInWithGoogle).not.toHaveBeenCalled();
+  expect(result?.getPathname()).toBe('/onboarding/pace');
 });
 
 it('処理中はボタンを押せない(戻る・登録ボタンとも disabled)', async () => {
@@ -269,13 +337,17 @@ it('処理中はボタンを押せない(戻る・登録ボタンとも disabled
     return { uid: UID };
   });
 
+  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await waitFor(() => screen.getByTestId('pace-login-apple-button'));
+
   let firstPress!: Promise<void>;
   await act(async () => {
-    firstPress = fireEvent.press(screen.getByTestId('pace-register-button'));
+    firstPress = fireEvent.press(screen.getByTestId('pace-login-apple-button'));
   });
   try {
     await waitFor(() => expect(screen.getByTestId('pace-register-button')).toBeDisabled());
     expect(screen.getByTestId('pace-fix-button')).toBeDisabled();
+    expect(screen.queryByTestId('pace-login-picker')).toBeNull();
     await fireEvent.press(screen.getByTestId('pace-register-button'));
     expect(signInWithApple).toHaveBeenCalledTimes(1);
   } finally {
@@ -287,7 +359,17 @@ it('Apple のキャンセルは何も表示しない', async () => {
   await openPaceWithDraft();
   jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton('apple');
+
+  expect(screen.queryByTestId('pace-replacement-error')).toBeNull();
+  expect(screen.getByTestId('pace-question-text')).toBeTruthy();
+});
+
+it('Google のキャンセルは何も表示しない', async () => {
+  await openPaceWithDraft();
+  jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInCancelledError());
+
+  await pressRegisterButton('google');
 
   expect(screen.queryByTestId('pace-replacement-error')).toBeNull();
   expect(screen.getByTestId('pace-question-text')).toBeTruthy();
@@ -297,7 +379,18 @@ it('Apple の失敗は「ログインできませんでした。時間をおい�
   await openPaceWithDraft();
   jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInFailedError(new Error('native failure')));
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton('apple');
+
+  await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
+    'ログインできませんでした。時間をおいてもう一度お試しください',
+  ));
+});
+
+it('Google の失敗は「ログインできませんでした。時間をおいてもう一度お試しください」', async () => {
+  await openPaceWithDraft();
+  jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInFailedError(new Error('native failure')));
+
+  await pressRegisterButton('google');
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     'ログインできませんでした。時間をおいてもう一度お試しください',
@@ -308,7 +401,18 @@ it('Apple の通信不可は「通信できませんでした。電波の良い�
   await openPaceWithDraft();
   jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInNetworkError(new Error('offline')));
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton('apple');
+
+  await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
+    '通信できませんでした。電波の良い場所で再度お試しください',
+  ));
+});
+
+it('Google の通信不可は「通信できませんでした。電波の良い場所で再度お試しください」', async () => {
+  await openPaceWithDraft();
+  jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInNetworkError(new Error('offline')));
+
+  await pressRegisterButton('google');
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '通信できませんでした。電波の良い場所で再度お試しください',
@@ -326,7 +430,7 @@ it('保存の失敗(通信できない。users作成がFunctionsのunavailable�
     }),
   });
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '通信できませんでした。電波の良い場所で再度お試しください',
@@ -344,7 +448,7 @@ it('保存の失敗(通信できない。users作成がFunctionsのunknownで失
     }),
   });
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '通信できませんでした。電波の良い場所で再度お試しください',
@@ -360,7 +464,7 @@ it('保存の失敗(users作成がサーバーの業務上の拒否で失敗。f
     }),
   });
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '登録できませんでした。時間をおいてもう一度お試しください',
@@ -374,7 +478,7 @@ it('保存の失敗(端末の日付・時刻のずれ)は専用の文言、入�
     rejectWith: Object.assign(new Error('rejected'), { code: 'firestore/permission-denied' }),
   }) as never);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '登録できませんでした。端末の日付と時刻が正しいか確認してください',
@@ -415,7 +519,7 @@ it('保存の失敗(既に登録済みの目標がある)は確認を表示し�
   deps.goals['existing-goal'] = { status: 'active' };
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
   expect(screen.getByText('この Apple アカウントは登録済みです')).toBeTruthy();
@@ -444,7 +548,7 @@ it('「入れ替える」で目標が入れ替わり、前の目標(existing-goa
   jest.mocked(fetchActiveGoalId).mockResolvedValue('existing-goal');
   wireReplaceGoalToCore(deps);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
   await fireEvent.press(screen.getByTestId('pace-conflict-replace'));
 
@@ -474,7 +578,7 @@ it('「入れ替える」で契約が有効(allowed)なら課金画面に留ま�
   jest.mocked(fetchActiveGoalId).mockResolvedValue('existing-goal');
   wireReplaceGoalToCore(deps);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
   await fireEvent.press(screen.getByTestId('pace-conflict-replace'));
 
@@ -491,7 +595,7 @@ it('入れ替えの失敗(通信できない・端末の日付・そのほか)�
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
   jest.mocked(fetchActiveGoalId).mockResolvedValue('existing-goal');
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
 
   jest.mocked(replaceGoal).mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'firestore/unavailable' }));
@@ -534,7 +638,7 @@ it('処理中は「入れ替える」「今の目標のまま続ける」とも�
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
   jest.mocked(fetchActiveGoalId).mockResolvedValue('existing-goal');
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
 
   let release!: () => void;
@@ -563,7 +667,7 @@ it('「今の目標のまま続ける」で一時保存が消え、デバイス�
   deps.goals['existing-goal'] = { status: 'active' };
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
   await fireEvent.press(screen.getByTestId('pace-conflict-keep'));
 
@@ -593,7 +697,7 @@ it.each([
   deps.goals['existing-goal'] = { status: 'active' };
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => screen.getByTestId('pace-conflict-dialog'));
   await fireEvent.press(screen.getByTestId('pace-conflict-keep'));
 
@@ -607,14 +711,14 @@ it('保存の失敗の後にもう一度押すと Apple を飛ばして保存か
     rejectWith: Object.assign(new Error('rejected'), { code: 'firestore/permission-denied' }),
   }) as never);
 
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
   await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
     '登録できませんでした。端末の日付と時刻が正しいか確認してください',
   ));
   expect(signInWithApple).toHaveBeenCalledTimes(1);
 
   jest.mocked(createGoalFirestoreDeps).mockReturnValue(fakeGoalFirestoreDeps() as never);
-  await fireEvent.press(screen.getByTestId('pace-register-button'));
+  await pressRegisterButton();
 
   await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
   // 2回目は Apple を呼ばない(すでにログイン中)
@@ -649,9 +753,12 @@ describe('3-5c-3b 「OK、登録する」の処理中は契約切れでも課金
       }),
     });
 
+    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await waitFor(() => screen.getByTestId('pace-login-apple-button'));
+
     let press!: Promise<void>;
     await act(async () => {
-      press = fireEvent.press(screen.getByTestId('pace-register-button'));
+      press = fireEvent.press(screen.getByTestId('pace-login-apple-button'));
     });
     try {
       await waitFor(() => expect(loadSubscriptionSession).toHaveBeenCalledWith(UID, expect.any(Number)));
@@ -674,7 +781,7 @@ describe('3-5c-3b 「OK、登録する」の処理中は契約切れでも課金
       }) as never)
       .mockReturnValue(existingGoalDeps() as never);
 
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await pressRegisterButton();
     await waitFor(() => expect(screen.getByTestId('pace-replacement-error')).toHaveTextContent(
       '通信できませんでした。電波の良い場所で再度お試しください',
     ));
@@ -695,7 +802,7 @@ describe('3-5c-3b 「OK、登録する」の処理中は契約切れでも課金
       rejectWith: Object.assign(new Error('offline'), { code: 'firestore/unavailable' }),
     }) as never);
 
-    await fireEvent.press(screen.getByTestId('pace-register-button'));
+    await pressRegisterButton();
     await waitFor(() => screen.getByTestId('pace-replacement-error'));
     await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
     expect(result?.getPathname()).toBe('/onboarding/pace');

@@ -95,10 +95,10 @@ jest.mock('expo-notifications', () => ({
 jest.mock('expo-iap', () => ({ showManageSubscriptionsIOS: jest.fn().mockResolvedValue([]) }));
 
 // expo-apple-authentication はネイティブの認証 UI・公式ボタン(ASAuthorizationAppleIDButton)を
-// 提供するため、Jest 環境ではそのままレンダリング・呼び出しできない。初回起動画面(index.tsx。3-5b-2)が
-// 常にこのモジュールを使うため、全テストで共通の最小モックに差し替える(ボタンは testID・onPress を
-// そのまま伝える Pressable にする)。signInAsync 等の挙動を確かめるテスト(appleSignIn.test.ts 等)は
-// 個別にさらに上書きする
+// 提供するため、Jest 環境ではそのままレンダリング・呼び出しできない。ペース確認の「ログインして
+// 登録する」の重ねた表示(pace.tsx。3-11c)が常にこのモジュールを使うため、全テストで共通の
+// 最小モックに差し替える(ボタンは testID・onPress をそのまま伝える Pressable にする)。
+// signInAsync 等の挙動を確かめるテスト(appleSignIn.test.ts 等)は個別にさらに上書きする
 jest.mock('expo-apple-authentication', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');
@@ -118,5 +118,32 @@ jest.mock('expo-apple-authentication', () => {
     AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
     signInAsync: jest.fn(),
     isAvailableAsync: jest.fn().mockResolvedValue(true),
+  };
+});
+
+// @react-native-google-signin/google-signin はネイティブの認証 UI・公式ボタン(GIDSignInButton)を
+// 提供するため、Jest 環境ではそのままレンダリング・呼び出しできない。ペース確認の「ログインして
+// 登録する」の重ねた表示(pace.tsx。3-11c)が常にこのモジュールを使うため、expo-apple-authentication と
+// 同じ形で全テストで共通の最小モックに差し替える(ボタンは testID・onPress をそのまま伝える
+// Pressable にする)。signIn 等の挙動を確かめるテスト(googleSignIn.test.ts 等)は個別にさらに上書きする
+jest.mock('@react-native-google-signin/google-signin', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require('react');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Pressable, Text } = require('react-native');
+
+  const GoogleSigninButton = ({ testID, onPress, style }: never) =>
+    React.createElement(
+      Pressable,
+      { testID, onPress, style, accessibilityRole: 'button' },
+      React.createElement(Text, null, 'Googleでログイン'),
+    );
+  GoogleSigninButton.Size = { Icon: 0, Standard: 1, Wide: 2 };
+  GoogleSigninButton.Color = { Dark: 'dark', Light: 'light' };
+
+  return {
+    GoogleSignin: { configure: jest.fn(), signIn: jest.fn() },
+    isCancelledResponse: jest.fn(() => false),
+    GoogleSigninButton,
   };
 });

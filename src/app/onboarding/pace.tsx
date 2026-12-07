@@ -6,11 +6,13 @@ import {
   type PaceTotal,
 } from '@shared/index';
 import { useRouter } from 'expo-router';
+import type * as ExpoApple from 'expo-apple-authentication';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { getCurrentUid } from '@/config/firebase';
 import { AppleSignInCancelledError } from '@/features/account/appleSignIn';
+import { GoogleSignInCancelledError } from '@/features/account/googleSignIn';
 import { useRegistrationPaywallHold } from '@/features/billing/SubscriptionBoundary';
 import { submitGoalReplacement, ReplacementMeasuringError, REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
 import {
@@ -19,12 +21,14 @@ import {
   replaceGoalOnConflict,
   REGISTER_COMMUNICATION_ERROR,
   REGISTER_OTHER_ERROR,
+  type SignInMethod,
 } from '@/features/goals/registerGoalFlow';
 import { ActiveGoalAlreadyExistsError } from '@/features/goals/saveGoal';
 import type { GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 
 import { Card } from '@/components/Card';
 import { ErrorText } from '@/components/ErrorText';
+import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { StepScreen } from '@/components/StepScreen';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
@@ -37,6 +41,7 @@ import {
 } from '@/features/onboarding/validation';
 import { settingsPopupStyles } from '@/features/settings/SettingsPopup';
 import { colors } from '@/theme/colors';
+import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
@@ -44,6 +49,9 @@ import { typography } from '@/theme/typography';
 const CONFLICT_TITLE = 'この Apple アカウントは登録済みです';
 const CONFLICT_MESSAGE =
   '今回入力した目標に入れ替えますか？入れ替えると、今の目標の積み上げ時間は引き継がれません(これまでの記録は履歴に残ります)。';
+
+/** requirements 4-1「ログインの方法」(2026-12-07。problem P-203)の文言そのまま */
+const LOGIN_PICKER_TITLE = 'ログインして登録する';
 
 /** 分 → 「○時間○分」(時間は3桁区切り。requirements 4-4, problem P-017) */
 function formatHoursMinutesDisplay(totalMinutes: number): string {
@@ -92,6 +100,13 @@ export default function PaceScreen() {
     releasePaywallHold.current?.();
     releasePaywallHold.current = null;
   }, []);
+  // ログインの方法の選択(requirements 4-1「ログインの方法」。2026-12-07。problem P-203)。
+  // 未ログインで「OK、登録する」を押すと、同じ画面の上に「ログインして登録する」を重ねて表示する
+  // (Modal は使わない)。すでにログイン中(保存の失敗の後のやり直し等)なら表示しない
+  const [loginPickerOpen, setLoginPickerOpen] = useState(false);
+  // 選んだ方法を覚えておく(保存の失敗の後のやり直しでログインを飛ばすときに使う。
+  // 飛ばす場合は値を参照しないため、既定値はどちらでもよい)
+  const signInMethodRef = useRef<SignInMethod>('apple');
   const register = async () => {
     if (registrationLock.current) return;
     registrationLock.current = true; setRegistering(true); setRegistrationError(null);
@@ -104,7 +119,7 @@ export default function PaceScreen() {
         await submitGoalReplacement(replacement, Date.now());
         router.replace('/(tabs)/home');
       } else {
-        await registerGoal(draft, Date.now());
+        await registerGoal(draft, Date.now(), signInMethodRef.current);
         router.replace('/paywall');
       }
     } catch (error) {
@@ -118,13 +133,31 @@ export default function PaceScreen() {
         }
       } else if (replacement) {
         setRegistrationError(error instanceof ReplacementMeasuringError ? error.message : REPLACEMENT_COMMUNICATION_ERROR);
-      } else if (!(error instanceof AppleSignInCancelledError)) {
-        // AppleSignInFailedError・AppleSignInNetworkError・RegisterGoalError は
-        // message が requirements 4-1・4-5 の文言そのもの(cause は画面に出さない)
+      } else if (!(error instanceof AppleSignInCancelledError) && !(error instanceof GoogleSignInCancelledError)) {
+        // AppleSignInFailedError・AppleSignInNetworkError・GoogleSignInFailedError・
+        // GoogleSignInNetworkError・RegisterGoalError は message が requirements 4-1・4-5 の
+        // 文言そのもの(cause は画面に出さない)
         setRegistrationError(error instanceof Error ? error.message : REGISTER_COMMUNICATION_ERROR);
       }
     } finally { registrationLock.current = false; setRegistering(false); }
   };
+  // 「OK、登録する」を押したとき。目標の入れ替え(ログイン済みが前提)・すでにログイン中
+  // (保存の失敗の後のやり直し)はログインの方法を選ばせずそのまま登録に進む。それ以外は
+  // 「ログインして登録する」を重ねて表示し、選んだ方法で register() を呼ぶ
+  const onPressRegister = () => {
+    if (registrationLock.current) return;
+    if (replacement || getCurrentUid()) {
+      void register();
+      return;
+    }
+    setLoginPickerOpen(true);
+  };
+  const chooseLoginMethod = (method: SignInMethod) => {
+    signInMethodRef.current = method;
+    setLoginPickerOpen(false);
+    void register();
+  };
+  const cancelLoginPicker = () => setLoginPickerOpen(false);
   // 「入れ替える」(requirements 4-5)。conflict(record)は replaceGoalOnConflict(submitGoalReplacement)が
   // 書き換える(committedGoalId 等)ため、失敗しても同じ参照を保持して再試行する
   const confirmReplace = async () => {
@@ -198,6 +231,11 @@ export default function PaceScreen() {
     return <View style={styles.root} />;
   }
 
+  // expo-apple-authentication は未搭載ビルドでの起動時クラッシュを避けるため、呼び出す関数・
+  // レンダリングの中でだけ require する(appleSignIn.ts と同じ理由)
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const AppleAuthentication = require('expo-apple-authentication') as typeof ExpoApple;
+
   return (
     <View style={styles.screenWrapper}>
       <StepScreen title="ペース確認" onBack={goBack} showNext={false} backTestID="pace-back-button">
@@ -246,7 +284,7 @@ export default function PaceScreen() {
           <PrimaryButton
             title={registering ? '登録中...' : 'OK、登録する'}
             disabled={registering}
-            onPress={register}
+            onPress={onPressRegister}
             testID="pace-register-button"
           />
           <ErrorText message={registrationError} testID="pace-replacement-error" />
@@ -272,6 +310,34 @@ export default function PaceScreen() {
                 testID="pace-conflict-keep"
                 disabled={conflictBusy}
                 onPress={keepCurrent}
+              />
+            </View>
+          </View>
+        </View>
+      ) : null}
+      {loginPickerOpen ? (
+        <View testID="pace-login-picker" style={settingsPopupStyles.backdrop}>
+          <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
+            <Text style={settingsPopupStyles.title}>{LOGIN_PICKER_TITLE}</Text>
+            <View style={settingsPopupStyles.content}>
+              <GoogleSignInButton
+                testID="pace-login-google-button"
+                style={styles.googleButton}
+                onPress={() => chooseLoginMethod('google')}
+              />
+              <AppleAuthentication.AppleAuthenticationButton
+                testID="pace-login-apple-button"
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={radius.sm}
+                style={styles.appleButton}
+                onPress={() => chooseLoginMethod('apple')}
+              />
+              <PrimaryButton
+                title="やめる"
+                variant="secondary"
+                testID="pace-login-cancel-button"
+                onPress={cancelLoginPicker}
               />
             </View>
           </View>
@@ -327,5 +393,14 @@ const styles = StyleSheet.create({
   },
   spacer: {
     height: spacing.sm,
+  },
+  googleButton: {
+    width: '100%',
+  },
+  // Google・Apple のボタンは幅・高さ・角の丸みをそろえる(2026-12-07 ユーザー指示)。
+  // 高さは GoogleSignInButton の既定(48)に合わせる。角の丸みは radius.sm(cornerRadius で指定)
+  appleButton: {
+    width: '100%',
+    height: 48,
   },
 });

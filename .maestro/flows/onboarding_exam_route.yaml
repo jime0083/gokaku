@@ -1,8 +1,11 @@
 # progress.txt 3-1: オンボーディング(受験ルート)を、ペース確認画面の手前の
 # 1日の最低・努力目標勉強時間の入力画面まで、有効な入力で進められることを確認する。
 # progress.txt 3-3(3-E2E で追加): 続けてペース確認画面の正常系(表示・「修正する」で1日の時間の画面へ戻る)を確認する。
-# 「OK、登録する」の先(Sign in with Apple のシート・Firebase への登録・課金シート)は Maestro では扱えないため
-# 押さない(renderRouter の画面テストで確認済み。3-5c-2・3-5c-3)。
+# progress.txt 3-11c(requirements 4-1。problem P-203): 「OK、登録する」を押すと「ログインして登録する」が
+# 重なって表示され、「Googleでログイン」「Appleでサインイン」「やめる」が見えることまで確認する。
+# Google・Apple のログイン画面(ネイティブの認証 UI)は Maestro では操作できないため、ボタンは押さず
+# 「やめる」で元のペース確認に戻る(その先の Firebase への登録・課金シートは renderRouter の画面テストで
+# 確認済み。3-5c-2・3-5c-3・3-11c)。
 #
 # ドラムロール(@react-native-picker/picker)・カレンダー(@react-native-community/datetimepicker)の
 # 操作方法(problem 調査済み。報告済み):
@@ -223,6 +226,30 @@ appId: ${APP_ID}
     id: "pace-register-button"
     enabled: true
 - takeScreenshot: onboarding_exam_10_pace
+
+# 7b. 「OK、登録する」を押すと「ログインして登録する」が重なる(requirements 4-1。problem P-203。3-11c)。
+#     重ねた表示そのもの(ただの View。testID: pace-login-picker)はアクセシビリティの階層に出ず
+#     id セレクタで判定できない(screen-hierarchy で確認。中のボタン(Pressable・公式ボタン)は出る)ため、
+#     中のボタンの表示で判定する。Google・Apple のログイン画面は Maestro では操作できないため、
+#     ボタンが見えることだけを確認し、押さずに「やめる」で元のペース確認に戻る
+- tapOn:
+    id: "pace-register-button"
+- extendedWaitUntil:
+    visible:
+      id: "pace-login-google-button"
+    timeout: 8000
+- assertVisible:
+    id: "pace-login-apple-button"
+- assertVisible:
+    id: "pace-login-cancel-button"
+- takeScreenshot: onboarding_exam_10b_login_picker
+- tapOn:
+    id: "pace-login-cancel-button"
+- assertNotVisible:
+    id: "pace-login-google-button"
+- assertVisible:
+    id: "pace-question-text"
+
 # 「修正する」で1日の時間の画面に戻る(ステップの順序から戻り先を決める。requirements 4-4)
 - tapOn:
     id: "pace-fix-button"

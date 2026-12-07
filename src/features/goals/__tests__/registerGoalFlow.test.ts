@@ -10,6 +10,12 @@ import {
 } from '@/features/account/appleSignIn';
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
+import {
+  GoogleSignInCancelledError,
+  GoogleSignInFailedError,
+  GoogleSignInNetworkError,
+  signInWithGoogle,
+} from '@/features/account/googleSignIn';
 import { ensureDeviceToken } from '@/features/deviceToken/ensureDeviceToken';
 import { clearOnboardingDraft, ONBOARDING_DRAFT_STORAGE_KEY } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
@@ -32,6 +38,10 @@ jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
 jest.mock('@/features/account/appleSignIn', () => ({
   ...jest.requireActual('@/features/account/appleSignIn'),
   signInWithApple: jest.fn(),
+}));
+jest.mock('@/features/account/googleSignIn', () => ({
+  ...jest.requireActual('@/features/account/googleSignIn'),
+  signInWithGoogle: jest.fn(),
 }));
 jest.mock('@/features/account/ensureUserDocument', () => ({ ensureUserDocument: jest.fn() }));
 jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
@@ -79,9 +89,27 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       return { uid: UID };
     });
 
-    await registerGoal(draft, NOW);
+    await registerGoal(draft, NOW, 'apple');
 
     expect(signInWithApple).toHaveBeenCalledTimes(1);
+    expect(ensureUserDocument).toHaveBeenCalledTimes(1);
+    expect(saveGoal).toHaveBeenCalledWith(
+      { ...fakeFirestoreDeps, clearOnboardingDraft },
+      { uid: UID, draft, now: NOW },
+    );
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('未ログインなら Sign in with Google → users作成 → 保存 → デバイストークンの順に呼ぶ(method=google)', async () => {
+    jest.mocked(signInWithGoogle).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID };
+    });
+
+    await registerGoal(draft, NOW, 'google');
+
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(signInWithApple).not.toHaveBeenCalled();
     expect(ensureUserDocument).toHaveBeenCalledTimes(1);
     expect(saveGoal).toHaveBeenCalledWith(
       { ...fakeFirestoreDeps, clearOnboardingDraft },
@@ -93,9 +121,10 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
   it('すでにログイン中(getCurrentUid がある)なら Sign in with Apple を飛ばす(保存の失敗の後のやり直し)', async () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
 
-    await registerGoal(draft, NOW);
+    await registerGoal(draft, NOW, 'apple');
 
     expect(signInWithApple).not.toHaveBeenCalled();
+    expect(signInWithGoogle).not.toHaveBeenCalled();
     expect(saveGoal).toHaveBeenCalledWith(
       { ...fakeFirestoreDeps, clearOnboardingDraft },
       { uid: UID, draft, now: NOW },
@@ -105,15 +134,31 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
   it('Apple のキャンセルはそのまま投げる(画面側が無表示にする)', async () => {
     jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
 
-    await expect(registerGoal(draft, NOW)).rejects.toBeInstanceOf(AppleSignInCancelledError);
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toBeInstanceOf(AppleSignInCancelledError);
+    expect(ensureUserDocument).not.toHaveBeenCalled();
+  });
+
+  it('Google のキャンセルはそのまま投げる(画面側が無表示にする)', async () => {
+    jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInCancelledError());
+
+    await expect(registerGoal(draft, NOW, 'google')).rejects.toBeInstanceOf(GoogleSignInCancelledError);
     expect(ensureUserDocument).not.toHaveBeenCalled();
   });
 
   it('Apple の失敗はそのまま投げる(message は requirements 4-1 の文言)', async () => {
     jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInFailedError(new Error('native')));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: AppleSignInFailedError,
+      message: 'ログインできませんでした。時間をおいてもう一度お試しください',
+    });
+  });
+
+  it('Google の失敗はそのまま投げる(message は requirements 4-1 の文言)', async () => {
+    jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInFailedError(new Error('native')));
+
+    await expect(registerGoal(draft, NOW, 'google')).rejects.toMatchObject({
+      constructor: GoogleSignInFailedError,
       message: 'ログインできませんでした。時間をおいてもう一度お試しください',
     });
   });
@@ -121,8 +166,17 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
   it('Apple の通信不可はそのまま投げる(message は requirements 4-1 の文言)', async () => {
     jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInNetworkError(new Error('offline')));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: AppleSignInNetworkError,
+      message: '通信できませんでした。電波の良い場所で再度お試しください',
+    });
+  });
+
+  it('Google の通信不可はそのまま投げる(message は requirements 4-1 の文言)', async () => {
+    jest.mocked(signInWithGoogle).mockRejectedValue(new GoogleSignInNetworkError(new Error('offline')));
+
+    await expect(registerGoal(draft, NOW, 'google')).rejects.toMatchObject({
+      constructor: GoogleSignInNetworkError,
       message: '通信できませんでした。電波の良い場所で再度お試しください',
     });
   });
@@ -135,7 +189,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       // functions/ios/RNFBFunctions/RNFBFunctionsCallHandler.swift の mapFunctionsErrorCode で確認)
       jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('offline'), { code }));
 
-      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
         constructor: RegisterGoalError,
         message: REGISTER_COMMUNICATION_ERROR,
       });
@@ -151,7 +205,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     // の getErrorCodeName が domain 不一致で UNKNOWN にするため。registerGoalFlow.ts 冒頭コメント参照)
     jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('offline'), { code: 'unknown' }));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: RegisterGoalError,
       message: REGISTER_COMMUNICATION_ERROR,
     });
@@ -164,7 +218,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
       jest.mocked(ensureUserDocument).mockRejectedValue(Object.assign(new Error('rejected'), { code }));
 
-      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
         constructor: RegisterGoalError,
         message: REGISTER_OTHER_ERROR,
       });
@@ -176,7 +230,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(ensureUserDocument).mockRejectedValue(new Error('unexpected'));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: RegisterGoalError,
       message: REGISTER_OTHER_ERROR,
     });
@@ -187,7 +241,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(saveGoal).mockRejectedValue(new GoalRejectedByServerError(new Error('permission-denied')));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: RegisterGoalError,
       message: REGISTER_DATE_ERROR,
     });
@@ -197,7 +251,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(saveGoal).mockRejectedValue(new ActiveGoalAlreadyExistsError('existing-goal'));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: ActiveGoalAlreadyExistsError,
       existingGoalId: 'existing-goal',
     });
@@ -211,7 +265,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       // @react-native-firebase/firestore/ios/RNFBFirestore/RNFBFirestoreCommon.m の getCodeAndMessage で確認)
       jest.mocked(saveGoal).mockRejectedValue(Object.assign(new Error('offline'), { code }));
 
-      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
         constructor: RegisterGoalError,
         message: REGISTER_COMMUNICATION_ERROR,
       });
@@ -224,7 +278,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(saveGoal).mockRejectedValue(Object.assign(new Error('offline'), { code: 'firestore/unknown' }));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: RegisterGoalError,
       message: REGISTER_OTHER_ERROR,
     });
@@ -234,7 +288,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(saveGoal).mockRejectedValue(new Error('unexpected'));
 
-    await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+    await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
       constructor: RegisterGoalError,
       message: REGISTER_OTHER_ERROR,
     });
@@ -244,7 +298,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     jest.mocked(getCurrentUid).mockReturnValue(UID);
     jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
 
-    await expect(registerGoal(draft, NOW)).resolves.toBeUndefined();
+    await expect(registerGoal(draft, NOW, 'apple')).resolves.toBeUndefined();
   });
 
   describe('ログイン中のアカウント以外の端末の記録の消去(3-7。problem P-179・P-194)', () => {
@@ -270,7 +324,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
         return { goalId: 'goal-1', goal: {} as never };
       });
 
-      await registerGoal(draft, NOW);
+      await registerGoal(draft, NOW, 'apple');
 
       expect(storedDuringSave).toEqual([session(UID)]);
       expect(await AsyncStorage.getItem('deviceToken:meta:v1')).toBeNull();
@@ -280,7 +334,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
       await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([session(FOREIGN_UID), session()]));
 
-      await registerGoal(draft, NOW);
+      await registerGoal(draft, NOW, 'apple');
 
       expect(await AsyncStorage.getItem('timer:sessions:v1')).toBeNull();
     });
@@ -289,7 +343,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
       await AsyncStorage.setItem(ONBOARDING_DRAFT_STORAGE_KEY, JSON.stringify(INITIAL_ONBOARDING_DRAFT));
 
-      await registerGoal(draft, NOW);
+      await registerGoal(draft, NOW, 'apple');
 
       expect(await AsyncStorage.getItem(ONBOARDING_DRAFT_STORAGE_KEY))
         .toBe(JSON.stringify(INITIAL_ONBOARDING_DRAFT));
@@ -299,7 +353,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
       jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValueOnce(new Error('storage-failed'));
 
-      await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+      await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
         constructor: RegisterGoalError,
         message: REGISTER_OTHER_ERROR,
       });
@@ -322,7 +376,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
           return { status: 'created' };
         });
 
-        await registerGoal(draft, NOW);
+        await registerGoal(draft, NOW, 'apple');
 
         expect(StudySync.purgeForeignAccountData).toHaveBeenCalledTimes(1);
         expect(StudySync.purgeForeignAccountData).toHaveBeenCalledWith(UID);
@@ -333,7 +387,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
         jest.mocked(getCurrentUid).mockReturnValue(UID);
         jest.mocked(StudySync.purgeForeignAccountData).mockRejectedValueOnce(new Error('native-purge-failed'));
 
-        await expect(registerGoal(draft, NOW)).rejects.toMatchObject({
+        await expect(registerGoal(draft, NOW, 'apple')).rejects.toMatchObject({
           constructor: RegisterGoalError,
           message: REGISTER_OTHER_ERROR,
         });
