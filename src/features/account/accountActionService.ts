@@ -17,6 +17,7 @@ import {
 import type { AccountOperationLease } from './accountOperationGate';
 import * as accountRuntime from './accountOperationRuntime';
 import { appleAccountAdapter } from './appleAccountAdapter';
+import { googleAccountAdapter } from './googleAccountAdapter';
 import {
   cleanupLocalAccountData,
   inspectLocalAccountData,
@@ -562,6 +563,73 @@ export function createAccountActionService(
   });
 }
 
+export type AccountSignInMethod = 'google' | 'apple';
+
+/**
+ * requirements 4-1「Google でログインした人のアカウント削除」(3-11e。problem P-203)。
+ * ログインに使った方法を Firebase のユーザーの providerData から判断する。
+ * 両方つながっている場合(providerData に google.com と apple.com の両方がある)は、
+ * 今までどおり Apple の流れのまま扱う(両方つながった人の削除は 3-11e-2 で作る)。
+ */
+export function detectAccountSignInMethod(
+  user: { providerData: readonly { providerId: string }[] },
+): AccountSignInMethod {
+  const providerIds = user.providerData.map((info) => info.providerId);
+  const hasGoogle = providerIds.includes('google.com');
+  const hasApple = providerIds.includes('apple.com');
+  return hasGoogle && !hasApple ? 'google' : 'apple';
+}
+
+/**
+ * アカウント削除の本人確認・連携の解除を、ログインに使った方法に振り分ける(3-11e)。
+ * currentUser が expectedUid と一致しない(すでにログアウト済み等)場合は、これまでと同じく
+ * appleAccountAdapter に委ね、adapter 自身の UID 確認で失敗させる(defaultDeps の挙動を変えない)。
+ */
+export async function reauthenticateAndRevokeByMethod(expectedUid: string): Promise<void> {
+  connectFirebaseEmulatorsIfNeeded();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const authSdk = require('@react-native-firebase/auth') as
+    typeof import('@react-native-firebase/auth');
+  const user = authSdk.getAuth().currentUser;
+  const adapter =
+    user && user.uid === expectedUid && detectAccountSignInMethod(user) === 'google'
+      ? googleAccountAdapter
+      : appleAccountAdapter;
+  await adapter.reauthenticateAndRevoke(expectedUid);
+}
+
+/**
+ * ログアウト・削除時のサインアウト(3-11e)。requirements 3-2「1台の端末で使うアカウントは1つ」のため、
+ * ログインに使った方法(Google のみ・Apple のみ・両方)に関わらず常に GoogleSignin.signOut() も行う
+ * (ログアウト後に Google のログインが端末に残る理由がない)。
+ * GoogleSignin.signOut()(ネイティブの GIDSignIn.signOut)はログインしていなくても常に成功し、
+ * 端末のローカル状態を消すだけ(3-11e 調査済み。ios/Pods/GoogleSignIn/.../GIDSignIn.m)。
+ * 万一失敗しても、Firebase からのサインアウトは止めない(先に Google、続けて Firebase の順で行い、
+ * Google 側の失敗は無視して Firebase のサインアウトへ進む)。
+ */
+export async function signOutCurrentUser(expectedUid: string): Promise<void> {
+  connectFirebaseEmulatorsIfNeeded();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const authSdk = require('@react-native-firebase/auth') as
+    typeof import('@react-native-firebase/auth');
+  const auth = authSdk.getAuth();
+  if (auth.currentUser?.uid !== expectedUid) throw new Error('uid-changed');
+
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const googleSdk = require('@react-native-google-signin/google-signin') as
+    typeof import('@react-native-google-signin/google-signin');
+  try {
+    await googleSdk.GoogleSignin.signOut();
+  } catch {
+    // Google 側のサインアウト失敗は Firebase のサインアウトを止めない(端末のローカル状態の掃除のため)。
+  }
+  if (authSdk.getAuth().currentUser?.uid !== expectedUid) {
+    throw new Error('uid-changed');
+  }
+
+  await authSdk.signOut(auth);
+}
+
 const defaultDeps: AccountActionServiceDeps = {
   store: AsyncStorage,
   getCurrentUid,
@@ -578,18 +646,10 @@ const defaultDeps: AccountActionServiceDeps = {
       typeof import('../timer/studyEventSender');
     return sender.flushStudyEventQueueForAccount(uid, permit);
   },
-  reauthenticateAndRevoke: appleAccountAdapter.reauthenticateAndRevoke,
+  reauthenticateAndRevoke: reauthenticateAndRevokeByMethod,
   authAccountAction: callAccountAction,
   checkDeletionStatus: checkAccountDeletionStatus,
-  signOut: async (uid) => {
-    connectFirebaseEmulatorsIfNeeded();
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const sdk = require('@react-native-firebase/auth') as
-      typeof import('@react-native-firebase/auth');
-    const auth = sdk.getAuth();
-    if (auth.currentUser?.uid !== uid) throw new Error('uid-changed');
-    await sdk.signOut(auth);
-  },
+  signOut: signOutCurrentUser,
 };
 
 /** Construction/import does not load native SDKs or perform production actions. */

@@ -454,11 +454,12 @@ Phase 3: オンボーディング・認証
     完了条件: (1) Google → 案内 → Apple の本人確認 → つなぐ、のテスト (2) 逆向きの案内のテスト (3) やめる・失敗のテスト (4) 本人確認のログインが別の人(別のメール・uid)だったときにつながないテスト (5) npm test・typecheck・lint、W12 への手順の追記
     ※完了(2026-12-08): review・security PASS。review で見つかった P-206(Apple の EMAIL スコープを求めていない)も同時に直した。本人確認の安全の確認は Firebase のユーザーのメールと uid で行う。最初のログインのメールは Apple の応答、無ければ identityToken から読む(案内の出し分けと一致の判定だけに使い、つなぐのは本物の credential)。W12 手順5 に本番の確認(「メールを非公開」の場合は未確認)を追記
 
-[ ] 3-11e Google でログインした人のアカウント削除(problem P-203・requirements 4-1・4-7)  【セキュリティ確認】
+[x] 3-11e Google でログインした人のアカウント削除(problem P-203・requirements 4-1・4-7)  【セキュリティ確認】
     ※開始前確認: 3-11b 完了
     ※2026-12-08: 両方つながったアカウントの削除は 3-11e-2 に分けた(仕様を決めたうえでタスクの大きさの基準に収めるため)
     内容: アカウント削除の本人確認を、ログインに使った方法(Firebase のユーザーの providerData で判断)で行う。Google だけの人は reauthenticateWithCredential で本人確認し、削除のときに GoogleSignin.revokeAccess() で連携を解除する(Apple の revokeToken と同じ位置)。Apple だけの人は今までどおり。ログアウトでは Google のサインアウトも行う
     完了条件: (1) Google の人の削除で Google の本人確認・連携の解除が呼ばれるテスト (2) Apple の人の削除は今までどおりのテスト (3) 本人確認のキャンセル・失敗のテスト (4) ログアウトで Google のサインアウトが呼ばれるテスト (5) npm test・typecheck・lint
+    ※完了(2026-12-09): review・security PASS。googleAccountAdapter で Google の本人確認・revokeAccess を行い、providerData で Google だけの人を振り分ける(両方つながった人は今までどおり Apple。3-11e-2 で扱う)。ログアウトでは方法にかかわらず GoogleSignin.signOut() を行う(失敗しても Firebase のサインアウトは止めない)。調査: revokeAccess は Google にログインしていなくても成功を返すため、3-11e-2 では「端末に残っているか」を別に確かめる必要がある
 
 [ ] 3-11e-2 Google と Apple の両方がつながったアカウントの削除(problem P-203・requirements 4-1 の 2026-12-08 決定)  【セキュリティ確認】
     ※開始前確認: 3-11e 完了
