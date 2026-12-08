@@ -2977,3 +2977,11 @@
 - 問題内容: expo-apple-authentication は requestedScopes を渡さないと(既定 [])メールを開示しない。Firebase が Apple のアカウントのメールを知るのは identityToken の email だけなので、Apple のアカウントにはメールが入らない。そのため (1) 同じメールの Google でログインしても account-exists-with-different-credential が起きず、黙って別のアカウントができる (2) 起きたとしても本人確認の安全の確認(メールの一致)で必ず止まる。requirements 4-1 の「同じメールアドレスが届いたときは1つのアカウントにまとめる」が実現しない
 - 根拠: node_modules/expo-apple-authentication/src/AppleAuthentication.types.ts 42-46行、@react-native-firebase/auth の AppleAuthProvider.credential の引数(idToken・nonce・fullName だけ)
 - 対応方針: Apple のログインで EMAIL のスコープを求める。安全の確認には、Apple の応答の credential.email(初回だけ返る)ではなく Firebase のユーザーのメール(identityToken から入る)を使う。3-11d の差し戻しで直す
+
+## P-207: assets/fonts/OFL.txt の先頭に著作権の表示(Copyright 2025 The Google Sans Project Authors ...)が入っていない
+- 記録日: 2026-12-09
+- 状態: 原因特定・修正待ち(3-11h の着手前の確認で発見)
+- 発生箇所: assets/fonts/OFL.txt(3-11g でコミット)、assets/fonts/README.md(「google/fonts の本文と同一」「先頭に Copyright ... とある」と記載)
+- 問題内容: google/fonts の ofl/googlesans/OFL.txt は1行目が著作権の表示、2行目が空行で、その後にライセンスの本文が続く。リポジトリの OFL.txt は著作権の表示と空行がなく、本文から始まる(末尾に空行が1つ多い)。本文そのものは一致する(2026-12-09 に diff で確認)。requirements の 2026-12-08 決定は「ライセンスの全文と著作権の表示」をアプリで見せることなので、このまま 3-11h で表示すると著作権の表示が出ない。OFL 1.1 の条件2も、同梱して配るときは著作権の表示とライセンスを含めることを求めている
+- 原因: 3-11g で OFL.txt を作ったときに著作権の表示の行が入らなかった。README は取得元の「先頭に Copyright とある」ことを書いているが、置いたファイルとは照合していなかった(レビューも README の記載とファイルの中身を突き合わせていなかった)。どの取得元から作ったかで差が出たのかは未確認
+- 対応: 3-11h の中で、OFL.txt を google/fonts の ofl/googlesans/OFL.txt と同じ内容(著作権の表示を含む)にし、README の記載を実際のファイルに合わせる。アプリの表示がこのファイルと一致することをテストで確かめる
