@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { getCurrentUid } from '@/config/firebase';
 import { SettingsPopup } from '../SettingsPopup';
+import { GOOGLE_SANS_LICENSE_TEXT } from '../googleSansLicense';
 import { loadSettings, updateSettings } from '../settingsRepository';
 import { openSettingsLink } from '../settingsLinks';
 jest.mock('../settingsRepository', () => ({ loadSettings: jest.fn(), updateSettings: jest.fn() }));
@@ -102,6 +103,18 @@ it.each(['settings-check-toggle', 'settings-x-toggle'])('blocks relink for dirty
   expect(onRelink).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByTestId('settings-x-relink'));
   expect(onRelink).toHaveBeenCalledTimes(1);
+});
+
+it('shows the full license text over the settings popup and closes back to it', async () => {
+  await open();
+  expect(screen.queryByTestId('settings-license-popup')).toBeNull();
+  await fireEvent.press(screen.getByTestId('settings-license'));
+  expect(screen.getByTestId('settings-popup')).toBeTruthy();
+  expect(screen.getByTestId('settings-license-popup')).toBeTruthy();
+  expect(screen.getByTestId('settings-license-text')).toHaveTextContent(GOOGLE_SANS_LICENSE_TEXT.replace(/\n/g, ' '));
+  await fireEvent.press(screen.getByTestId('settings-license-close'));
+  expect(screen.queryByTestId('settings-license-popup')).toBeNull();
+  expect(screen.getByTestId('settings-popup')).toBeTruthy();
 });
 
 it('does not enter relink for a stale loaded UID', async () => {

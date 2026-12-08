@@ -13,12 +13,14 @@ requirements.md 4-1 の 2026-12-08 決定、3-11f の調査結果に基づく)�
 - 公式のブランドガイドライン(https://developers.google.com/identity/branding-guidelines、2026-12-08 取得)
   の「Font」の章で「The button font is Google Sans Medium. To install, first download the
   Google Sans font...」と、Google Fonts からの入手そのものを案内している。
-- ライセンス: SIL Open Font License, Version 1.1。同梱の `OFL.txt` は上の API で取得した本文、および
+- ライセンス: SIL Open Font License, Version 1.1。同梱の `OFL.txt` は
   GitHub の google/fonts リポジトリ(https://raw.githubusercontent.com/google/fonts/main/ofl/googlesans/OFL.txt)
-  の本文と同一。先頭に `Copyright 2025 The Google Sans Project Authors
-  (https://github.com/googlefonts/googlesans)` とあるのみで、Reserved Font Name の明示的な宣言行はない。
+  の内容と完全一致(1行目の `Copyright 2025 The Google Sans Project Authors
+  (https://github.com/googlefonts/googlesans)` と空行を含む)。Reserved Font Name の明示的な宣言行はない。
   OFL 1.1 はフォント単体を商品として売ることを禁止するのみで、アプリに同梱して配布すること・
   字形を削った改変(サブセット化)は禁止していない(3-11f で確認)。
+  (2026-12-09 追記: 3-11g で置いた `OFL.txt` は著作権の表示の1行と空行が欠落し、末尾に余分な空行が
+  1つあった。problem P-207 として記録し、3-11h で google/fonts の原本と完全一致する内容に差し替えた)
 
 ## 絞り方(サブセット化)
 
@@ -47,4 +49,4 @@ requirements.md 4-1 の 2026-12-08 決定、3-11f の調査結果に基づく)�
 | ファイル | 内容 |
 |----------|------|
 | `GoogleSans-Medium-latin.ttf` | 上記のとおり U+0020–007E に絞った Google Sans Medium(アプリに同梱) |
-| `OFL.txt` | SIL Open Font License, Version 1.1 の全文(Google Fonts から取得したものをそのまま同梱。3-11h で設定画面の「ライセンス」から全文を表示する) |
+| `OFL.txt` | SIL Open Font License, Version 1.1 の全文と著作権の表示(google/fonts の原本と完全一致。3-11h で設定画面の「ライセンス」から全文を表示する) |

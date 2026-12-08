@@ -44,6 +44,7 @@ const DEV_ROUTES = [
   'dev-account-spike',
   'dev-firebase-probe',
   'dev-iap-probe',
+  'dev-license-probe',
   'dev-maestro-text-probe',
   'dev-design-tokens',
   'dev-lockscreen-spike',
