@@ -4,7 +4,10 @@ import * as Auth from '@react-native-firebase/auth';
 import { googleAccountAdapter } from '../googleAccountAdapter';
 
 jest.mock('@react-native-google-signin/google-signin', () => ({
-  GoogleSignin: { configure: jest.fn(), signIn: jest.fn(), revokeAccess: jest.fn() },
+  GoogleSignin: {
+    configure: jest.fn(), signIn: jest.fn(), revokeAccess: jest.fn(),
+    hasPreviousSignIn: jest.fn(),
+  },
   isCancelledResponse: jest.fn((response: { type: string }) => response.type === 'cancelled'),
 }));
 jest.mock('@react-native-firebase/auth', () => ({
@@ -229,4 +232,69 @@ it.each([
     .resolves.toBeUndefined();
 
   expect(RNGoogleSignin.GoogleSignin.revokeAccess).toHaveBeenCalled();
+});
+
+/**
+ * requirements 4-1「Apple を選んで本人確認した場合の Google の連携」(2026-12-08。3-11e-2)。
+ */
+describe('revokeIfLinked', () => {
+  beforeEach(() => {
+    jest.mocked(RNGoogleSignin.GoogleSignin.hasPreviousSignIn).mockReturnValue(true);
+  });
+
+  it('端末にログインが残っている場合は configure・signIn を行わず revokeAccess だけ呼ぶ', async () => {
+    await expect(googleAccountAdapter.revokeIfLinked(UID)).resolves.toBeUndefined();
+
+    expect(RNGoogleSignin.GoogleSignin.hasPreviousSignIn).toHaveBeenCalledTimes(1);
+    expect(RNGoogleSignin.GoogleSignin.revokeAccess).toHaveBeenCalledTimes(1);
+    expect(RNGoogleSignin.GoogleSignin.configure).not.toHaveBeenCalled();
+    expect(RNGoogleSignin.GoogleSignin.signIn).not.toHaveBeenCalled();
+    expect(Auth.reauthenticateWithCredential).not.toHaveBeenCalled();
+  });
+
+  it('端末にログインが残っていない場合は何もせず成功する(失敗にしない)', async () => {
+    jest.mocked(RNGoogleSignin.GoogleSignin.hasPreviousSignIn).mockReturnValue(false);
+
+    await expect(googleAccountAdapter.revokeIfLinked(UID)).resolves.toBeUndefined();
+
+    expect(RNGoogleSignin.GoogleSignin.revokeAccess).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { uid: 'different-user' }])(
+    'rejects an initially missing or different user: %j',
+    async (user) => {
+      auth.currentUser = user;
+      await expect(googleAccountAdapter.revokeIfLinked(UID)).rejects.toThrow(ERROR_MESSAGE);
+      expect(RNGoogleSignin.GoogleSignin.hasPreviousSignIn).not.toHaveBeenCalled();
+      expect(RNGoogleSignin.GoogleSignin.revokeAccess).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an empty expected UID', async () => {
+    await expect(googleAccountAdapter.revokeIfLinked('')).rejects.toThrow(ERROR_MESSAGE);
+    expect(RNGoogleSignin.GoogleSignin.hasPreviousSignIn).not.toHaveBeenCalled();
+  });
+
+  it('rejects a revokeAccess failure and sanitizes it', async () => {
+    const sensitiveError = Object.assign(new Error(ID_TOKEN), { code: 'mock-sdk-failure' });
+    jest.mocked(RNGoogleSignin.GoogleSignin.revokeAccess).mockRejectedValueOnce(sensitiveError);
+
+    const error = await googleAccountAdapter.revokeIfLinked(UID)
+      .then(() => undefined, (reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBe(sensitiveError);
+    expect((error as Error).message).toBe(ERROR_MESSAGE);
+    expect(error).not.toHaveProperty('cause');
+    expect(error).not.toHaveProperty('code');
+  });
+
+  it('rejects if the user changes while awaiting revokeAccess', async () => {
+    jest.mocked(RNGoogleSignin.GoogleSignin.revokeAccess).mockImplementationOnce(async () => {
+      auth.currentUser = { uid: 'different-user' };
+      return null;
+    });
+
+    await expect(googleAccountAdapter.revokeIfLinked(UID)).rejects.toThrow(ERROR_MESSAGE);
+  });
 });

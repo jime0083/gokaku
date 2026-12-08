@@ -461,10 +461,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) Google の人の削除で Google の本人確認・連携の解除が呼ばれるテスト (2) Apple の人の削除は今までどおりのテスト (3) 本人確認のキャンセル・失敗のテスト (4) ログアウトで Google のサインアウトが呼ばれるテスト (5) npm test・typecheck・lint
     ※完了(2026-12-09): review・security PASS。googleAccountAdapter で Google の本人確認・revokeAccess を行い、providerData で Google だけの人を振り分ける(両方つながった人は今までどおり Apple。3-11e-2 で扱う)。ログアウトでは方法にかかわらず GoogleSignin.signOut() を行う(失敗しても Firebase のサインアウトは止めない)。調査: revokeAccess は Google にログインしていなくても成功を返すため、3-11e-2 では「端末に残っているか」を別に確かめる必要がある
 
-[ ] 3-11e-2 Google と Apple の両方がつながったアカウントの削除(problem P-203・requirements 4-1 の 2026-12-08 決定)  【セキュリティ確認】
+[x] 3-11e-2 Google と Apple の両方がつながったアカウントの削除(problem P-203・requirements 4-1 の 2026-12-08 決定)  【セキュリティ確認】
     ※開始前確認: 3-11e 完了
     内容: 両方つながった人の削除では、削除の確認の上に requirements 4-1 の「本人確認」の表示(Google 上・Apple 下・やめる)を重ねる。Google を選んだら続けて Apple のサインインも出し、両方の連携を解除する。Apple を選んだら、Google のログインが端末に残っていれば Google の連携も解除し、残っていなければ解除せずに進める。解除を行って失敗したら全体を失敗にする
     完了条件: (1) Google を選んだとき Google の本人確認 → Apple のサインイン → 両方の解除 → 削除のテスト (2) Apple を選んだとき、Google のログインが残っている・残っていない場合のテスト (3) やめる・途中のキャンセル・解除の失敗で削除されないテスト (4) 画面の文言とボタンの並び(本物のつなぎ方の画面テスト) (5) npm test・typecheck・lint
+    ※完了(2026-12-09): review・security PASS。両方つながった人だけ削除の確認の上に「本人確認」を重ねる。Google → 続けて Apple で両方解除。Apple → GoogleSignin.hasPreviousSignIn() が true のときだけ revokeAccess(残っていなければ失敗にしない)。identityMethod は providerData が両方のときだけ使い、単独の人には効かない。security の気づき: 端末に残った Google のログインが本人のものかは確かめない(ログアウトで常に Google をサインアウトし、1台1アカウントのため実害は再同意程度。仕様どおり)
 
 [x] 3-11f 調査: Google のボタンの書体(Google Sans Medium)をアプリに入れられるか  ※調査・検証タスク・30分以内
     ※2026-12-07 ユーザー決定: Google のボタンの文字は決まりどおり Google Sans Medium にしたい(今は太字のシステムフォントで代用。3-11c)

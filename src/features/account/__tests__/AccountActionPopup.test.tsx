@@ -215,6 +215,71 @@ it.each(['complete', 'incomplete', 'reject'] as const)('ignores late %s after un
   expect(p.onCancel).not.toHaveBeenCalled();
 });
 
+/**
+ * requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08 決定。3-11e-2)。
+ */
+describe('needsIdentityChoice(本人確認の方法選び)', () => {
+  it('アカウントを削除を押すと本人確認を重ね、performはまだ呼ばれない', async () => {
+    const p = props({ needsIdentityChoice: true });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    expect(screen.getByText('本人確認')).toBeTruthy();
+    expect(screen.getByTestId('account-identity-message'))
+      .toHaveTextContent('アカウントを削除するため、もう一度ログインしてください');
+    expect(screen.getByTestId('account-identity-google-button')).toBeTruthy();
+    expect(screen.getByTestId('account-identity-apple-button')).toBeTruthy();
+    expect(p.perform).not.toHaveBeenCalled();
+  });
+
+  it('Googleでログインを選ぶとその方法でperformを呼ぶ', async () => {
+    const p = props({ needsIdentityChoice: true });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    await fireEvent.press(screen.getByTestId('account-identity-google-button'));
+    expect(screen.queryByTestId('account-identity-popup')).toBeNull();
+    expect(p.perform).toHaveBeenCalledWith('google');
+    expect(p.onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('Appleでサインインを選ぶとその方法でperformを呼ぶ', async () => {
+    const p = props({ needsIdentityChoice: true });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    await fireEvent.press(screen.getByTestId('account-identity-apple-button'));
+    expect(p.perform).toHaveBeenCalledWith('apple');
+    expect(p.onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('やめるは何もせず削除の確認に戻る(performを呼ばない)', async () => {
+    const p = props({ needsIdentityChoice: true });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    await fireEvent.press(screen.getByTestId('account-identity-cancel-button'));
+    expect(screen.queryByTestId('account-identity-popup')).toBeNull();
+    expect(p.perform).not.toHaveBeenCalled();
+    expect(p.onCancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId('account-action-submit')).not.toBeDisabled();
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    expect(screen.getByText('本人確認')).toBeTruthy();
+  });
+
+  it('needsIdentityChoiceがfalseのときは本人確認を出さずperformへ直接進む', async () => {
+    const p = props({ needsIdentityChoice: false });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    expect(screen.queryByTestId('account-identity-popup')).toBeNull();
+    expect(p.perform).toHaveBeenCalledWith(undefined);
+  });
+
+  it('logoutではneedsIdentityChoiceがtrueでも本人確認を出さない', async () => {
+    const p = props({ action: 'logout', needsIdentityChoice: true });
+    await render(<AccountActionPopup {...p} />);
+    await fireEvent.press(screen.getByTestId('account-action-submit'));
+    expect(screen.queryByTestId('account-identity-popup')).toBeNull();
+    expect(p.perform).toHaveBeenCalledWith(undefined);
+  });
+});
+
 it('ignores a late management rejection after unmount', async () => {
   const pending = deferred<void>();
   const p = props({ openSubscriptionManagement: jest.fn(() => pending.promise) });

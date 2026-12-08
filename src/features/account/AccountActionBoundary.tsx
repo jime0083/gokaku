@@ -13,7 +13,11 @@ import { spacing } from '@/theme/spacing';
 
 import { AccountActionPopup } from './AccountActionPopup';
 import type { AccountAction } from './accountActionFlow';
-import { accountActionService } from './accountActionService';
+import {
+  accountActionService,
+  getCurrentAccountSignInMethod,
+  type AccountSignInMethod,
+} from './accountActionService';
 
 type Target = Readonly<{ action: AccountAction; uid: string }>;
 type Inspection = Awaited<ReturnType<typeof accountActionService.inspectPending>>;
@@ -152,7 +156,7 @@ export function AccountActionBoundary({ children }: { children: ReactNode }) {
     void inspect();
   }, [inspect, publish]);
 
-  const perform = async (): Promise<Outcome> => {
+  const perform = async (identityMethod?: AccountSignInMethod): Promise<Outcome> => {
     const before = current.current;
     if (
       !mounted.current || working.current || !before.target ||
@@ -176,7 +180,9 @@ export function AccountActionBoundary({ children }: { children: ReactNode }) {
 
       // All explicit retries use perform. The service verifies exact native
       // identity and decides whether any cloud request is permitted.
-      const outcome = await accountActionService.perform(target.action, target.uid, { launch });
+      const outcome = await accountActionService.perform(
+        target.action, target.uid, { launch, identityMethod },
+      );
       if (!valid()) return retryOutcome();
       if (outcome.result.status === 'complete' && !outcome.retryOnly) {
         completed.current = true;
@@ -221,6 +227,10 @@ export function AccountActionBoundary({ children }: { children: ReactNode }) {
     request,
   }), [isReady, request, state.status]);
   const blocked = state.status !== 'ready';
+  // requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08。3-11e-2)。
+  // 削除のときだけ、現在ログイン中のユーザーの providerData を確認する
+  const needsIdentityChoice = state.target !== null && state.target.action === 'delete' &&
+    getCurrentAccountSignInMethod(state.target.uid) === 'both';
 
   return <Context.Provider value={value}>
     <View style={styles.root}>
@@ -241,6 +251,7 @@ export function AccountActionBoundary({ children }: { children: ReactNode }) {
         onCancel={cancel}
         onComplete={complete}
         openSubscriptionManagement={() => openSettingsLink('subscription')}
+        needsIdentityChoice={needsIdentityChoice}
       /> : null}
       {state.status === 'checking' || state.status === 'error' ? (
         <View testID="account-action-guard" style={styles.cover} accessibilityViewIsModal>

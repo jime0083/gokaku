@@ -13,6 +13,11 @@
  *
  * Google または Firebase への失敗・キャンセルは appleAccountAdapter.ts と同じく単一のエラーに正規化し、
  * SDK のエラー内容・credential を外に漏らさない。
+ *
+ * revokeIfLinked(3-11e-2。requirements 4-1「Apple を選んで本人確認した場合の Google の連携」)は、
+ * 本人確認を Apple 側で済ませたあとに呼ぶ想定で、新たな signIn() は行わず、GoogleSignin.hasPreviousSignIn()
+ * (ios/Pods/GoogleSignIn/GoogleSignIn/Sources/GIDSignIn.m の hasPreviousSignIn: keychain を直接見るだけで
+ * configure 前でも動く)で端末に残っているかだけを確かめ、残っている場合だけ revokeAccess() で解除する。
  */
 import type * as RNFBAuth from '@react-native-firebase/auth';
 import type * as RNGoogleSignin from '@react-native-google-signin/google-signin';
@@ -23,6 +28,16 @@ const GOOGLE_ACCOUNT_ACTION_ERROR = 'google-account-action-failed';
 
 export type GoogleAccountAdapter = Readonly<{
   reauthenticateAndRevoke: (expectedUid: string) => Promise<void>;
+  /**
+   * requirements 4-1「Apple を選んで本人確認した場合の Google の連携」(2026-12-08 決定。3-11e-2)。
+   * Google のログインが端末に残っていなければ何もしない(解除せず、失敗にもしない)。
+   * 残っていれば revokeAccess() で解除する。本人確認は Apple 側で済んでいるため、ここでは
+   * GoogleSignin.signIn() による新たなログイン・reauthenticateWithCredential は行わない。
+   * GoogleSignin.configure() も呼ばない(hasPreviousSignIn・revokeAccess は configure 前でも動く。
+   * 3-11e で確認した disconnectWithCompletion・hasPreviousSignIn の実装は keychain を直接見るだけで、
+   * configure が設定する clientID に依存しない)。
+   */
+  revokeIfLinked: (expectedUid: string) => Promise<void>;
 }>;
 
 async function reauthenticateAndRevoke(expectedUid: string): Promise<void> {
@@ -79,6 +94,45 @@ async function reauthenticateAndRevoke(expectedUid: string): Promise<void> {
   }
 }
 
+async function revokeIfLinked(expectedUid: string): Promise<void> {
+  try {
+    if (!expectedUid) throw new Error(GOOGLE_ACCOUNT_ACTION_ERROR);
+
+    connectFirebaseEmulatorsIfNeeded();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const authSdk = require('@react-native-firebase/auth') as typeof RNFBAuth;
+    const auth = authSdk.getAuth();
+
+    function boundUser() {
+      const user = auth.currentUser;
+      if (!user || user.uid !== expectedUid) {
+        throw new Error(GOOGLE_ACCOUNT_ACTION_ERROR);
+      }
+      return user;
+    }
+
+    boundUser();
+
+    const googleSigninSdk =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('@react-native-google-signin/google-signin') as typeof RNGoogleSignin;
+    const { GoogleSignin } = googleSigninSdk;
+
+    if (!GoogleSignin.hasPreviousSignIn()) {
+      // 端末に Google のログインが残っていない。requirements 4-1 の決定どおり解除せずに進める。
+      boundUser();
+      return;
+    }
+
+    await GoogleSignin.revokeAccess();
+    boundUser();
+  } catch {
+    // Never expose SDK errors, credentials, or cancellation details to callers.
+    throw new Error(GOOGLE_ACCOUNT_ACTION_ERROR);
+  }
+}
+
 export const googleAccountAdapter: GoogleAccountAdapter = Object.freeze({
   reauthenticateAndRevoke,
+  revokeIfLinked,
 });

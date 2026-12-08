@@ -1,8 +1,9 @@
 /**
- * requirements 4-1「Google でログインした人のアカウント削除」(3-11e。problem P-203)。
- * accountActionService.ts の defaultDeps が、ログインに使った方法(Firebase のユーザーの
- * providerData)で reauthenticateAndRevoke・signOut を振り分けることを確かめる。
- * 本物の native SDK(StudySyncModule を含む)は使わず、各 SDK を最小限モックして呼び出しだけを確かめる。
+ * requirements 4-1「Google でログインした人のアカウント削除」(3-11e)・「Google と Apple の両方が
+ * つながったアカウントの削除」(3-11e-2。problem P-203)。accountActionService.ts の defaultDeps が、
+ * ログインに使った方法(Firebase のユーザーの providerData)で reauthenticateAndRevoke・signOut を
+ * 振り分けることを確かめる。本物の native SDK(StudySyncModule を含む)は使わず、各 SDK を最小限
+ * モックして呼び出しだけを確かめる。
  */
 import * as Auth from '@react-native-firebase/auth';
 import * as RNGoogleSignin from '@react-native-google-signin/google-signin';
@@ -11,6 +12,7 @@ import { appleAccountAdapter } from '../appleAccountAdapter';
 import { googleAccountAdapter } from '../googleAccountAdapter';
 import {
   detectAccountSignInMethod,
+  getCurrentAccountSignInMethod,
   reauthenticateAndRevokeByMethod,
   signOutCurrentUser,
 } from '../accountActionService';
@@ -30,7 +32,7 @@ jest.mock('../appleAccountAdapter', () => ({
   appleAccountAdapter: { reauthenticateAndRevoke: jest.fn() },
 }));
 jest.mock('../googleAccountAdapter', () => ({
-  googleAccountAdapter: { reauthenticateAndRevoke: jest.fn() },
+  googleAccountAdapter: { reauthenticateAndRevoke: jest.fn(), revokeIfLinked: jest.fn() },
 }));
 
 const UID = 'service-owner';
@@ -51,6 +53,7 @@ beforeEach(() => {
   jest.mocked(RNGoogleSignin.GoogleSignin.signOut).mockResolvedValue(null);
   jest.mocked(appleAccountAdapter.reauthenticateAndRevoke).mockResolvedValue(undefined);
   jest.mocked(googleAccountAdapter.reauthenticateAndRevoke).mockResolvedValue(undefined);
+  jest.mocked(googleAccountAdapter.revokeIfLinked).mockResolvedValue(undefined);
 });
 
 describe('detectAccountSignInMethod', () => {
@@ -62,9 +65,24 @@ describe('detectAccountSignInMethod', () => {
     expect(detectAccountSignInMethod(APPLE_USER)).toBe('apple');
   });
 
-  it('両方つながっている場合は apple(今までどおりの流れのまま。3-11e-2 で扱う)', () => {
-    expect(detectAccountSignInMethod(BOTH_USER)).toBe('apple');
+  it('両方つながっている場合は both(3-11e-2)', () => {
+    expect(detectAccountSignInMethod(BOTH_USER)).toBe('both');
   });
+});
+
+describe('getCurrentAccountSignInMethod(3-11e-2)', () => {
+  it('現在のユーザーの providerData から判定する', () => {
+    auth.currentUser = BOTH_USER;
+    expect(getCurrentAccountSignInMethod(UID)).toBe('both');
+  });
+
+  it.each([null, { uid: 'different-user', providerData: [{ providerId: 'google.com' }] }])(
+    'currentUser が expectedUid と一致しない場合は null: %j',
+    (user) => {
+      auth.currentUser = user as never;
+      expect(getCurrentAccountSignInMethod(UID)).toBeNull();
+    },
+  );
 });
 
 describe('reauthenticateAndRevokeByMethod(削除の本人確認・連携の解除の振り分け)', () => {
@@ -75,6 +93,7 @@ describe('reauthenticateAndRevokeByMethod(削除の本人確認・連携の解�
 
     expect(googleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
     expect(appleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
+    expect(googleAccountAdapter.revokeIfLinked).not.toHaveBeenCalled();
   });
 
   it('Apple だけの人は appleAccountAdapter を呼ぶ(今までどおり)', async () => {
@@ -84,15 +103,7 @@ describe('reauthenticateAndRevokeByMethod(削除の本人確認・連携の解�
 
     expect(appleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
     expect(googleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
-  });
-
-  it('両方つながっている人は appleAccountAdapter を呼ぶ(動きを変えない。3-11e-2 で扱う)', async () => {
-    auth.currentUser = BOTH_USER;
-
-    await reauthenticateAndRevokeByMethod(UID);
-
-    expect(appleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
-    expect(googleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
+    expect(googleAccountAdapter.revokeIfLinked).not.toHaveBeenCalled();
   });
 
   it.each([null, { uid: 'different-user', providerData: [{ providerId: 'google.com' }] }])(
@@ -115,6 +126,63 @@ describe('reauthenticateAndRevokeByMethod(削除の本人確認・連携の解�
     await expect(reauthenticateAndRevokeByMethod(UID)).rejects.toThrow(
       'google-account-action-failed',
     );
+  });
+
+  describe('両方つながっている人(3-11e-2。requirements 4-1 の 2026-12-08 決定)', () => {
+    it('Google を選んだ場合は Google → Apple の順に本人確認・解除する', async () => {
+      auth.currentUser = BOTH_USER;
+
+      await reauthenticateAndRevokeByMethod(UID, 'google');
+
+      expect(googleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
+      expect(appleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
+      expect(googleAccountAdapter.revokeIfLinked).not.toHaveBeenCalled();
+      expect(jest.mocked(googleAccountAdapter.reauthenticateAndRevoke).mock.invocationCallOrder[0])
+        .toBeLessThan(jest.mocked(appleAccountAdapter.reauthenticateAndRevoke).mock.invocationCallOrder[0]);
+    });
+
+    it('Google を選び Apple のサインインが失敗したら全体を失敗にする(Apple は呼ばれた)', async () => {
+      auth.currentUser = BOTH_USER;
+      jest.mocked(appleAccountAdapter.reauthenticateAndRevoke)
+        .mockRejectedValue(new Error('apple-account-action-failed'));
+
+      await expect(reauthenticateAndRevokeByMethod(UID, 'google')).rejects.toThrow(
+        'apple-account-action-failed',
+      );
+      expect(googleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
+    });
+
+    it('Apple を選んだ場合は Apple の本人確認・解除のあと Google の残っているログインを解除する', async () => {
+      auth.currentUser = BOTH_USER;
+
+      await reauthenticateAndRevokeByMethod(UID, 'apple');
+
+      expect(appleAccountAdapter.reauthenticateAndRevoke).toHaveBeenCalledWith(UID);
+      expect(googleAccountAdapter.revokeIfLinked).toHaveBeenCalledWith(UID);
+      expect(googleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
+      expect(jest.mocked(appleAccountAdapter.reauthenticateAndRevoke).mock.invocationCallOrder[0])
+        .toBeLessThan(jest.mocked(googleAccountAdapter.revokeIfLinked).mock.invocationCallOrder[0]);
+    });
+
+    it('Apple を選び Google の解除が失敗したら全体を失敗にする', async () => {
+      auth.currentUser = BOTH_USER;
+      jest.mocked(googleAccountAdapter.revokeIfLinked)
+        .mockRejectedValue(new Error('google-account-action-failed'));
+
+      await expect(reauthenticateAndRevokeByMethod(UID, 'apple')).rejects.toThrow(
+        'google-account-action-failed',
+      );
+    });
+
+    it('identityMethod が無い場合は失敗にする(画面は必ず選ばせるため本来は起きない)', async () => {
+      auth.currentUser = BOTH_USER;
+
+      await expect(reauthenticateAndRevokeByMethod(UID)).rejects.toThrow(
+        'account-action-identity-method-missing',
+      );
+      expect(googleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
+      expect(appleAccountAdapter.reauthenticateAndRevoke).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -45,6 +45,11 @@ export type AccountActionNativePort = Pick<
 export type AccountActionOptions = Readonly<{
   /** UI keeps its Stack and incomplete overlay mounted while replacing the route. */
   launch: () => Promise<void>;
+  /**
+   * requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08。3-11e-2)。
+   * 削除の本人確認で選んだ方法。単一の方法しかない場合・logout では使われない
+   */
+  identityMethod?: AccountSignInMethod | null;
 }>;
 
 export type AccountActionOutcome = Readonly<{
@@ -86,7 +91,10 @@ export type AccountActionServiceDeps = Readonly<{
     expectedUid: string,
     accountPermit: AccountOperationLease,
   ) => Promise<boolean>;
-  reauthenticateAndRevoke: (expectedUid: string) => Promise<void>;
+  reauthenticateAndRevoke: (
+    expectedUid: string,
+    identityMethod?: AccountSignInMethod | null,
+  ) => Promise<void>;
   /** Must resolve only after the actual Cloud API verifies UID/action success. */
   authAccountAction: (expectedUid: string, action: AccountAction) => Promise<void>;
   /** Must resolve only after the actual Cloud API verifies this exact UID's Auth state. */
@@ -137,6 +145,7 @@ export function createAccountActionService(
   let operation: Operation | null = null;
   let executing = false;
   let launchCallback: AccountActionOptions['launch'] | null = null;
+  let identityMethod: AccountSignInMethod | null = null;
   let explicitRequest: Pick<AccountActionCheckpoint, 'uid' | 'action'> | null = null;
   let cloudEvidence: Pick<AccountActionCheckpoint, 'uid' | 'action'> | null = null;
   // Volatile, existing checkpoint shape only. The flow also remembers launch.
@@ -420,7 +429,7 @@ export function createAccountActionService(
     },
     reauthenticateAndRevoke: async (uid) => {
       nativeBound(uid, 'delete');
-      await deps.reauthenticateAndRevoke(uid);
+      await deps.reauthenticateAndRevoke(uid, identityMethod);
       nativeBound(uid, 'delete');
     },
     authAccountAction: async (uid, action) => {
@@ -525,6 +534,7 @@ export function createAccountActionService(
     }
     executing = true;
     launchCallback = options.launch;
+    identityMethod = options.identityMethod ?? null;
     explicitRequest = request ?? null;
     try {
       let result = await task();
@@ -550,6 +560,7 @@ export function createAccountActionService(
       return { result, retryOnly };
     } finally {
       launchCallback = null;
+      identityMethod = null;
       explicitRequest = null;
       executing = false;
     }
@@ -564,38 +575,90 @@ export function createAccountActionService(
 }
 
 export type AccountSignInMethod = 'google' | 'apple';
+/**
+ * requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08。3-11e-2。
+ * problem P-203)。両方のプロバイダがつながっている場合は 'both'
+ */
+export type AccountSignInMethodDetection = AccountSignInMethod | 'both';
 
 /**
- * requirements 4-1「Google でログインした人のアカウント削除」(3-11e。problem P-203)。
- * ログインに使った方法を Firebase のユーザーの providerData から判断する。
- * 両方つながっている場合(providerData に google.com と apple.com の両方がある)は、
- * 今までどおり Apple の流れのまま扱う(両方つながった人の削除は 3-11e-2 で作る)。
+ * requirements 4-1「Google でログインした人のアカウント削除」(3-11e)・「Google と Apple の両方が
+ * つながったアカウントの削除」(3-11e-2。problem P-203)。ログインに使った方法を Firebase のユーザーの
+ * providerData から判断する。両方つながっている場合(providerData に google.com と apple.com の
+ * 両方がある)は 'both' を返す(3-11e では今までどおり Apple 扱いだったが、3-11e-2 で区別する)。
  */
 export function detectAccountSignInMethod(
   user: { providerData: readonly { providerId: string }[] },
-): AccountSignInMethod {
+): AccountSignInMethodDetection {
   const providerIds = user.providerData.map((info) => info.providerId);
   const hasGoogle = providerIds.includes('google.com');
   const hasApple = providerIds.includes('apple.com');
-  return hasGoogle && !hasApple ? 'google' : 'apple';
+  if (hasGoogle && hasApple) return 'both';
+  return hasGoogle ? 'google' : 'apple';
 }
 
 /**
- * アカウント削除の本人確認・連携の解除を、ログインに使った方法に振り分ける(3-11e)。
- * currentUser が expectedUid と一致しない(すでにログアウト済み等)場合は、これまでと同じく
- * appleAccountAdapter に委ね、adapter 自身の UID 確認で失敗させる(defaultDeps の挙動を変えない)。
+ * requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08。3-11e-2)。
+ * 削除の確認画面が本人確認の方法を選ばせる「本人確認」の重ね表示を出す必要があるか(= 'both')を
+ * 同期的に判定する。currentUser が expectedUid と一致しない場合は null(表示しない。安全側の既定)
  */
-export async function reauthenticateAndRevokeByMethod(expectedUid: string): Promise<void> {
+export function getCurrentAccountSignInMethod(
+  expectedUid: string,
+): AccountSignInMethodDetection | null {
   connectFirebaseEmulatorsIfNeeded();
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const authSdk = require('@react-native-firebase/auth') as
     typeof import('@react-native-firebase/auth');
   const user = authSdk.getAuth().currentUser;
-  const adapter =
-    user && user.uid === expectedUid && detectAccountSignInMethod(user) === 'google'
-      ? googleAccountAdapter
-      : appleAccountAdapter;
-  await adapter.reauthenticateAndRevoke(expectedUid);
+  if (!user || user.uid !== expectedUid) return null;
+  return detectAccountSignInMethod(user);
+}
+
+/**
+ * アカウント削除の本人確認・連携の解除を、ログインに使った方法に振り分ける(3-11e・3-11e-2)。
+ * currentUser が expectedUid と一致しない(すでにログアウト済み等)場合は、これまでと同じく
+ * appleAccountAdapter に委ね、adapter 自身の UID 確認で失敗させる(defaultDeps の挙動を変えない)。
+ *
+ * 両方つながっている場合(requirements 4-1 の 2026-12-08 決定。3-11e-2): identityMethod は画面の
+ * 「本人確認」で選んだ方法。
+ * - Google を選んだ場合: Google の本人確認・解除のあと、続けて Apple のサインイン・解除も行う
+ *   (Apple の revokeToken には毎回その場のサインインで受け取るコードが要るため、常に行う)。
+ * - Apple を選んだ場合: Apple の本人確認・解除のあと、Google のログインが端末に残っていれば
+ *   (googleAccountAdapter.revokeIfLinked。GoogleSignin.hasPreviousSignIn())解除する。
+ *   残っていない場合は解除せずに進める(requirements 4-1 の決定どおり、これは失敗に含めない)。
+ * - identityMethod が無い(画面は必ず選ばせるため本来起きない)場合は安全側で失敗にする。
+ */
+export async function reauthenticateAndRevokeByMethod(
+  expectedUid: string,
+  identityMethod?: AccountSignInMethod | null,
+): Promise<void> {
+  connectFirebaseEmulatorsIfNeeded();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const authSdk = require('@react-native-firebase/auth') as
+    typeof import('@react-native-firebase/auth');
+  const user = authSdk.getAuth().currentUser;
+  const detected: AccountSignInMethodDetection =
+    user && user.uid === expectedUid ? detectAccountSignInMethod(user) : 'apple';
+
+  if (detected === 'google') {
+    await googleAccountAdapter.reauthenticateAndRevoke(expectedUid);
+    return;
+  }
+  if (detected === 'apple') {
+    await appleAccountAdapter.reauthenticateAndRevoke(expectedUid);
+    return;
+  }
+  if (identityMethod === 'google') {
+    await googleAccountAdapter.reauthenticateAndRevoke(expectedUid);
+    await appleAccountAdapter.reauthenticateAndRevoke(expectedUid);
+    return;
+  }
+  if (identityMethod === 'apple') {
+    await appleAccountAdapter.reauthenticateAndRevoke(expectedUid);
+    await googleAccountAdapter.revokeIfLinked(expectedUid);
+    return;
+  }
+  throw new Error('account-action-identity-method-missing');
 }
 
 /**

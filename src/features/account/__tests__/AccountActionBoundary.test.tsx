@@ -12,7 +12,7 @@ import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
 import { openSettingsLink } from '@/features/settings/settingsLinks';
 
-import { accountActionService } from '../accountActionService';
+import { accountActionService, getCurrentAccountSignInMethod } from '../accountActionService';
 
 jest.mock('@/features/xLink/relinkIntentStorage', () => ({
   loadRelinkIntent: jest.fn(async () => false),
@@ -33,6 +33,9 @@ jest.mock('../accountActionService', () => ({
     perform: jest.fn(),
     resume: jest.fn(),
   },
+  // requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08。3-11e-2)。
+  // 既定は null(本人確認の重ね表示を出さない)。各テストで必要なときだけ上書きする
+  getCurrentAccountSignInMethod: jest.fn(() => null),
 }));
 jest.mock('../../../../modules/study-sync/src/StudySyncModule');
 jest.mock('@/config/firebase', () => ({
@@ -127,6 +130,7 @@ beforeEach(() => {
   service.inspectPending.mockReset().mockResolvedValue(empty);
   service.perform.mockReset().mockResolvedValue(incomplete);
   service.resume.mockReset().mockResolvedValue(incomplete);
+  jest.mocked(getCurrentAccountSignInMethod).mockReset().mockReturnValue(null);
   jest.mocked(getCurrentUid).mockReturnValue('account-a');
   jest.mocked(loadGoalReplacement).mockReset().mockResolvedValue(null);
   jest.mocked(loadOnboardingDraft).mockReset().mockResolvedValue(INITIAL_ONBOARDING_DRAFT);
@@ -160,6 +164,36 @@ it.each(['logout', 'delete'] as const)('Home→%s確認→実launchで初回画�
   expect(service.perform).toHaveBeenCalledWith(action, 'account-a', { launch: expect.any(Function) });
   expect(screen.queryByTestId('account-action-popup')).toBeNull();
   expect(service.resume).not.toHaveBeenCalled();
+});
+
+/**
+ * requirements 4-1「Google と Apple の両方がつながったアカウントの削除」(2026-12-08 決定。3-11e-2)。
+ */
+it('両方つながった人の削除はGoogleでログインを選ぶとidentityMethod付きでperformする', async () => {
+  jest.mocked(getCurrentAccountSignInMethod).mockReturnValue('both');
+  succeed();
+  await open();
+  await menu('delete');
+  await fireEvent.press(screen.getByTestId('account-action-submit'));
+  expect(screen.getByTestId('account-identity-popup')).toBeTruthy();
+  expect(service.perform).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('account-identity-google-button'));
+  await waitFor(() => expect(routerResult?.getPathname()).toBe('/'));
+  expect(service.perform).toHaveBeenCalledWith(
+    'delete', 'account-a', { launch: expect.any(Function), identityMethod: 'google' },
+  );
+});
+
+it('両方つながった人の削除でやめるを押すと何もせず削除の確認に戻る', async () => {
+  jest.mocked(getCurrentAccountSignInMethod).mockReturnValue('both');
+  await open();
+  await menu('delete');
+  await fireEvent.press(screen.getByTestId('account-action-submit'));
+  await fireEvent.press(screen.getByTestId('account-identity-cancel-button'));
+  expect(screen.queryByTestId('account-identity-popup')).toBeNull();
+  expect(service.perform).not.toHaveBeenCalled();
+  expect(screen.getByText('アカウントを削除しますか？')).toBeTruthy();
+  expect(routerResult?.getPathname()).toBe('/home');
 });
 
 it('キャンセルはserviceを実行せずHomeへ戻る', async () => {
