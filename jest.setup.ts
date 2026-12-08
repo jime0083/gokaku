@@ -116,6 +116,8 @@ jest.mock('expo-apple-authentication', () => {
     AppleAuthenticationButton,
     AppleAuthenticationButtonType: { SIGN_IN: 0, CONTINUE: 1, SIGN_UP: 2 },
     AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
+    // appleSignIn.ts が requestedScopes: [AppleAuthenticationScope.EMAIL] を渡す(problem P-206)
+    AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
     signInAsync: jest.fn(),
     isAvailableAsync: jest.fn().mockResolvedValue(true),
   };

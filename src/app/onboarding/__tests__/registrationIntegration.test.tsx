@@ -175,11 +175,11 @@ beforeEach(() => {
   });
   jest.mocked(signInWithApple).mockImplementation(async () => {
     switchAuthUid(UID);
-    return { uid: UID };
+    return { uid: UID, email: null };
   });
   jest.mocked(signInWithGoogle).mockImplementation(async () => {
     switchAuthUid(UID);
-    return { uid: UID };
+    return { uid: UID, email: null };
   });
   jest.mocked(fetchHomeData).mockResolvedValue({ status: 'ok', data: home });
   jest.mocked(xLinkApi.getPending).mockResolvedValue({ pending: null });

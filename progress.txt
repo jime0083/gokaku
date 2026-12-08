@@ -448,10 +448,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 重ねた表示に2つのボタンが出て、閉じる・キャンセルで元の画面に戻る画面テスト (2) Google・Apple それぞれで登録まで進むつなぎのテスト(renderApp) (3) 失敗・通信できないの表示のテスト (4) E2E は「ログインして登録する」の表示まで確かめる形に直す (5) npm test・typecheck・lint
     ※完了(2026-12-07): review PASS。pace.tsx で「OK、登録する」→「ログインして登録する」(Google・Apple・やめる)を重ねる(ログイン済み・入れ替えは出さない)。registerGoal(draft, now, method)。Google のボタンは自前(GoogleSignInButton。ブランドの決まりの色・公式のロゴ・余白・中央揃え。フォントは太字のシステムフォントで代用、ユーザーに確認)。npm test 2194件、E2E 2機種 PASS
 
-[ ] 3-11d 同じメールのアカウントをまとめる案内(problem P-203・requirements 4-1)  【セキュリティ確認】
+[x] 3-11d 同じメールのアカウントをまとめる案内(problem P-203・requirements 4-1)  【セキュリティ確認】
     ※開始前確認: 3-11c 完了
     内容: ログインが account-exists-with-different-credential になったら、requirements 4-1 の案内(文言・ボタン)を重ねて表示し、もう片方で本人確認のログインが通ったら最初のログインの credential を linkWithCredential でつなぐ。「やめる」は何もせず戻る。つなぐのに失敗したら決まった文言。Emulator はこの区別を再現しないため、エラーを返す作り物で画面テストを書き、本番の動きは W12 に手順を足す
     完了条件: (1) Google → 案内 → Apple の本人確認 → つなぐ、のテスト (2) 逆向きの案内のテスト (3) やめる・失敗のテスト (4) 本人確認のログインが別の人(別のメール・uid)だったときにつながないテスト (5) npm test・typecheck・lint、W12 への手順の追記
+    ※完了(2026-12-08): review・security PASS。review で見つかった P-206(Apple の EMAIL スコープを求めていない)も同時に直した。本人確認の安全の確認は Firebase のユーザーのメールと uid で行う。最初のログインのメールは Apple の応答、無ければ identityToken から読む(案内の出し分けと一致の判定だけに使い、つなぐのは本物の credential)。W12 手順5 に本番の確認(「メールを非公開」の場合は未確認)を追記
 
 [ ] 3-11e Google でログインした人のアカウント削除(problem P-203・requirements 4-1・4-7)  【セキュリティ確認】
     ※開始前確認: 3-11b 完了

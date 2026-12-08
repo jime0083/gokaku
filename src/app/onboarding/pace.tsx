@@ -11,16 +11,18 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { getCurrentUid } from '@/config/firebase';
-import { AppleSignInCancelledError } from '@/features/account/appleSignIn';
-import { GoogleSignInCancelledError } from '@/features/account/googleSignIn';
+import { AppleSignInAccountExistsError, AppleSignInCancelledError } from '@/features/account/appleSignIn';
+import { GoogleSignInAccountExistsError, GoogleSignInCancelledError } from '@/features/account/googleSignIn';
 import { useRegistrationPaywallHold } from '@/features/billing/SubscriptionBoundary';
 import { submitGoalReplacement, ReplacementMeasuringError, REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
 import {
+  confirmAccountLinkAndRegister,
   keepExistingGoal,
   registerGoal,
   replaceGoalOnConflict,
   REGISTER_COMMUNICATION_ERROR,
   REGISTER_OTHER_ERROR,
+  type PendingAccountLink,
   type SignInMethod,
 } from '@/features/goals/registerGoalFlow';
 import { ActiveGoalAlreadyExistsError } from '@/features/goals/saveGoal';
@@ -52,6 +54,21 @@ const CONFLICT_MESSAGE =
 
 /** requirements 4-1「ログインの方法」(2026-12-07。problem P-203)の文言そのまま */
 const LOGIN_PICKER_TITLE = 'ログインして登録する';
+
+/**
+ * requirements 4-1「同じ人が Google と Apple の両方でログインした場合」(2026-12-07。problem P-203。
+ * 3-11d)の文言そのまま。Google を試して Apple が登録済みだった場合(通常ケース)
+ */
+const LINK_CONFIRM_TITLE_APPLE_REGISTERED = 'このメールアドレスは Apple のログインで登録されています';
+const LINK_CONFIRM_MESSAGE_APPLE_REGISTERED =
+  '本人確認のため Apple でサインインしてください。サインインすると、今後は Google でもログインできるようになります';
+/**
+ * Apple を試して Google が登録済みだった場合(信頼できる Apple が上書きするため本番ではまず起きない
+ * 見込み。念のため。requirements 4-1 の「Google と Apple を入れ替える」をそのまま適用した文言)
+ */
+const LINK_CONFIRM_TITLE_GOOGLE_REGISTERED = 'このメールアドレスは Google のログインで登録されています';
+const LINK_CONFIRM_MESSAGE_GOOGLE_REGISTERED =
+  '本人確認のため Google でサインインしてください。サインインすると、今後は Apple でもログインできるようになります';
 
 /** 分 → 「○時間○分」(時間は3桁区切り。requirements 4-4, problem P-017) */
 function formatHoursMinutesDisplay(totalMinutes: number): string {
@@ -107,6 +124,12 @@ export default function PaceScreen() {
   // 選んだ方法を覚えておく(保存の失敗の後のやり直しでログインを飛ばすときに使う。
   // 飛ばす場合は値を参照しないため、既定値はどちらでもよい)
   const signInMethodRef = useRef<SignInMethod>('apple');
+  // 同じ人が Google と Apple の両方でログインした場合の、つなぐ前の確認待ち
+  // (requirements 4-1「同じ人が Google と Apple の両方でログインした場合」。2026-12-07。problem P-203。3-11d)
+  const [linkPending, setLinkPending] = useState<PendingAccountLink | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const linkLock = useRef(false);
   const register = async () => {
     if (registrationLock.current) return;
     registrationLock.current = true; setRegistering(true); setRegistrationError(null);
@@ -133,6 +156,14 @@ export default function PaceScreen() {
         }
       } else if (replacement) {
         setRegistrationError(error instanceof ReplacementMeasuringError ? error.message : REPLACEMENT_COMMUNICATION_ERROR);
+      } else if (!replacement && error instanceof GoogleSignInAccountExistsError) {
+        // Google を試して Apple が登録済みだった(requirements 4-1「同じ人が Google と Apple の
+        // 両方でログインした場合」。3-11d)。Apple の本人確認を求める案内を重ねて表示する
+        setLinkPending({ attemptedMethod: 'google', confirmMethod: 'apple', email: error.email, credential: error.credential });
+      } else if (!replacement && error instanceof AppleSignInAccountExistsError) {
+        // Apple を試して Google が登録済みだった(念のための逆向き。requirements 4-1 の
+        // 「Google と Apple を入れ替える」)。Google の本人確認を求める案内を重ねて表示する
+        setLinkPending({ attemptedMethod: 'apple', confirmMethod: 'google', email: error.email, credential: error.credential });
       } else if (!(error instanceof AppleSignInCancelledError) && !(error instanceof GoogleSignInCancelledError)) {
         // AppleSignInFailedError・AppleSignInNetworkError・GoogleSignInFailedError・
         // GoogleSignInNetworkError・RegisterGoalError は message が requirements 4-1・4-5 の
@@ -141,6 +172,22 @@ export default function PaceScreen() {
       }
     } finally { registrationLock.current = false; setRegistering(false); }
   };
+  // 本人確認の方法(linkPending.confirmMethod)で選ばせたあとに呼ぶ(requirements 4-1。3-11d)。
+  // キャンセル・失敗・通信できないは通常のログインと同じ扱い(無表示・error.message をそのまま表示)
+  const confirmLink = async () => {
+    if (!linkPending || linkLock.current) return;
+    linkLock.current = true; setLinkBusy(true); setLinkError(null);
+    try {
+      await confirmAccountLinkAndRegister(linkPending, draft, Date.now());
+      router.replace('/paywall');
+    } catch (error) {
+      if (!(error instanceof AppleSignInCancelledError) && !(error instanceof GoogleSignInCancelledError)) {
+        setLinkError(error instanceof Error ? error.message : REGISTER_COMMUNICATION_ERROR);
+      }
+    } finally { linkLock.current = false; setLinkBusy(false); }
+  };
+  // 「やめる」(requirements 4-1): 何もせず元の画面に戻る
+  const cancelLink = () => { setLinkPending(null); setLinkError(null); };
   // 「OK、登録する」を押したとき。目標の入れ替え(ログイン済みが前提)・すでにログイン中
   // (保存の失敗の後のやり直し)はログインの方法を選ばせずそのまま登録に進む。それ以外は
   // 「ログインして登録する」を重ねて表示し、選んだ方法で register() を呼ぶ
@@ -338,6 +385,49 @@ export default function PaceScreen() {
                 variant="secondary"
                 testID="pace-login-cancel-button"
                 onPress={cancelLoginPicker}
+              />
+            </View>
+          </View>
+        </View>
+      ) : null}
+      {linkPending ? (
+        <View testID="pace-link-confirm-dialog" style={settingsPopupStyles.backdrop}>
+          <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
+            <Text style={settingsPopupStyles.title}>
+              {linkPending.confirmMethod === 'apple'
+                ? LINK_CONFIRM_TITLE_APPLE_REGISTERED
+                : LINK_CONFIRM_TITLE_GOOGLE_REGISTERED}
+            </Text>
+            <View style={settingsPopupStyles.content}>
+              <Text testID="pace-link-confirm-message" style={styles.conflictMessage}>
+                {linkPending.confirmMethod === 'apple'
+                  ? LINK_CONFIRM_MESSAGE_APPLE_REGISTERED
+                  : LINK_CONFIRM_MESSAGE_GOOGLE_REGISTERED}
+              </Text>
+              <ErrorText message={linkError} testID="pace-link-confirm-error" />
+              {linkPending.confirmMethod === 'apple' ? (
+                <AppleAuthentication.AppleAuthenticationButton
+                  testID="pace-link-confirm-apple-button"
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                  cornerRadius={radius.sm}
+                  style={styles.appleButton}
+                  onPress={confirmLink}
+                />
+              ) : (
+                <GoogleSignInButton
+                  testID="pace-link-confirm-google-button"
+                  style={styles.googleButton}
+                  disabled={linkBusy}
+                  onPress={confirmLink}
+                />
+              )}
+              <PrimaryButton
+                title="やめる"
+                variant="secondary"
+                testID="pace-link-confirm-cancel"
+                disabled={linkBusy}
+                onPress={cancelLink}
               />
             </View>
           </View>

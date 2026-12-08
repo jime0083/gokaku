@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
+import { AccountLinkFailedError, linkPendingCredential, verifyAccountLinkSafety } from '@/features/account/accountLink';
 import { getCurrentUid } from '@/config/firebase';
 import {
   AppleSignInCancelledError,
@@ -28,6 +29,7 @@ import {
   REGISTER_DATE_ERROR,
   REGISTER_OTHER_ERROR,
   RegisterGoalError,
+  confirmAccountLinkAndRegister,
   keepExistingGoal,
   registerGoal,
   replaceGoalOnConflict,
@@ -35,6 +37,11 @@ import {
 import { ActiveGoalAlreadyExistsError, GoalRejectedByServerError, saveGoal } from '../saveGoal';
 
 jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
+jest.mock('@/features/account/accountLink', () => ({
+  ...jest.requireActual('@/features/account/accountLink'),
+  verifyAccountLinkSafety: jest.fn(),
+  linkPendingCredential: jest.fn(),
+}));
 jest.mock('@/features/account/appleSignIn', () => ({
   ...jest.requireActual('@/features/account/appleSignIn'),
   signInWithApple: jest.fn(),
@@ -74,6 +81,8 @@ beforeEach(() => {
   jest.mocked(ensureUserDocument).mockResolvedValue({ status: 'created' });
   jest.mocked(saveGoal).mockResolvedValue({ goalId: 'goal-1', goal: {} as never });
   jest.mocked(ensureDeviceToken).mockResolvedValue(undefined);
+  jest.mocked(verifyAccountLinkSafety).mockResolvedValue(undefined);
+  jest.mocked(linkPendingCredential).mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -86,7 +95,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     // 以後このUIDを返す)。3-7 の消去の guard がこれを前提にするため、ここでも模す
     jest.mocked(signInWithApple).mockImplementation(async () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
-      return { uid: UID };
+      return { uid: UID, email: null };
     });
 
     await registerGoal(draft, NOW, 'apple');
@@ -103,7 +112,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
   it('未ログインなら Sign in with Google → users作成 → 保存 → デバイストークンの順に呼ぶ(method=google)', async () => {
     jest.mocked(signInWithGoogle).mockImplementation(async () => {
       jest.mocked(getCurrentUid).mockReturnValue(UID);
-      return { uid: UID };
+      return { uid: UID, email: null };
     });
 
     await registerGoal(draft, NOW, 'google');
@@ -311,7 +320,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
     it('Sign in with Apple(未ログイン)の後、保存の前に他アカウント・legacy の記録を消す', async () => {
       jest.mocked(signInWithApple).mockImplementation(async () => {
         jest.mocked(getCurrentUid).mockReturnValue(UID);
-        return { uid: UID };
+        return { uid: UID, email: null };
       });
       await AsyncStorage.setItem('timer:sessions:v1', JSON.stringify([
         session(FOREIGN_UID), session(), session(UID),
@@ -365,7 +374,7 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
       it('JS の消去と同じ地点で、ログイン直後に確定した uid を渡して呼ぶ', async () => {
         jest.mocked(signInWithApple).mockImplementation(async () => {
           jest.mocked(getCurrentUid).mockReturnValue(UID);
-          return { uid: UID };
+          return { uid: UID, email: null };
         });
         const callOrder: string[] = [];
         jest.mocked(StudySync.purgeForeignAccountData).mockImplementation(async () => {
@@ -395,6 +404,120 @@ describe('registerGoal(3-5c-2。requirements 4-1・4-5)', () => {
         expect(saveGoal).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+const pending = (overrides: Partial<Parameters<typeof confirmAccountLinkAndRegister>[0]> = {}) => ({
+  attemptedMethod: 'google' as const,
+  confirmMethod: 'apple' as const,
+  email: 'shared@example.com',
+  credential: { providerId: 'google.com' } as never,
+  ...overrides,
+});
+
+describe('confirmAccountLinkAndRegister(3-11d。requirements 4-1「同じ人が Google と Apple の両方で' +
+  'ログインした場合」・problem P-203)', () => {
+  it('Google → 案内 → Apple の本人確認 → 安全確認 → つなぐ → 今までの登録の流れ', async () => {
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID, email: 'shared@example.com' };
+    });
+
+    await confirmAccountLinkAndRegister(pending(), draft, NOW);
+
+    expect(signInWithApple).toHaveBeenCalledTimes(1);
+    expect(signInWithGoogle).not.toHaveBeenCalled();
+    expect(verifyAccountLinkSafety).toHaveBeenCalledWith(
+      pending(),
+      { uid: UID, email: 'shared@example.com' },
+    );
+    expect(linkPendingCredential).toHaveBeenCalledWith(pending().credential);
+    expect(ensureUserDocument).toHaveBeenCalledTimes(1);
+    expect(saveGoal).toHaveBeenCalledWith(
+      { ...fakeFirestoreDeps, clearOnboardingDraft },
+      { uid: UID, draft, now: NOW },
+    );
+    expect(ensureDeviceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('逆向き(Apple → 案内 → Google の本人確認)も同じ流れで進む', async () => {
+    jest.mocked(signInWithGoogle).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID, email: 'shared@example.com' };
+    });
+
+    await confirmAccountLinkAndRegister(
+      pending({ attemptedMethod: 'apple', confirmMethod: 'google' }),
+      draft,
+      NOW,
+    );
+
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(signInWithApple).not.toHaveBeenCalled();
+    expect(linkPendingCredential).toHaveBeenCalledWith(pending().credential);
+    expect(saveGoal).toHaveBeenCalledTimes(1);
+  });
+
+  it('本人確認のキャンセルはそのまま投げる(通常のログインと同じ扱い)', async () => {
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInCancelledError());
+
+    await expect(confirmAccountLinkAndRegister(pending(), draft, NOW))
+      .rejects.toBeInstanceOf(AppleSignInCancelledError);
+    expect(verifyAccountLinkSafety).not.toHaveBeenCalled();
+    expect(linkPendingCredential).not.toHaveBeenCalled();
+  });
+
+  it('本人確認の失敗・通信できないもそのまま投げる(通常のログインと同じ扱い)', async () => {
+    jest.mocked(signInWithApple).mockRejectedValue(new AppleSignInNetworkError(new Error('offline')));
+
+    await expect(confirmAccountLinkAndRegister(pending(), draft, NOW))
+      .rejects.toMatchObject({
+        constructor: AppleSignInNetworkError,
+        message: '通信できませんでした。電波の良い場所で再度お試しください',
+      });
+  });
+
+  it('本人確認の結果が安全確認で弾かれた(別人のメール・uid)場合は、つながず登録も進めない', async () => {
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID, email: 'someone-else@example.com' };
+    });
+    jest.mocked(verifyAccountLinkSafety).mockRejectedValue(new AccountLinkFailedError());
+
+    await expect(confirmAccountLinkAndRegister(pending(), draft, NOW))
+      .rejects.toBeInstanceOf(AccountLinkFailedError);
+    expect(linkPendingCredential).not.toHaveBeenCalled();
+    expect(ensureUserDocument).not.toHaveBeenCalled();
+    expect(saveGoal).not.toHaveBeenCalled();
+  });
+
+  it('つなぐこと自体に失敗したら、そのまま投げて登録を進めない', async () => {
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      jest.mocked(getCurrentUid).mockReturnValue(UID);
+      return { uid: UID, email: 'shared@example.com' };
+    });
+    jest.mocked(linkPendingCredential).mockRejectedValue(new AccountLinkFailedError());
+
+    await expect(confirmAccountLinkAndRegister(pending(), draft, NOW))
+      .rejects.toBeInstanceOf(AccountLinkFailedError);
+    expect(ensureUserDocument).not.toHaveBeenCalled();
+    expect(saveGoal).not.toHaveBeenCalled();
+  });
+
+  it('すでにログイン中(本人確認・つなぐより後の処理が失敗した後のやり直し)なら本人確認をやり直さないが、' +
+    'つなぐことは毎回やり直す', async () => {
+    jest.mocked(getCurrentUid).mockReturnValue(UID);
+
+    await confirmAccountLinkAndRegister(pending(), draft, NOW);
+
+    expect(signInWithApple).not.toHaveBeenCalled();
+    expect(signInWithGoogle).not.toHaveBeenCalled();
+    expect(verifyAccountLinkSafety).not.toHaveBeenCalled();
+    expect(linkPendingCredential).toHaveBeenCalledWith(pending().credential);
+    expect(saveGoal).toHaveBeenCalledWith(
+      { ...fakeFirestoreDeps, clearOnboardingDraft },
+      { uid: UID, draft, now: NOW },
+    );
   });
 });
 

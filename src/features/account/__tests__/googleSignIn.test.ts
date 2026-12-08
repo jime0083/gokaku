@@ -2,6 +2,7 @@ import * as RNGoogleSignin from '@react-native-google-signin/google-signin';
 import * as Auth from '@react-native-firebase/auth';
 
 import {
+  GoogleSignInAccountExistsError,
   GoogleSignInCancelledError,
   GoogleSignInFailedError,
   GoogleSignInNetworkError,
@@ -68,12 +69,20 @@ afterEach(() => {
 
 describe('signInWithGoogle(3-11b)', () => {
   it('成功時は configure してから signIn し、idToken で Firebase にログインする', async () => {
-    await expect(signInWithGoogle()).resolves.toEqual({ uid: UID });
+    await expect(signInWithGoogle()).resolves.toEqual({ uid: UID, email: null });
 
     expect(RNGoogleSignin.GoogleSignin.configure).toHaveBeenCalledTimes(1);
     expect(RNGoogleSignin.GoogleSignin.signIn).toHaveBeenCalledTimes(1);
     expect(Auth.GoogleAuthProvider.credential).toHaveBeenCalledWith(ID_TOKEN);
     expect(Auth.signInWithCredential).toHaveBeenCalledWith(AUTH_INSTANCE, FIREBASE_CREDENTIAL);
+  });
+
+  it('成功時のメールアドレスは Firebase の signInWithCredential の結果から返す', async () => {
+    jest.mocked(Auth.signInWithCredential).mockResolvedValue(
+      { user: { uid: UID, email: 'google-user@example.com' } } as never,
+    );
+
+    await expect(signInWithGoogle()).resolves.toEqual({ uid: UID, email: 'google-user@example.com' });
   });
 
   it('Google のサインインをキャンセルすると GoogleSignInCancelledError を投げ、Firebase には進まない', async () => {
@@ -153,5 +162,20 @@ describe('signInWithGoogle(3-11b)', () => {
 
     expect(error).toBeInstanceOf(GoogleSignInFailedError);
     expect((error as Error).message).not.toContain(ID_TOKEN);
+  });
+
+  it('同じメールが Apple で登録済み(auth/account-exists-with-different-credential。requirements 4-1' +
+    '「同じ人が Google と Apple の両方でログインした場合」。2026-12-07。problem P-203。3-11d)なら' +
+    'GoogleSignInAccountExistsError を、Google の応答のメールアドレスと最初に組み立てた credential を' +
+    '持たせて投げる', async () => {
+    jest.mocked(Auth.signInWithCredential).mockRejectedValue(
+      Object.assign(new Error('exists'), { code: 'auth/account-exists-with-different-credential' }),
+    );
+
+    const error = await signInWithGoogle().then(() => undefined, (reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(GoogleSignInAccountExistsError);
+    expect((error as GoogleSignInAccountExistsError).email).toBe(SUCCESS_RESPONSE.data.user.email);
+    expect((error as GoogleSignInAccountExistsError).credential).toBe(FIREBASE_CREDENTIAL);
   });
 });

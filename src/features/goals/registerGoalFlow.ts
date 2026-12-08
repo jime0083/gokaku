@@ -40,9 +40,22 @@
  *   - 「そのほか」: 上以外(failed-precondition・resource-exhausted・unauthenticated・internal・
  *     code のない例外。code のない例外は通信の失敗と判断できないため含めない)。これらは
  *     電波の良い場所で再試行しても直らないため
+ *
+ * 同じメールの Google・Apple をまとめる案内(3-11d。requirements 4-1「同じ人が Google と Apple の
+ * 両方でログインした場合」・problem P-203): 最初のログイン(performSignIn)が
+ * GoogleSignInAccountExistsError・AppleSignInAccountExistsError を投げた場合、そのまま呼び出し側
+ * (pace.tsx)に伝える(ここでは捕まえない)。画面が requirements 4-1 の案内を重ねて表示し、本人確認の
+ * 方法を選ばせたあと confirmAccountLinkAndRegister を呼ぶ。本人確認の安全確認・つなぐ処理自体は
+ * src/features/account/accountLink.ts が持つ(呼び出し元のコメント参照)
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import {
+  linkPendingCredential,
+  verifyAccountLinkSafety,
+  type PendingAccountLink,
+  type SignInMethod,
+} from '@/features/account/accountLink';
 import { getCurrentUid } from '@/config/firebase';
 import { signInWithApple } from '@/features/account/appleSignIn';
 import { ensureUserDocument } from '@/features/account/ensureUserDocument';
@@ -64,8 +77,12 @@ export const REGISTER_COMMUNICATION_ERROR = '通信できませんでした。�
 export const REGISTER_DATE_ERROR = '登録できませんでした。端末の日付と時刻が正しいか確認してください';
 export const REGISTER_OTHER_ERROR = '登録できませんでした。時間をおいてもう一度お試しください';
 
-/** requirements 4-1「ログインの方法」(2026-12-07。problem P-203)で選べる2つの方法 */
-export type SignInMethod = 'google' | 'apple';
+/**
+ * requirements 4-1「ログインの方法」(2026-12-07。problem P-203)で選べる2つの方法、および
+ * 「同じ人が Google と Apple の両方でログインした場合」(3-11d)の、つなぐ前の確認待ちの状態。
+ * accountLink.ts からの再 export(既存の import 元(pace.tsx)を変えないため)
+ */
+export type { SignInMethod, PendingAccountLink };
 
 /**
  * ログインより後(users/{uid} の作成・目標の保存)で起きた失敗(requirements 4-5)。
@@ -104,23 +121,15 @@ function isEnsureUserDocumentCommunicationFailure(error: unknown): boolean {
 }
 
 /** 選んだ方法(method)でログインする(signInWithGoogle・signInWithApple のどちらかを呼ぶだけ) */
-function performSignIn(method: SignInMethod): Promise<{ uid: string }> {
+function performSignIn(method: SignInMethod): Promise<{ uid: string; email: string | null }> {
   return method === 'google' ? signInWithGoogle() : signInWithApple();
 }
 
 /**
- * 「OK、登録する」を押したときに呼ぶ。すでにログイン中(getCurrentUid がある)なら
- * ログイン(method で選んだ方法)を飛ばす(保存の失敗の後にもう一度呼ばれた場合)。
- * ログインのエラー(GoogleSignInCancelledError・AppleSignInCancelledError 等)は
- * そのまま投げる(呼び出し側の画面が表示を分ける)
+ * ログインが済んだ(uid が決まった)あとの、新規登録の共通処理(他アカウント・legacy の記録の消去 →
+ * users作成 → 保存 → デバイストークンの発行)。registerGoal・confirmAccountLinkAndRegister の両方から呼ぶ
  */
-export async function registerGoal(draft: OnboardingDraft, now: number, method: SignInMethod): Promise<void> {
-  let uid = getCurrentUid();
-  if (!uid) {
-    const result = await performSignIn(method);
-    uid = result.uid;
-  }
-
+async function continueRegistrationAfterSignIn(uid: string, draft: OnboardingDraft, now: number): Promise<void> {
   // ログイン中のアカウント以外の端末の記録(他アカウント・legacy)を使う前に消す
   // (requirements 3-2「端末内の記録の持ち主」2026-11-29 決定。problem P-179・P-194)。
   // onboarding:draft:v1(今回の入力の一時保存)は対象外(localAccountData.ts のコメント参照)。
@@ -168,6 +177,50 @@ export async function registerGoal(draft: OnboardingDraft, now: number, method: 
   }
 
   await ensureDeviceToken();
+}
+
+/**
+ * 「OK、登録する」を押したときに呼ぶ。すでにログイン中(getCurrentUid がある)なら
+ * ログイン(method で選んだ方法)を飛ばす(保存の失敗の後にもう一度呼ばれた場合)。
+ * ログインのエラー(GoogleSignInCancelledError・AppleSignInCancelledError・
+ * GoogleSignInAccountExistsError・AppleSignInAccountExistsError 等)はそのまま投げる
+ * (呼び出し側の画面が表示・案内の表示を分ける。3-11d)
+ */
+export async function registerGoal(draft: OnboardingDraft, now: number, method: SignInMethod): Promise<void> {
+  let uid = getCurrentUid();
+  if (!uid) {
+    const result = await performSignIn(method);
+    uid = result.uid;
+  }
+  await continueRegistrationAfterSignIn(uid, draft, now);
+}
+
+/**
+ * requirements 4-1「同じ人が Google と Apple の両方でログインした場合」(2026-12-07。problem P-203。
+ * 3-11d)。registerGoal の最初のログインが *SignInAccountExistsError になった場合、画面(pace.tsx)が
+ * 案内を重ねて表示し、本人確認の方法(pending.confirmMethod)で選ばせたあとにこの関数を呼ぶ。
+ *
+ * - すでにログイン中(getCurrentUid がある。本人確認・つなぐより後の処理が失敗した後のやり直し)
+ *   なら本人確認(performSignIn)・安全確認(verifyAccountLinkSafety)をやり直さない
+ * - 本人確認のログインのキャンセル・失敗・通信できないは通常のログインと同じ扱い(そのまま投げる。
+ *   requirements 4-1)
+ * - つなぐ処理(linkPendingCredential)は、安全確認の直後だけでなくやり直しのときも毎回呼ぶ
+ *   (provider-already-linked は成功として扱うため何度呼んでも安全。つなぐ自体の失敗だけが起きた
+ *   直後にやり直す場合も取り落とさないため)
+ */
+export async function confirmAccountLinkAndRegister(
+  pending: PendingAccountLink,
+  draft: OnboardingDraft,
+  now: number,
+): Promise<void> {
+  let uid = getCurrentUid();
+  if (!uid) {
+    const confirmResult = await performSignIn(pending.confirmMethod);
+    await verifyAccountLinkSafety(pending, confirmResult);
+    uid = confirmResult.uid;
+  }
+  await linkPendingCredential(pending.credential);
+  await continueRegistrationAfterSignIn(uid, draft, now);
 }
 
 /**

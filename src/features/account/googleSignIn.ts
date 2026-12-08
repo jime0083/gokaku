@@ -7,7 +7,10 @@
  * - キャンセル: GoogleSignInCancelledError(画面には何も表示しない。文言を持たない)
  * - 失敗: GoogleSignInFailedError(message = requirements 4-1 の文言のまま)
  * - 通信不可: GoogleSignInNetworkError(message = requirements 4-1 の既存の文言)
- * - 成功: { uid } を返す
+ * - 同じメールが Apple で登録済み(account-exists-with-different-credential。requirements 4-1
+ *   「同じ人が Google と Apple の両方でログインした場合」。3-11d): GoogleSignInAccountExistsError
+ *   (email・credential を持つ。詳しい経緯は accountLink.ts 冒頭コメント参照)
+ * - 成功: { uid, email } を返す
  *
  * users/{uid} の作成・デバイストークンの発行はこの関数の責務にしない(appleSignIn.ts と同じ理由。
  * 呼び出し側(3-11c 以降)で行う)。
@@ -56,8 +59,29 @@ export class GoogleSignInNetworkError extends Error {
   }
 }
 
+/**
+ * requirements 4-1「同じ人が Google と Apple の両方でログインした場合」(2026-12-07。problem P-203)。
+ * @gmail.com 以外の Google で、同じメールアドレスが Apple で登録済みだった場合
+ * (auth/account-exists-with-different-credential)。email は GoogleSignin.signIn() の応答
+ * (常に文字列で返る)、credential は signInWithCredential を呼ぶ前に組み立てた Google の credential
+ * をそのまま保持する(accountLink.ts 冒頭コメント参照)。本人確認が通ったら呼び出し側
+ * (registerGoalFlow.ts の confirmAccountLinkAndRegister)がこの credential をつなぐ
+ */
+export class GoogleSignInAccountExistsError extends Error {
+  readonly email: string;
+  readonly credential: RNFBAuth.AuthCredential;
+
+  constructor(email: string, credential: RNFBAuth.AuthCredential) {
+    super('アカウントの確認が必要です(requirements 4-1 の案内を画面側で表示する)');
+    this.name = 'GoogleSignInAccountExistsError';
+    this.email = email;
+    this.credential = credential;
+  }
+}
+
 export type GoogleSignInResult = {
   uid: string;
+  email: string | null;
 };
 
 /**
@@ -68,6 +92,15 @@ export type GoogleSignInResult = {
 function isFirebaseNetworkError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' && code.endsWith('network-request-failed');
+}
+
+/**
+ * auth/account-exists-with-different-credential か(requirements 4-1「同じ人が Google と Apple の
+ * 両方でログインした場合」。namespace は通常 'auth'。isFirebaseNetworkError と同じ理由で suffix 一致)
+ */
+function isAccountExistsError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code.endsWith('account-exists-with-different-credential');
 }
 
 /**
@@ -106,8 +139,11 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
 
   try {
     const result = await authSdk.signInWithCredential(auth, firebaseCredential);
-    return { uid: result.user.uid };
+    return { uid: result.user.uid, email: result.user.email ?? null };
   } catch (error) {
+    if (isAccountExistsError(error)) {
+      throw new GoogleSignInAccountExistsError(response.data.user.email, firebaseCredential);
+    }
     if (isFirebaseNetworkError(error)) {
       throw new GoogleSignInNetworkError(error);
     }

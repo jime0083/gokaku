@@ -2972,7 +2972,7 @@
 
 ## P-206: Sign in with Apple でメールの開示(EMAIL スコープ)を求めていないため、Firebase の Apple のアカウントにメールが入らず、同じメールのまとめが働かない
 - 記録日: 2026-12-08
-- 状態: 原因特定・修正中(3-11d の review で発見。原因は 3-5b-1 からある既存のコード)
+- 状態: 解決済み(2026-12-08。3-11d の差し戻しで修正し review・security PASS。本番での確認は W12 手順5)
 - 発生箇所: src/features/account/appleSignIn.ts の Apple.signInAsync({ nonce }) が requestedScopes を渡していない
 - 問題内容: expo-apple-authentication は requestedScopes を渡さないと(既定 [])メールを開示しない。Firebase が Apple のアカウントのメールを知るのは identityToken の email だけなので、Apple のアカウントにはメールが入らない。そのため (1) 同じメールの Google でログインしても account-exists-with-different-credential が起きず、黙って別のアカウントができる (2) 起きたとしても本人確認の安全の確認(メールの一致)で必ず止まる。requirements 4-1 の「同じメールアドレスが届いたときは1つのアカウントにまとめる」が実現しない
 - 根拠: node_modules/expo-apple-authentication/src/AppleAuthentication.types.ts 42-46行、@react-native-firebase/auth の AppleAuthProvider.credential の引数(idToken・nonce・fullName だけ)

@@ -3,8 +3,10 @@ import { addDays, toJstDateKey } from '@shared/index';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
+import { AccountLinkFailedError, linkPendingCredential, verifyAccountLinkSafety } from '@/features/account/accountLink';
 import { getCurrentUid } from '@/config/firebase';
 import {
+  AppleSignInAccountExistsError,
   AppleSignInCancelledError,
   AppleSignInFailedError,
   AppleSignInNetworkError,
@@ -12,6 +14,7 @@ import {
 } from '@/features/account/appleSignIn';
 import { createEnsureUserDocumentDeps } from '@/features/account/ensureUserDocumentDeps';
 import {
+  GoogleSignInAccountExistsError,
   GoogleSignInCancelledError,
   GoogleSignInFailedError,
   GoogleSignInNetworkError,
@@ -95,6 +98,14 @@ jest.mock('@/features/account/appleSignIn', () => ({
 jest.mock('@/features/account/googleSignIn', () => ({
   ...jest.requireActual('@/features/account/googleSignIn'),
   signInWithGoogle: jest.fn(),
+}));
+// 本人確認の安全確認・つなぐ処理(ネイティブの @react-native-firebase/auth を直接呼ぶ)は、
+// appleAccountAdapter.ts の reauthenticateAndRevoke と同じ理由で、その実際の動き自体は
+// accountLink.test.ts(ユニットテスト)で確かめる。ここでは呼ばれ方(引数)だけを確かめる
+jest.mock('@/features/account/accountLink', () => ({
+  ...jest.requireActual('@/features/account/accountLink'),
+  verifyAccountLinkSafety: jest.fn(),
+  linkPendingCredential: jest.fn(),
 }));
 jest.mock('@/features/account/ensureUserDocumentDeps', () => ({ createEnsureUserDocumentDeps: jest.fn() }));
 jest.mock('@/features/goals/goalFirestoreDeps', () => ({ createGoalFirestoreDeps: jest.fn() }));
@@ -232,12 +243,14 @@ beforeEach(() => {
   });
   jest.mocked(signInWithApple).mockImplementation(async () => {
     switchAuthUid(UID);
-    return { uid: UID };
+    return { uid: UID, email: null };
   });
   jest.mocked(signInWithGoogle).mockImplementation(async () => {
     switchAuthUid(UID);
-    return { uid: UID };
+    return { uid: UID, email: null };
   });
+  jest.mocked(verifyAccountLinkSafety).mockResolvedValue(undefined);
+  jest.mocked(linkPendingCredential).mockResolvedValue(undefined);
   // /home・/x-link へ実際に進めるようになったため(3-5c-3a・P-188)、両画面が
   // 最小限必要とするデータの既定値を用意する
   jest.mocked(fetchHomeData).mockResolvedValue({ status: 'ok', data: home });
@@ -334,7 +347,7 @@ it('処理中はボタンを押せない(戻る・登録ボタンとも disabled
   jest.mocked(signInWithApple).mockImplementation(async () => {
     await pending;
     jest.mocked(getCurrentUid).mockReturnValue(UID);
-    return { uid: UID };
+    return { uid: UID, email: null };
   });
 
   await fireEvent.press(screen.getByTestId('pace-register-button'));
@@ -823,5 +836,149 @@ describe('3-5c-3b 「OK、登録する」の処理中は契約切れでも課金
     await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
     await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
     expect(signInWithApple).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 3-11d(requirements 4-1「同じ人が Google と Apple の両方でログインした場合」。2026-12-07。
+ * problem P-203)。Emulator はこの区別(account-exists-with-different-credential)を再現しないため
+ * (requirements 4-1 に明記)、signInWithGoogle・signInWithApple がこのエラーを返す作り物で確かめる。
+ * 本人確認の安全確認・つなぐ処理自体(メール・uid の一致・provider-already-linked の扱い)は
+ * accountLink.test.ts で確かめ、ここでは呼ばれ方(引数)と画面の表示・行き先だけを確かめる
+ */
+describe('同じ人が Google と Apple の両方でログインした場合(requirements 4-1。problem P-203。3-11d)', () => {
+  const EMAIL = 'shared@example.com';
+  const GOOGLE_CREDENTIAL = { providerId: 'google.com' } as never;
+  const APPLE_CREDENTIAL = { providerId: 'apple.com' } as never;
+
+  it('Google → 案内(Apple の本人確認を求める) → Apple の本人確認 → つなぐ → 課金画面', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new GoogleSignInAccountExistsError(EMAIL, GOOGLE_CREDENTIAL),
+    );
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      switchAuthUid(UID);
+      return { uid: UID, email: EMAIL };
+    });
+
+    await pressRegisterButton('google');
+
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+    expect(screen.getByText('このメールアドレスは Apple のログインで登録されています')).toBeTruthy();
+    expect(screen.getByTestId('pace-link-confirm-message')).toHaveTextContent(
+      '本人確認のため Apple でサインインしてください。サインインすると、今後は Google でもログインできるようになります',
+    );
+
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-apple-button'));
+
+    await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
+    expect(signInWithApple).toHaveBeenCalledTimes(1);
+    expect(verifyAccountLinkSafety).toHaveBeenCalledWith(
+      { attemptedMethod: 'google', confirmMethod: 'apple', email: EMAIL, credential: GOOGLE_CREDENTIAL },
+      { uid: UID, email: EMAIL },
+    );
+    expect(linkPendingCredential).toHaveBeenCalledWith(GOOGLE_CREDENTIAL);
+  });
+
+  it('逆向き(Apple → 案内(Google の本人確認を求める) → Google の本人確認)も同じ流れで課金画面へ進む', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithApple).mockRejectedValueOnce(
+      new AppleSignInAccountExistsError(EMAIL, APPLE_CREDENTIAL),
+    );
+    jest.mocked(signInWithGoogle).mockImplementation(async () => {
+      switchAuthUid(UID);
+      return { uid: UID, email: EMAIL };
+    });
+
+    await pressRegisterButton('apple');
+
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+    expect(screen.getByText('このメールアドレスは Google のログインで登録されています')).toBeTruthy();
+    expect(screen.getByTestId('pace-link-confirm-message')).toHaveTextContent(
+      '本人確認のため Google でサインインしてください。サインインすると、今後は Apple でもログインできるようになります',
+    );
+
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-google-button'));
+
+    await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(linkPendingCredential).toHaveBeenCalledWith(APPLE_CREDENTIAL);
+  });
+
+  it('「やめる」で何もせずペース確認に戻る', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new GoogleSignInAccountExistsError(EMAIL, GOOGLE_CREDENTIAL),
+    );
+
+    await pressRegisterButton('google');
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-cancel'));
+
+    expect(screen.queryByTestId('pace-link-confirm-dialog')).toBeNull();
+    expect(screen.getByTestId('pace-question-text')).toBeTruthy();
+    expect(signInWithApple).not.toHaveBeenCalled();
+    expect(result?.getPathname()).toBe('/onboarding/pace');
+  });
+
+  it('本人確認のログインのキャンセルは何も表示せず、案内は開いたままになる', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new GoogleSignInAccountExistsError(EMAIL, GOOGLE_CREDENTIAL),
+    );
+    jest.mocked(signInWithApple).mockRejectedValueOnce(new AppleSignInCancelledError());
+
+    await pressRegisterButton('google');
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-apple-button'));
+
+    expect(screen.queryByTestId('pace-link-confirm-error')).toBeNull();
+    expect(screen.getByTestId('pace-link-confirm-dialog')).toBeTruthy();
+  });
+
+  it('つなぐのに失敗したら「ログインできませんでした。時間をおいてもう一度お試しください」(課金画面には進まない)', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new GoogleSignInAccountExistsError(EMAIL, GOOGLE_CREDENTIAL),
+    );
+    jest.mocked(signInWithApple).mockImplementation(async () => {
+      switchAuthUid(UID);
+      return { uid: UID, email: EMAIL };
+    });
+    jest.mocked(linkPendingCredential).mockRejectedValueOnce(new AccountLinkFailedError());
+
+    await pressRegisterButton('google');
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-apple-button'));
+
+    await waitFor(() => expect(screen.getByTestId('pace-link-confirm-error')).toHaveTextContent(
+      'ログインできませんでした。時間をおいてもう一度お試しください',
+    ));
+    expect(result?.getPathname()).toBe('/onboarding/pace');
+  });
+
+  it('本人確認のログインが別の人(別のメール・uid)だった場合は、つなげず失敗の文言を表示する(課金画面には進まない)', async () => {
+    await openPaceWithDraft();
+    jest.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new GoogleSignInAccountExistsError(EMAIL, GOOGLE_CREDENTIAL),
+    );
+    // getCurrentUid(switchAuthUid)は切り替えない: この uid・メールで本人確認が通った「ふり」をせず、
+    // 安全確認(verifyAccountLinkSafety)自体が弾く場合の画面側の扱いだけを確かめる
+    // (本物のメール・uid の一致確認は accountLink.test.ts(verifyAccountLinkSafety の実装)で確かめる)
+    jest.mocked(signInWithApple).mockResolvedValueOnce(
+      { uid: 'someone-else-uid', email: 'someone-else@example.com' },
+    );
+    jest.mocked(verifyAccountLinkSafety).mockRejectedValueOnce(new AccountLinkFailedError());
+
+    await pressRegisterButton('google');
+    await waitFor(() => screen.getByTestId('pace-link-confirm-dialog'));
+    await fireEvent.press(screen.getByTestId('pace-link-confirm-apple-button'));
+
+    await waitFor(() => expect(screen.getByTestId('pace-link-confirm-error')).toHaveTextContent(
+      'ログインできませんでした。時間をおいてもう一度お試しください',
+    ));
+    expect(linkPendingCredential).not.toHaveBeenCalled();
+    expect(result?.getPathname()).toBe('/onboarding/pace');
   });
 });
