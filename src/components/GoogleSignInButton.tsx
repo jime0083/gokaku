@@ -21,9 +21,11 @@ import { radius } from '@/theme/radius';
  * - 文言は「Sign in with Google」等の意味が伝わる言い回しを現地語に翻訳してよい
  *   (このアプリでは requirements 4-1 の「Googleでログイン」)
  * - パディング(iOS): ロゴの前に16・ロゴの後に12・文字の後に16(ガイドラインの iOS 仕様の数値)
- * - フォントは Google Sans Medium 指定だが、このアプリ・ネイティブの GoogleSigninButton 自身も
- *   未インストール時は太字のシステムフォントに自動で代替する(GIDSignInButton.m の buttonTextFont)。
- *   新しいフォントの同梱は別タスクの範囲のため、ここでも太字のシステムフォントを使う(既知の差分として報告)
+ * - フォントは Google Sans Medium(3-11g。requirements 4-1 の 2026-12-08 決定)。Google Fonts から入手した
+ *   ファイルをラテン文字(U+0020–007E)だけに絞って assets/fonts/GoogleSans-Medium-latin.ttf に同梱し、
+ *   expo-font の設定プラグイン(app.json)で iOS に入れている(入手元・絞り方は assets/fonts/README.md)。
+ *   このファイルに日本語の字形はないため、「でログイン」の部分は iOS の標準フォールバックで
+ *   システムの日本語書体(ヒラギノ角ゴ系)に自動で切り替わる(1つの Text に1つの fontFamily を指定するだけでよい)
  *
  * ロゴ画像(assets/google-logo.png・@2x・@3x)は、上記ガイドラインが配布するものと同じ画像を
  * @react-native-google-signin/google-signin が同梱する GoogleSignIn.framework の正規の "G" アセット
@@ -80,7 +82,7 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: 'Google Sans Medium',
     color: '#1F1F1F',
   },
 });

@@ -46,6 +46,14 @@
       "@react-native-firebase/app",
       "@react-native-firebase/auth",
       "@react-native-google-signin/google-signin",
+      [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": ["./assets/fonts/GoogleSans-Medium-latin.ttf"]
+          }
+        }
+      ],
       "expo-iap",
       "./plugins/withStoreKitConfig",
       "expo-apple-authentication",

@@ -465,10 +465,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 使用条件と入手元を出典付きで報告 (2) 入れてよい場合の入れ方とタスク案 (3) 入れられない場合の代わりの案とユーザーに確認すべき点
     ※完了(2026-12-08): 調査レビュー PASS。Google Sans は Google Fonts で SIL OFL 1.1(Reserved Font Name の宣言なし)、ブランドの決まりも Google Fonts からの入手を案内。expo-font(既にリンク済み)の設定プラグインで入れる(Info.plist が変わるので作り直しが要る)。日本語の字形はなく、「でログイン」は iOS の標準の書体で表示される見込み。fontFamily は 'Google Sans Medium'。英字だけに絞ると約51KB。OFL の文書をアプリ内で見られるようにする必要がある
 
-[ ] 3-11g Google のボタンの文字を Google Sans Medium にする(requirements 4-1 の 2026-12-08 決定)
+[x] 3-11g Google のボタンの文字を Google Sans Medium にする(requirements 4-1 の 2026-12-08 決定)
     ※開始前確認: 3-11f 完了
     内容: Google Fonts の Google Sans の Medium を英字(ラテン文字)だけに絞ったファイル(assets/fonts/。OFL.txt も同じ場所に置く)を expo-font の設定プラグインで入れ、GoogleSignInButton.tsx の文字を fontFamily 'Google Sans Medium' にする。アプリを作り直す
     完了条件: (1) 書体のファイルが英字だけに絞ったもので、元のファイル・入手元・絞り方をコメントか README に記録 (2) シミュレータで「Google」が Google Sans、「でログイン」が日本語の書体で表示されることをスクショで確認(2機種) (3) 既存の GoogleSignInButton のテストが PASS (4) アプリの作り直しとシミュレータでの起動 (5) npm test・typecheck・lint
+    ※完了(2026-12-08): review PASS。英字(U+0020–007E)だけに絞った 51,808 byte のファイルを expo-font の設定プラグインで入れた。prebuild --clean 後に作り直し、SE・16 Pro Max で「Google」が Google Sans、「でログイン」が標準の日本語の書体で表示されることをスクショで確認
 
 [ ] 3-11h 設定とリンクに「ライセンス」を置き、書体のライセンスを表示する(requirements 6-2b 付近の 2026-12-08 決定)
     ※開始前確認: 3-11g 完了
