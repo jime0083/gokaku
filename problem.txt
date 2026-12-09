@@ -3028,3 +3028,17 @@
 - 問題内容: 設定タブから開いた GoalEditPopup・SettingsPopup で、tapOn の text(「キャンセル」)や id(edit-cancel)が COMPLETED になるが画面が変わらない。レビュー担当の報告では、そのときアクセシビリティの階層のダンプがほぼ空(TextInput の値・ステータスバーのラベル程度)だった。point: の座標でのタップとスクロールは効いた
 - 参考: 同じ日に dev-lockscreen-spike の画面では text での tapOn が効いている(W15 の確認の間隔の切り替え)。どの画面・どの状態で起きるかは未確認
 - 対応: アプリの動きは画面テスト(settings.test.tsx など)で確かめ済みのため、3-15 の合否には含めない。Phase 末の E2E で、同じ画面を text・id で操作するフローを流して再現するかを確かめ、原因を調べる
+
+## P-212: Google でログインした人がアカウントを削除しようとすると、サーバー(authAccountAction)が「Appleでの本人確認が必要です」で断り、削除できない
+- 記録日: 2026-12-10
+- 状態: 原因特定・修正待ち(W15 10-6 で発見。修正は 3-16)
+- 発生環境: W15(iPhone SE シミュレータ・Firebase Emulator)。Google だけでログインしたユーザー
+- 再現手順: 設定タブ →「アカウント削除」→「アカウントを削除」→ Google の本人確認 → 「処理が完了していません。再試行して完了してください。」「通信できませんでした。電波の良い場所で再度お試しください」と「再試行」「キャンセル」
+- 調査(2026-12-10):
+  - Emulator のログ: アプリの Google の本人確認・連携の解除の後に authAccountAction が呼ばれ、7ms で終わっている(アプリ側の本人確認は通っている)
+  - functions/src/account/authAccountAction.ts 43行目: action が delete のとき `auth.token.firebase?.sign_in_provider !== 'apple.com'` なら permission-denied(「Appleでの本人確認が必要です」)を投げる。Google で本人確認し直した ID トークンの sign_in_provider は google.com なので必ず断られる。アプリはこれを再試行の扱いにして上の文言を出す
+  - この検査は Phase 6(f2ed71a。2026-10-20)で、ログインが Apple だけだったときに入れたもの。Google のログイン(2026-12-07 決定。3-11b〜3-11e-2)を足したとき、アプリ側(googleAccountAdapter・accountActionService)だけを変え、サーバーの検査を見直していなかった
+  - チェック表は「Emulator に Apple の失効が無いため完了しない」と予想していたため、表示が予想と同じに見えた。実際は Emulator に関係なく、本番でも Google の人は削除できない
+- 原因: サーバーの削除の本人確認の検査が Apple(apple.com)だけを認めている。3-11e・3-11e-2 のレビュー・セキュリティ確認はアプリ側だけを見て、サーバーの検査との組み合わせを確かめていなかった(画面テストはサーバーの呼び出しを作り物にしている)
+- 影響: Google でログインした人(ほとんどの利用者の想定)がアプリからアカウントを削除できない(Apple の審査ガイドライン 5.1.1(v) の要件に関わる)。両方つながった人は最後に Apple のサインインを通るので削除できる見込み
+- 対応: 3-16 でサーバーの検査を、削除の本人確認に使った方法が Google(google.com)または Apple(apple.com)なら認めるようにする(直近の本人確認の時間の検査は今のまま)。Emulator のテストで、Google で本人確認した ID トークンで削除が完了することを確かめる
