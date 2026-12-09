@@ -16,6 +16,7 @@
       "icon": "./assets/app-icon-v3.png",
       "googleServicesFile": "./config/GoogleService-Info.emulator.plist",
       "infoPlist": {
+        "CFBundleDisplayName": "合格ウォッチ",
         "NSSupportsLiveActivities": true,
         "NativeSyncBaseURL": "$(NATIVE_SYNC_BASE_URL)"
       },

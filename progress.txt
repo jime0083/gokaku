@@ -473,10 +473,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) ensureUserDocumentDeps が {} を渡すことのテスト(修正前に戻すと落ちることを確認) (2) 3つの Callable について、アプリが送る中身がサーバーの検査を通ることを確かめるテスト (3) Emulator 上で、アプリと同じ中身({})で ensureUserAccount が users/{uid} を作ること (4) npm test・test:functions・typecheck・lint (5) W15 の環境(Metro の再読み込み)で「OK、登録する」が課金画面まで進むことをユーザーが確かめる(メインが案内する)
     ※完了(2026-12-10): review・security PASS。ensureUserDocumentDeps を callable({}) にし、{} を渡すテスト(引数なしに戻すと落ちることを確認)と、3つの Callable でアプリの中身({})がサーバーの検査を通る回帰テストを追加。サーバーの検査は緩めていない。W15 で課金画面まで進むことをユーザーが確認(2026-12-09)
 
-[ ] 3-13 端末に出るアプリ名を「合格ウォッチ」にする(problem P-210・requirements の 2026-12-09 決定)
+[x] 3-13 端末に出るアプリ名を「合格ウォッチ」にする(problem P-210・requirements の 2026-12-09 決定)
     ※開始前確認: W15 の SE の確認が終わってから(ネイティブの設定を変えて作り直すため、確認中のシミュレータのアプリが入れ替わる)
     内容: app.json で iOS の表示名(CFBundleDisplayName)を「合格ウォッチ」にする(expo.name・bundle ID・スキーム・ios/ のプロジェクト名は変えない)。prebuild --clean のあと作り直す(CLAUDE.md の P-204 の決まり)
     完了条件: (1) 作ったアプリの Info.plist の CFBundleDisplayName が「合格ウォッチ」 (2) シミュレータのホーム画面のアイコンの下と通知の許可のダイアログに「合格ウォッチ」と出るスクショ (3) bundle ID・URL スキーム(gokaku://)・ウィジェット等の拡張が変わらず動くこと(起動・Metro への接続) (4) npm test・typecheck・lint
+    ※完了(2026-12-10): review PASS。app.json の ios.infoPlist に CFBundleDisplayName「合格ウォッチ」を足した(expo.name・bundle ID・スキームは不変)。SE でホーム画面のアイコンの下と通知の許可のダイアログに「合格ウォッチ」と出ることをスクショで確認。コントロールの名前は 3-13b
 
 [ ] 3-13b 計測開始のコントロールの名前を「合格ウォッチ」にする(problem P-213・requirements の 2026-12-10 決定)
     ※開始前確認: 3-13 完了
