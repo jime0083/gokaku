@@ -3001,3 +3001,15 @@
 - 原因: 3-5c-2a(41f0556。2026-11-23)で、サーバーの「中身は空のオブジェクトだけ」の検査と、アプリの引数なしの呼び出しを同時に入れた。アプリ側のテストは httpsCallable を作り物にして渡した中身を確かめず、Emulator のテストはサーバーを {} で呼び、Maestro E2E は Google・Apple のログインを自動で操作できないためこの先に進まない。そのため、本物のアプリから本物のサーバーへの呼び出しが一度も通しで試されていなかった(P-194 と同じ「つなぎ目の試験の不足」)
 - 対応: 3-12 で ensureUserDocumentDeps.ts を `callable({})` にし、渡す中身が {} であることをテストで確かめる。あわせて、空の中身を求める Callable(ensureUserAccount・initializeJudgementHistory・checkAccountDeletionStatus)について、アプリが送る中身をサーバーの検査に通して確かめるテストを置き、同じずれが起きないようにする
 - 備考: 調査で Emulator に試験用のユーザー2件(メール・Google の作り物)を作り、W15 の Google のユーザーの users/{uid} も {} で呼んで作った。いずれも Emulator だけで、Emulator を止めると消える
+
+## P-209: W15 で課金画面の「購入する」を押すと、Sandbox のテストアカウントでのサインインが「確認できませんでした 本人確認ができませんでした」で失敗し、購入できない
+- 記録日: 2026-12-09
+- 状態: 原因特定済み(アプリの不具合ではなく、確認のやり方の問題。W15 の手順で対応)
+- 発生環境: iPhone SE (3rd generation) iOS 18.6 シミュレータ(6DAC94C9)。xcodebuild でビルドして simctl で入れた開発ビルド(Xcode の Run ではない)。セットアップのときに simctl keychain reset を行っている
+- 再現手順: 課金画面($2.99 / $29.99 が表示される)で「購入する」 → App Store のサインインで、App Store Connect の Sandbox のテストアカウントを入力 → 「確認できませんでした」「本人確認ができませんでした。ネットワーク接続状況を確認してやり直してみてください」
+- 調査(シミュレータの log show。storekitd・akd):
+  - アプリは Xcode の Run で起動していないため StoreKit 設定ファイル(config/gokaku.storekit)は使われず、本物の Sandbox につないでいた(storekitd「Initialized with server Sandbox」)。値段が出たのは App Store Connect に商品が登録済みのため(P-022 の時点では未登録で0件だった)
+  - シミュレータには App Store のアカウントがなく(ASDErrorDomain Code=509「No active account」)、購入の時にサインインを求めた。そのサインイン(Apple のアカウントのサーバーとの認証)が「SRP authentication with server failed! ... Failed to get response from server」(AKAuthenticationError -7005)で失敗し、システムがこの文言を出した
+  - この文言はアプリのものではない(src に同じ文字列はない)。アプリは商品の取得と購入の開始までは正しく行っている
+- 原因: シミュレータで Sandbox のテストアカウントの Apple のサインインが Apple のサーバーとの認証で失敗した。なぜ失敗したか(シミュレータで Sandbox のサインインができる条件・パスワード・セットアップの keychain reset の影響など)は未確認。アプリのコードは関わっていない
+- 対応: W15 では Sandbox のアカウントを使わない。購入シートを確かめるときは Xcode の Run(⌘R)で起動し、StoreKit 設定ファイルのローカルの購入で確かめる(サインインは要らない)。Emulator ではサーバーの購入の確認が通らないので、購入のあとは「購入の確認ができませんでした…」が出るのが想定どおりで、その先は Emulator UI で「契約中」を書き込む(w15-checklist.md の決定どおり)。Sandbox での本物の購入は W12(実機・TestFlight)で確かめる
