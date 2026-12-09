@@ -478,6 +478,11 @@ Phase 3: オンボーディング・認証
     内容: app.json で iOS の表示名(CFBundleDisplayName)を「合格ウォッチ」にする(expo.name・bundle ID・スキーム・ios/ のプロジェクト名は変えない)。prebuild --clean のあと作り直す(CLAUDE.md の P-204 の決まり)
     完了条件: (1) 作ったアプリの Info.plist の CFBundleDisplayName が「合格ウォッチ」 (2) シミュレータのホーム画面のアイコンの下と通知の許可のダイアログに「合格ウォッチ」と出るスクショ (3) bundle ID・URL スキーム(gokaku://)・ウィジェット等の拡張が変わらず動くこと(起動・Metro への接続) (4) npm test・typecheck・lint
 
+[ ] 3-13b 計測開始のコントロールの名前を「合格ウォッチ」にする(problem P-213・requirements の 2026-12-10 決定)
+    ※開始前確認: 3-13 完了
+    内容: targets/widget/StudyControlWidget.swift の .displayName("勉強ウォッチ") を「合格ウォッチ」にする。ほかの文言(説明など)があれば合わせるか確かめて報告。作り直してビルドが通ること
+    完了条件: (1) 表示名が「合格ウォッチ」になっていること(コード。シミュレータのコントロールを選ぶ画面で確かめられればスクショ、自動で操作できなければ W12 の実機確認に回す) (2) ビルドが通り、アプリが起動する (3) npm test・test:swift・typecheck・lint
+
 [ ] 3-14 「勉強中？」確認の間隔を60分から120分にする(requirements 3-2 の 2026-12-09 決定)
     ※開始前確認: W15 の SE の確認が終わってから(Swift の定数も変えて作り直すため。JS だけ先に Metro で入れ替わると、アプリとネイティブで間隔が食い違う)
     内容: 確認の間隔を120分にする。応答期限の10分は変えない。shared/studyCheck.ts の STUDY_CHECK_INTERVAL_MS(アプリ・Cloud Functions の 0:00 の判定が使う)と targets/_shared/StudySyncCore.swift の本番の間隔(ロック画面から始めたときの通知の予約)をそろえる。タイマー画面の通知オフの案内の文言(「…計測開始から120分で計測が止まります…」)、開発用画面のボタンの表示(「本番の間隔(120分・応答期限10分)に戻す」)、コメント、docs/manual/w15-checklist.md の 8-12 の期待値(間隔=7200秒)を合わせる
