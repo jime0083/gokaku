@@ -479,10 +479,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) 作ったアプリの Info.plist の CFBundleDisplayName が「合格ウォッチ」 (2) シミュレータのホーム画面のアイコンの下と通知の許可のダイアログに「合格ウォッチ」と出るスクショ (3) bundle ID・URL スキーム(gokaku://)・ウィジェット等の拡張が変わらず動くこと(起動・Metro への接続) (4) npm test・typecheck・lint
     ※完了(2026-12-10): review PASS。app.json の ios.infoPlist に CFBundleDisplayName「合格ウォッチ」を足した(expo.name・bundle ID・スキームは不変)。SE でホーム画面のアイコンの下と通知の許可のダイアログに「合格ウォッチ」と出ることをスクショで確認。コントロールの名前は 3-13b
 
-[ ] 3-13b 計測開始のコントロールの名前を「合格ウォッチ」にする(problem P-213・requirements の 2026-12-10 決定)
+[x] 3-13b 計測開始のコントロールの名前を「合格ウォッチ」にする(problem P-213・requirements の 2026-12-10 決定)
     ※開始前確認: 3-13 完了
     内容: targets/widget/StudyControlWidget.swift の .displayName("勉強ウォッチ") を「合格ウォッチ」にする。ほかの文言(説明など)があれば合わせるか確かめて報告。作り直してビルドが通ること
     完了条件: (1) 表示名が「合格ウォッチ」になっていること(コード。シミュレータのコントロールを選ぶ画面で確かめられればスクショ、自動で操作できなければ W12 の実機確認に回す) (2) ビルドが通り、アプリが起動する (3) npm test・test:swift・typecheck・lint
+    ※完了(2026-12-10): review PASS。StudyControlWidget.swift の displayName を「合格ウォッチ」にした(説明・ボタンの文言はアプリ名を含まないので不変)。ビルド・起動を確認。コントロールを選ぶ画面での表示は W12 手順2-a で確かめる
 
 [ ] 3-14 「勉強中？」確認の間隔を60分から120分にする(requirements 3-2 の 2026-12-09 決定)
     ※開始前確認: W15 の SE の確認が終わってから(Swift の定数も変えて作り直すため。JS だけ先に Metro で入れ替わると、アプリとネイティブで間隔が食い違う)

@@ -23,7 +23,7 @@ struct StudyControlWidget: ControlWidget {
                 Label("勉強を開始", systemImage: "play.fill")
             }
         }
-        .displayName("勉強ウォッチ")
+        .displayName("合格ウォッチ")
         .description("ロック画面から計測を開始します")
     }
 }
