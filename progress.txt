@@ -491,7 +491,7 @@ Phase 3: オンボーディング・認証
 [ ] 3-16 Google の人のアカウント削除をサーバーが断る問題の修正(problem P-212)  【セキュリティ確認】
     ※開始前確認: W15 の Emulator を止めてから(test:functions を使うため)
     内容: functions/src/account/authAccountAction.ts の削除の本人確認の検査を、ID トークンの sign_in_provider が google.com または apple.com なら認めるようにする(それ以外(パスワード・匿名など)は今までどおり断る)。直近の本人確認の時間(auth_time)の検査と文言の扱いは変えない(Apple 専用の文言「Appleでの本人確認が必要です」「Appleでもう一度本人確認してください」は、方法を問わない文言に直すか、アプリに見せていないなら今のままにするかを確かめて報告)。Google の人の削除がサーバーまで通しで動くことを Emulator のテストで確かめる
-    完了条件: (1) Google で本人確認した ID トークン(sign_in_provider=google.com・auth_time が新しい)で削除が完了する Emulator のテスト (2) Apple は今までどおり、それ以外の方法・古い auth_time は断るテスト (3) アプリの Google の削除の流れ(googleAccountAdapter → authAccountAction)を、本物のサーバーの検査に通して確かめる形のテスト(アプリとサーバーのつなぎ目) (4) npm test・test:functions・typecheck・lint (5) W15 の環境でユーザーが削除を通しで確かめる(メインが案内)
+    完了条件: (1) Google で本人確認した ID トークン(sign_in_provider=google.com・auth_time が新しい)で削除が完了する Emulator のテスト (2) Apple は今までどおり、それ以外の方法・古い auth_time は断るテスト (3) アプリの Google の削除の流れ(googleAccountAdapter → authAccountAction)を、本物のサーバーの検査に通して確かめる形のテスト(アプリとサーバーのつなぎ目) (4) npm test・test:functions・typecheck・lint (5) (2026-12-10 ユーザー判断で W15 でのやり直しは行わない。本番の削除は W12 で確かめる)
 
 [x] 3-11f 調査: Google のボタンの書体(Google Sans Medium)をアプリに入れられるか  ※調査・検証タスク・30分以内
     ※2026-12-07 ユーザー決定: Google のボタンの文字は決まりどおり Google Sans Medium にしたい(今は太字のシステムフォントで代用。3-11c)
