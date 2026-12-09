@@ -3,6 +3,7 @@ import { AppState, Text, type AppStateStatus } from 'react-native';
 
 import RootLayout from '@/app/_layout';
 import HomeScreen from '@/app/(tabs)/home';
+import SettingsScreen from '@/app/(tabs)/settings';
 import LaunchScreen from '@/app/index';
 import { getCurrentUid } from '@/config/firebase';
 import { loadSubscriptionSession } from '@/features/billing/subscriptionRepository';
@@ -82,22 +83,24 @@ const service = jest.mocked(accountActionService);
 // whereas RNTL's screen and the awaited RenderResult do not have that helper.
 let routerResult: ReturnType<typeof renderRouter> | undefined;
 
-async function open(url = '/home') {
+async function open(url = '/settings') {
   await act(async () => {
     routerResult = renderRouter({
       _layout: RootLayout,
       index: LaunchScreen,
       '(tabs)/home': HomeScreen,
+      '(tabs)/settings': SettingsScreen,
       'onboarding/pace': () => <Text testID="replacement-resumed">replacement</Text>,
       'onboarding/index': () => <Text testID="draft-resumed">draft</Text>,
     }, { initialUrl: url });
   });
 }
 
+/** 3-15: ログアウト・アカウント削除は下部タブの「設定」(settings-logout・settings-delete-account)から直接呼ぶ */
 async function menu(action: 'logout' | 'delete' = 'logout') {
-  await waitFor(() => expect(screen.getByTestId('home-edit-button')).toBeEnabled());
-  await fireEvent.press(screen.getByTestId('home-edit-button'));
-  await fireEvent.press(screen.getByTestId(action === 'logout' ? 'home-logout' : 'home-delete-account'));
+  const testID = action === 'logout' ? 'settings-logout' : 'settings-delete-account';
+  await waitFor(() => expect(screen.getByTestId(testID)).toBeEnabled());
+  await fireEvent.press(screen.getByTestId(testID));
   await waitFor(() => expect(screen.queryByTestId('account-action-guard')).toBeNull());
   await waitFor(() => screen.getByTestId('account-action-submit'));
 }
@@ -137,7 +140,7 @@ beforeEach(() => {
   jest.mocked(openSettingsLink).mockReset().mockResolvedValue(undefined);
   jest.mocked(fetchHomeData).mockResolvedValue({
     status: 'ok',
-    data: { goalId: 'goal-a', goal, goalDocument: goal, dailyResults: [], sessions: [], notice: null },
+    data: { goalId: 'goal-a', goal, dailyResults: [], sessions: [], notice: null },
   });
   listeners.clear();
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
@@ -193,14 +196,14 @@ it('両方つながった人の削除でやめるを押すと何もせず削除�
   expect(screen.queryByTestId('account-identity-popup')).toBeNull();
   expect(service.perform).not.toHaveBeenCalled();
   expect(screen.getByText('アカウントを削除しますか？')).toBeTruthy();
-  expect(routerResult?.getPathname()).toBe('/home');
+  expect(routerResult?.getPathname()).toBe('/settings');
 });
 
 it('キャンセルはserviceを実行せずHomeへ戻る', async () => {
   await open();
   await menu();
   await fireEvent.press(screen.getByTestId('account-action-cancel'));
-  expect(routerResult?.getPathname()).toBe('/home');
+  expect(routerResult?.getPathname()).toBe('/settings');
   expect(screen.queryByTestId('account-action-popup')).toBeNull();
   expect(service.perform).not.toHaveBeenCalled();
 });
@@ -224,7 +227,7 @@ it('失敗を保持しCPのUID/actionで明示再試行する', async () => {
   await fireEvent.press(screen.getByTestId('account-action-submit'));
   await waitFor(() => screen.getByTestId('account-action-error'));
   expect(screen.getByTestId('account-action-cancel')).toBeDisabled();
-  expect(routerResult?.getPathname()).toBe('/home');
+  expect(routerResult?.getPathname()).toBe('/settings');
   jest.mocked(getCurrentUid).mockReturnValue('account-b');
   succeed();
   await fireEvent.press(screen.getByTestId('account-action-submit'));
@@ -340,7 +343,7 @@ it('identity不明のretryOnlyを推測で通常操作へ解放しない', async
 });
 
 it('foregroundでCPを検査しHome操作より優先する', async () => {
-  await open();
+  await open('/home');
   await waitFor(() => expect(screen.queryByTestId('account-action-guard')).toBeNull());
   const home = screen.getByTestId('home-screen');
   service.inspectPending.mockResolvedValue(checkpoint);
@@ -369,7 +372,7 @@ it('古いforeground inspect完了で進行中performやretry overlayを消さ�
   await act(async () => { operation.resolve(incomplete); });
   await waitFor(() => expect(screen.getByTestId('account-action-submit')).toBeEnabled());
   expect(screen.getByTestId('account-action-cancel')).toBeDisabled();
-  expect(routerResult?.getPathname()).toBe('/home');
+  expect(routerResult?.getPathname()).toBe('/settings');
 });
 
 it('replacement読込途中にforeground CPを検出したら遅い読込で遷移しない', async () => {
@@ -400,7 +403,7 @@ it('perform後のunknown readも完了扱いにせずerror overlayへ移る', as
   });
   await fireEvent.press(screen.getByTestId('account-action-submit'));
   await waitFor(() => screen.getByTestId('account-action-inspect-error'));
-  expect(routerResult?.getPathname()).toBe('/home');
+  expect(routerResult?.getPathname()).toBe('/settings');
   expect(screen.getByTestId('account-action-content', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
 });
 

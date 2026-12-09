@@ -12,9 +12,17 @@ import type * as RNFBFirestore from '@react-native-firebase/firestore';
 
 import { getCurrentUid } from '@/config/firebase';
 
+import { parseEditableGoal } from './editGoalRepository';
+import type { GoalDocument } from './types';
+
 export type ActiveGoalDailyTargets = {
   minDailyMinutes: number;
   goalDailyMinutes: number;
+};
+
+export type ActiveGoalForEditing = {
+  goalId: string;
+  goal: GoalDocument;
 };
 
 /**
@@ -101,6 +109,48 @@ export async function fetchActiveGoalDailyTargets(): Promise<ActiveGoalDailyTarg
       return null;
     }
     return { minDailyMinutes, goalDailyMinutes };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 設定タブ(3-15。requirements 4-6, 4-7)の「目標の数値」「目標そのものを変更」に必要な、
+ * 有効な目標の読み取り専用コピー。ホームの読み込み(homeDataRepository.fetchHomeData)は
+ * 積み上げ時間の計算に使う dailyResults・sessions・お知らせまで読む重い読み込みのため、
+ * この画面専用に共有しない(タイマー画面の fetchActiveGoalDailyTargets と同じく、画面ごとに
+ * 必要な分だけ読む既存の作りに合わせる)。
+ * ログインしていない・有効な目標がない・目標ドキュメントが読めない・通信エラー時は null を返す
+ * (実際のユーザーには起きない開発用フォールバック。呼び出し側は「目標未設定」として扱う)
+ */
+export async function fetchActiveGoalForEditing(): Promise<ActiveGoalForEditing | null> {
+  const uid = getCurrentUid();
+  if (!uid) {
+    return null;
+  }
+
+  try {
+    const goalId = await readRawActiveGoalId(uid);
+    if (!goalId) {
+      return null;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getApp } = require('@react-native-firebase/app') as typeof RNFBApp;
+    const { getFirestore, doc, getDoc } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('@react-native-firebase/firestore') as typeof RNFBFirestore;
+
+    const firestore = getFirestore(getApp());
+    const goalSnapshot = await getDoc(doc(firestore, 'users', uid, 'goals', goalId));
+    if (!goalSnapshot.exists()) {
+      return null;
+    }
+    const goal = parseEditableGoal(goalSnapshot.data());
+    if (!goal) {
+      return null;
+    }
+    return { goalId, goal };
   } catch {
     return null;
   }

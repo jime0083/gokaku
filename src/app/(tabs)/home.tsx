@@ -1,7 +1,7 @@
 import { calculateHomeSummary, formatWithThousandsSeparator, splitHoursMinutes, toJstDateKey, type HomeSummary } from '@shared/index';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getCurrentUid } from '@/config/firebase';
@@ -15,9 +15,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { ProgressBar } from '@/components/ProgressBar';
 import { fetchHomeData, type HomeData, type HomeNotice } from '@/features/home/homeDataRepository';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
-import { GoalEditPopup } from '@/features/goals/GoalEditPopup';
-import type { GoalDocument } from '@/features/goals/types';
-import { SettingsPopup, settingsPopupStyles } from '@/features/settings/SettingsPopup';
+import { settingsPopupStyles } from '@/features/settings/SettingsPopup';
 import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
@@ -45,8 +43,9 @@ function summarizeHomeData(data: HomeData, now: number): LoadState {
 }
 
 /**
- * ホーム画面(6-1。requirements 4-6、2026-10-12 決定の画面構成)。
- * 上から: (編集ボタン。右上固定) → お知らせ(あるときだけ) → 大きな達成率とグリーンの進捗スライダー・
+ * ホーム画面(6-1。requirements 4-6、2026-10-12 決定の画面構成。2026-12-09 に編集ボタンを
+ * 下部タブの「設定」(src/app/(tabs)/settings.tsx)へ移した。3-15)。
+ * 上から: お知らせ(あるときだけ) → 大きな達成率とグリーンの進捗スライダー・
  * 積み上げ時間 → 「あと○日」「残り必要時間」カード(左右) → 最低/努力目標の達成日数カード(左右)。
  * 通知の操作やエラーで高さが増える場合は、iPhone SEでもスクロールで操作できるようにする。
  *
@@ -60,14 +59,10 @@ function summarizeHomeData(data: HomeData, now: number): LoadState {
  */
 export default function HomeScreen() {
   const router = useRouter();
-  const { request: requestAccountAction, isReady } = useAccountActions();
+  const { isReady } = useAccountActions();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [reloadToken, setReloadToken] = useState(0);
-  const [editing, setEditing] = useState<{ goalId: string; goal: GoalDocument } | null>(null);
-  const editRevision = useRef(0);
-  const [editMenuOpen, setEditMenuOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [replacementConfirm, setReplacementConfirm] = useState<{ uid: string; goalId: string } | null>(null);
   const [replacementError, setReplacementError] = useState<string | null>(null);
   const [replacementBusy, setReplacementBusy] = useState(false);
@@ -126,7 +121,7 @@ export default function HomeScreen() {
       await assertReplacementStopped(uid);
       if (!isReady() || getCurrentUid() !== uid) throw new Error();
       setReplacementConfirm({ uid, goalId });
-      setReplacementError(null); setEditMenuOpen(false);
+      setReplacementError(null);
     } catch (error) {
       setReplacementError(error instanceof ReplacementMeasuringError ? error.message : REPLACEMENT_COMMUNICATION_ERROR);
     } finally { replacementLock.current = false; setReplacementBusy(false); }
@@ -165,13 +160,12 @@ export default function HomeScreen() {
     };
     const refresh = async () => {
       const id = ++requestId;
-      const revision = editRevision.current;
       const uid = getCurrentUid();
       invalidateNoticeOperation();
       const generation = homeContext.current.generation;
       const result = await fetchHomeData();
       // UID・取得世代・表示状態が変わった応答は反映しない。
-      if (!focused || !foreground || id !== requestId || revision !== editRevision.current
+      if (!focused || !foreground || id !== requestId
         || generation !== homeContext.current.generation || getCurrentUid() !== uid) {
         return;
       }
@@ -226,21 +220,6 @@ export default function HomeScreen() {
 
   return (
     <View testID="home-screen" style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.headerRow}>
-        <Pressable
-          accessibilityRole="button"
-          testID="home-edit-button"
-          disabled={state.status !== 'ok' || !state.data.goalDocument}
-          onPress={() => {
-            if (state.status === 'ok' && state.data.goalDocument) {
-              setEditMenuOpen(true);
-            }
-          }}
-        >
-          <Text style={styles.editText}>編集</Text>
-        </Pressable>
-      </View>
-
       {state.status === 'loading' ? (
         <View style={styles.centerArea}>
           <Text testID="home-loading-text" style={styles.statusText}>
@@ -274,7 +253,7 @@ export default function HomeScreen() {
             onNoticeRelink={relinkNotice}
             onReplacement={openReplacement}
             replacementBusy={replacementBusy}
-            replacementError={!replacementConfirm && !editMenuOpen ? replacementError : null}
+            replacementError={!replacementConfirm ? replacementError : null}
           />
         </ScrollView>
       )}
@@ -290,48 +269,6 @@ export default function HomeScreen() {
           </View>
         </View>
       </View> : null}
-      {editMenuOpen ? <View testID="home-edit-menu" style={settingsPopupStyles.backdrop}>
-        <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
-          <Text style={settingsPopupStyles.title}>編集</Text>
-          <View style={settingsPopupStyles.content}>
-            <PrimaryButton title="目標の数値" testID="home-edit-numbers" onPress={() => {
-              if (state.status === 'ok' && state.data.goalDocument) {
-                setEditing({ goalId: state.data.goalId, goal: state.data.goalDocument });
-                setEditMenuOpen(false);
-              }
-            }} />
-            <PrimaryButton title="設定とリンク" testID="home-edit-settings" onPress={() => {
-              setSettingsOpen(true);
-              setEditMenuOpen(false);
-            }} />
-            <PrimaryButton title="目標そのものを変更" testID="home-replace-goal" disabled={replacementBusy} onPress={openReplacement} />
-            <PrimaryButton title="ログアウト" testID="home-logout" onPress={() => {
-              setEditMenuOpen(false);
-              requestAccountAction('logout', getCurrentUid() ?? '');
-            }} />
-            <PrimaryButton title="アカウント削除" testID="home-delete-account" onPress={() => {
-              setEditMenuOpen(false);
-              requestAccountAction('delete', getCurrentUid() ?? '');
-            }} />
-            <ErrorText message={replacementError} testID="home-replace-start-error" />
-            <PrimaryButton title="キャンセル" variant="secondary" testID="home-edit-menu-cancel"
-              onPress={() => { setEditMenuOpen(false); setReplacementError(null); }} />
-          </View>
-        </View>
-      </View> : null}
-      {settingsOpen ? <SettingsPopup onCancel={() => setSettingsOpen(false)} onSaved={() => setSettingsOpen(false)}
-        onRelink={() => {
-          setSettingsOpen(false);
-          router.push({ pathname: '/x-link', params: { mode: 'relink' } });
-        }} /> : null}
-      {editing ? <GoalEditPopup goalId={editing.goalId} goal={editing.goal} onCancel={() => setEditing(null)}
-        onSaved={(patch) => {
-          ++editRevision.current;
-          setState((current) => current.status === 'ok' && current.data.goalId === editing.goalId
-            ? summarizeHomeData({ ...current.data, goal: { ...current.data.goal, ...patch },
-              goalDocument: { ...editing.goal, ...patch } as GoalDocument }, Date.now()) : current);
-          setEditing(null);
-        }} /> : null}
     </View>
   );
 }
@@ -470,15 +407,6 @@ const styles = StyleSheet.create({
   noticeAction: {
     flexGrow: 1,
     flexBasis: 120,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  editText: {
-    fontSize: typography.body.fontSize,
-    fontWeight: 'bold',
-    color: colors.primary,
   },
   centerArea: {
     flex: 1,

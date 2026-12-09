@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState, Keyboard } from 'react-native';
+import { AppState } from 'react-native';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
@@ -15,7 +15,7 @@ import { xLinkApi, type XLinkPending } from '@/features/xLink/xLinkApi';
 import { loadRelinkIntent } from '@/features/xLink/relinkIntentStorage';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
 import * as AccountActionBoundaryModule from '@/features/account/AccountActionBoundary';
-import { loadLocalSessions, startLocalSession } from '@/features/timer/storage';
+import { startLocalSession } from '@/features/timer/storage';
 
 jest.mock('@/features/billing/subscriptionRepository', () => ({
   loadSubscriptionSession: jest.fn(async (uid: string) => ({
@@ -55,13 +55,7 @@ jest.mock('@/features/xLink/xLinkApi', () => ({
   xLinkApi: { getPending: jest.fn(async () => ({ pending: null })), begin: jest.fn(), complete: jest.fn(),
     confirm: jest.fn(), discard: jest.fn() },
 }));
-const mockGetXPending = jest.mocked(xLinkApi.getPending);
-const mockLoadSettings = jest.fn();
-const mockUpdateSettings = jest.fn();
-jest.mock('@/features/settings/settingsRepository', () => ({ loadSettings: mockLoadSettings, updateSettings: mockUpdateSettings }));
 const mockFetchHomeData = jest.fn();
-const mockUpdateGoalNumbers = jest.fn();
-jest.mock('@/features/goals/editGoalRepository', () => ({ updateGoalNumbers: mockUpdateGoalNumbers }));
 jest.mock('@/features/home/homeDataRepository', () => ({
   fetchHomeData: mockFetchHomeData,
 }));
@@ -185,6 +179,17 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     expect(screen.getByTestId('home-met-min-days-text').props.children).toBe('0日 / 経過0日');
     expect(screen.getByTestId('home-met-goal-days-text').props.children).toBe('0日 / 経過0日');
     expect(screen.queryByTestId('home-notice-banner')).toBeNull();
+  });
+
+  it('編集ボタンはない。下部タブはホーム・タイマー・設定の順で並ぶ(2026-12-09 決定。3-15)', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10 }));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-edit-button')).toBeNull();
+    expect(screen.queryByText('編集')).toBeNull();
+    expect(screen.getByText('ホーム')).toBeTruthy();
+    expect(screen.getByText('タイマー')).toBeTruthy();
+    expect(screen.getByText('設定')).toBeTruthy();
   });
 
   it('途中: 判定済みの日から達成率・達成日数を計算する', async () => {
@@ -357,13 +362,6 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     expect(screen.queryByTestId('home-next-goal-button')).toBeNull();
   });
 
-  it('編集ボタンがある(押したときの動きは 6-2a で実装)', async () => {
-    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10 }));
-    await renderHomeRouter();
-
-    await waitFor(() => screen.getByTestId('home-edit-button'));
-  });
-
   it('Home→Timer→Home: 計測後のサーバー記録を再取得して表示する(P-040)', async () => {
     const startAt = Date.now();
     mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10 }));
@@ -481,298 +479,6 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
 
 });
 
-
-describe('6-2a goal edit popup through real tabs', () => {
-  const goalDocument = {
-    type: 'exam' as const, university: '大学', targetDeviation: 60.1, currentDeviation: 50.1, subjectCount: 3,
-    estimatedHours: { status: 'ok' as const, lowerHours: 900, upperHours: 1500 },
-    targetHours: 10, examDate: '2026-10-20' as DateKey, startDate: '2026-10-01' as DateKey,
-    status: 'active' as const, createdAt: 1, minDailyMinutes: 60, goalDailyMinutes: 120,
-  };
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
-    const result = okResult({ targetHours: 10, dailyResults: [dailyResult('2026-10-05', 120, true, true)] });
-    if (result.status === 'ok') result.data.goalDocument = goalDocument;
-    mockFetchHomeData.mockResolvedValue(result);
-    mockUpdateGoalNumbers.mockResolvedValue(undefined);
-  });
-  afterEach(async () => {
-    await cleanup();
-    await AsyncStorage.clear();
-    jest.useRealTimers();
-    jest.clearAllMocks();
-    mockUpdateGoalNumbers.mockReset();
-  });
-  async function openEdit() {
-    await renderHomeRouter();
-    await waitFor(() => expect(screen.getByTestId('home-percent-text')).toBeTruthy());
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-numbers'));
-  }
-
-
-  it('7-1c A: settings dirty blocks relink; cancel/reopen enters relink and explicitly returns home', async () => {
-    mockLoadSettings.mockResolvedValue({ uid: 'home-test-user', checkEnabled: true, xPostEnabled: false });
-    jest.mocked(firebaseConfig.getCurrentUid).mockReturnValue('home-test-user');
-    await renderHomeRouter();
-    await waitFor(() => screen.getByTestId('home-percent-text'));
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-settings'));
-    await waitFor(() => expect(screen.getByTestId('settings-x-relink')).toBeEnabled());
-    await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', false);
-    await fireEvent.press(screen.getByTestId('settings-x-relink'));
-    expect(screen.getByTestId('settings-x-relink-dirty')).toBeTruthy();
-    expect(mockGetXPending).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('settings-cancel'));
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-settings'));
-    await waitFor(() => expect(screen.getByTestId('settings-x-relink')).toBeEnabled());
-    await fireEvent.press(screen.getByTestId('settings-x-relink'));
-    await waitFor(() => expect(screen.getByTestId('x-link-home')).toBeTruthy());
-    expect(screen.queryByTestId('settings-popup')).toBeNull();
-    expect(mockGetXPending).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByTestId('x-link-home'));
-    await waitFor(() => expect(screen.getByTestId('home-screen')).toBeTruthy());
-    expect(mockUpdateSettings).not.toHaveBeenCalled();
-  });
-
-  it('目標勉強時間・目標偏差値・現在の偏差値それぞれに「完了」が出て、押すとキーボードを閉じる(3-9b・problem P-201)', async () => {
-    const dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
-    await openEdit();
-
-    await fireEvent.press(screen.getByTestId('edit-target-hours-done-button'));
-    expect(dismissSpy).toHaveBeenCalledTimes(1);
-
-    await fireEvent.press(screen.getByTestId('edit-target-deviation-done-button'));
-    expect(dismissSpy).toHaveBeenCalledTimes(2);
-
-    await fireEvent.press(screen.getByTestId('edit-current-deviation-done-button'));
-    expect(dismissSpy).toHaveBeenCalledTimes(3);
-
-    dismissSpy.mockRestore();
-  });
-
-  it('prefills all fields; cancel discards and reopens original values', async () => {
-    await openEdit();
-    expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('10');
-    expect(screen.getByTestId('edit-target-deviation-input').props.value).toBe('60.1');
-    expect(screen.getByTestId('edit-current-deviation-input').props.value).toBe('50.1');
-    expect(screen.getByTestId('edit-min-value').props.children).toBe('1時間0分');
-    expect(screen.getByTestId('edit-goal-value').props.children).toBe('2時間0分');
-    await fireEvent.changeText(screen.getByTestId('edit-target-hours-input'), '20');
-    await fireEvent.press(screen.getByTestId('edit-subject-increment'));
-    await fireEvent.press(screen.getByTestId('edit-cancel'));
-    expect(screen.queryByTestId('goal-edit-popup')).toBeNull();
-    expect(mockUpdateGoalNumbers).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-numbers'));
-    expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('10');
-    expect(screen.getByTestId('edit-subject-value').props.children).toBe(3);
-  });
-
-  it('changes all fields, saves once, closes, recalculates without resetting accumulated/history', async () => {
-    await openEdit();
-    await fireEvent.changeText(screen.getByTestId('edit-target-hours-input'), '20');
-    await fireEvent.changeText(screen.getByTestId('edit-target-deviation-input'), '70.1');
-    await fireEvent.changeText(screen.getByTestId('edit-current-deviation-input'), '55.1');
-    await fireEvent.press(screen.getByTestId('edit-subject-increment'));
-    expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('20');
-    await fireEvent.press(screen.getByTestId('edit-exam-date-open'));
-    await fireEvent(screen.getByTestId('edit-exam-date-picker'), 'change', { type: 'set' }, new Date(2026, 9, 30));
-    for (const field of ['min', 'goal']) {
-      await fireEvent.press(screen.getByTestId(`edit-${field}-row`));
-      await fireEvent(screen.getByTestId('edit-hour-picker'), 'valueChange', field === 'min' ? 2 : 3);
-      await fireEvent(screen.getByTestId('edit-minute-picker'), 'valueChange', 10);
-      await fireEvent.press(screen.getByTestId('edit-time-done'));
-    }
-    await fireEvent.press(screen.getByTestId('edit-save'));
-    await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
-    expect(mockUpdateGoalNumbers).toHaveBeenCalledTimes(1);
-    expect(mockUpdateGoalNumbers).toHaveBeenCalledWith('goal-1', 'exam', {
-      targetHoursText: '20', examDate: '2026-10-30', targetDeviationText: '70.1', currentDeviationText: '55.1',
-      subjectCount: 4, minDailyMinutes: 130, goalDailyMinutes: 190,
-    }, expect.any(Number));
-    expect(screen.getByTestId('home-percent-text').props.children).toBe('10.0%');
-    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと20日');
-    expect(screen.getByTestId('home-accumulated-text').props.children).toBe('2時間0分');
-    expect(screen.getByTestId('home-met-min-days-text').props.children).toBe('1日 / 経過1日');
-  });
-
-  it('invalid input disables save, offline retains values and retries; deviation never auto changes hours', async () => {
-    await openEdit();
-    await fireEvent.changeText(screen.getByTestId('edit-target-deviation-input'), '75');
-    expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('10');
-    await fireEvent.changeText(screen.getByTestId('edit-target-hours-input'), '0');
-    expect(screen.getByTestId('edit-save')).toBeDisabled();
-    await fireEvent.changeText(screen.getByTestId('edit-target-hours-input'), '20');
-    mockUpdateGoalNumbers.mockRejectedValueOnce(new Error('offline'));
-    await fireEvent.press(screen.getByTestId('edit-save'));
-    await waitFor(() => expect(screen.getByText('通信できませんでした。電波の良い場所で再度お試しください')).toBeTruthy());
-    expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('20');
-    expect(screen.getByTestId('home-percent-text').props.children).toBe('20.0%');
-    await fireEvent.press(screen.getByTestId('edit-retry'));
-    await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
-    expect(mockUpdateGoalNumbers).toHaveBeenCalledTimes(2);
-  });
-
-  it('save propagates new daily targets to the already-mounted timer on actual tab return (P-042)', async () => {
-    await startLocalSession(Date.now() - 30 * 60000, 'edit-propagation', false, 'owner');
-    await openEdit();
-    await fireEvent.press(screen.getByTestId('edit-cancel'));
-    await fireEvent.press(screen.getByText('タイマー'));
-    await waitFor(() => expect(fillWidth('timer-min-progress-bar')).toBe('50%'));
-    const timer = screen.getByTestId('timer-elapsed-text');
-    await fireEvent.press(screen.getByText('ホーム'));
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-numbers'));
-    for (const field of ['min', 'goal']) {
-      await fireEvent.press(screen.getByTestId(`edit-${field}-row`));
-      await fireEvent(screen.getByTestId('edit-hour-picker'), 'valueChange', field === 'min' ? 2 : 4);
-      await fireEvent.press(screen.getByTestId('edit-time-done'));
-    }
-    mockUpdateGoalNumbers.mockImplementationOnce(async (_id, _type, draft) => {
-      mockFetchDailyTargets.mockResolvedValue({ minDailyMinutes: draft.minDailyMinutes, goalDailyMinutes: draft.goalDailyMinutes });
-    });
-    await fireEvent.press(screen.getByTestId('edit-save'));
-    await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
-    await fireEvent.press(screen.getByText('タイマー'));
-    await waitFor(() => expect(fillWidth('timer-min-progress-bar')).toBe('25%'));
-    expect(fillWidth('timer-goal-progress-bar')).toBe('12.5%');
-    expect(screen.getByTestId('timer-elapsed-text')).toBe(timer);
-    expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 0時間30分');
-    mockFetchDailyTargets.mockResolvedValue({ minDailyMinutes: 60, goalDailyMinutes: 120 });
-  });
-
-  it('drum opening uses current values, same-value done confirms, clamps 0/16h and rejects effort below minimum', async () => {
-    await openEdit();
-    await fireEvent.press(screen.getByTestId('edit-min-row'));
-    expect(screen.getByTestId('edit-hour-picker').props.selectedValue).toBe(1);
-    expect(screen.getByTestId('edit-minute-picker').props.selectedValue).toBe(0);
-    await fireEvent.press(screen.getByTestId('edit-time-done'));
-    expect(screen.getByTestId('edit-min-value').props.children).toBe('1時間0分');
-    await fireEvent.press(screen.getByTestId('edit-min-row'));
-    await fireEvent(screen.getByTestId('edit-hour-picker'), 'valueChange', 0);
-    expect(screen.getByTestId('edit-minute-picker').props.selectedValue).toBe(10);
-    await fireEvent(screen.getByTestId('edit-hour-picker'), 'valueChange', 16);
-    expect(screen.getByTestId('edit-minute-picker').props.selectedValue).toBe(0);
-    await fireEvent.press(screen.getByTestId('edit-time-done'));
-    expect(screen.getByTestId('edit-min-value').props.children).toBe('16時間0分');
-    expect(screen.getByTestId('edit-save')).toBeDisabled();
-  });
-
-  it('keeps calendar prefill and disables save when chosen tomorrow becomes today in JST', async () => {
-    await openEdit();
-    await fireEvent.press(screen.getByTestId('edit-exam-date-open'));
-    expect(screen.getByTestId('edit-exam-date-picker').props.value).toEqual(new Date(2026, 9, 20));
-    await fireEvent(screen.getByTestId('edit-exam-date-picker'), 'change', { type: 'set' }, new Date(2026, 9, 11));
-    expect(screen.getByTestId('edit-save')).not.toBeDisabled();
-    jest.setSystemTime(new Date('2026-10-11T00:00:00+09:00'));
-    await act(async () => { jest.advanceTimersByTime(1000); });
-    expect(screen.getByTestId('edit-save')).toBeDisabled();
-    expect(mockUpdateGoalNumbers).not.toHaveBeenCalled();
-  });
-
-  it('cert hides exam fields', async () => {
-    const result = okResult({ targetHours: 10 });
-    if (result.status === 'ok') result.data.goalDocument = { type: 'cert', certId: 'other', certOtherName: '資格',
-      estimatedHours: null, targetHours: 10, examDate: '2026-10-20', startDate: '2026-10-01', status: 'active',
-      createdAt: 1, minDailyMinutes: 60, goalDailyMinutes: 120 };
-    mockFetchHomeData.mockResolvedValue(result);
-    await openEdit();
-    expect(screen.queryByTestId('edit-target-deviation-input')).toBeNull();
-    expect(screen.queryByTestId('edit-subject-value')).toBeNull();
-    await fireEvent.press(screen.getByTestId('edit-save'));
-    await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
-    expect(mockUpdateGoalNumbers.mock.calls[0][1]).toBe('cert');
-  });
-});
-
-
-describe('6-2b settings through actual Home/Timer routes', () => {
-  let persisted: { uid: string; checkEnabled: boolean; xPostEnabled: boolean };
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
-    persisted = { uid: 'owner', checkEnabled: false, xPostEnabled: false };
-    const result = okResult({ targetHours: 10 });
-    if (result.status === 'ok') result.data.goalDocument = { type: 'cert', certId: 'other', certOtherName: '資格',
-      estimatedHours: null, targetHours: 10, examDate: '2026-10-20', startDate: '2026-10-01', status: 'active',
-      createdAt: 1, minDailyMinutes: 60, goalDailyMinutes: 120 };
-    mockFetchHomeData.mockResolvedValue(result);
-    mockLoadSettings.mockImplementation(async () => ({ ...persisted }));
-    mockUpdateSettings.mockImplementation(async (uid, patch) => { persisted = { uid, ...patch }; });
-    mockFetchCheckEnabled.mockImplementation(async () => persisted.checkEnabled);
-  });
-  afterEach(async () => {
-    await cleanup();
-    await AsyncStorage.clear();
-    jest.useRealTimers();
-    jest.clearAllMocks();
-    mockFetchCheckEnabled.mockImplementation(async () => false);
-  });
-  async function openSettings() {
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    expect(screen.getByText('目標の数値')).toBeTruthy();
-    expect(screen.getByText('設定とリンク')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('home-edit-settings'));
-    await waitFor(() => screen.getByTestId('settings-check-toggle'));
-  }
-  it('menu cancel returns home; settings cancel discards; save closes and reopens saved values after a tab hop', async () => {
-    await renderHomeRouter();
-    await waitFor(() => screen.getByTestId('home-percent-text'));
-    await fireEvent.press(screen.getByTestId('home-edit-button'));
-    await fireEvent.press(screen.getByTestId('home-edit-menu-cancel'));
-    expect(screen.queryByTestId('home-edit-menu')).toBeNull();
-    await openSettings();
-    await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', true);
-    await fireEvent.press(screen.getByTestId('settings-cancel'));
-    expect(mockUpdateSettings).not.toHaveBeenCalled();
-    await openSettings();
-    expect(screen.getByTestId('settings-x-toggle').props.value).toBe(false);
-    await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', true);
-    await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
-    await fireEvent.press(screen.getByTestId('settings-save'));
-    await waitFor(() => expect(screen.queryByTestId('settings-popup')).toBeNull());
-    expect(mockUpdateSettings).toHaveBeenCalledWith('owner', { checkEnabled: true, xPostEnabled: true });
-    await fireEvent.press(screen.getByText('タイマー'));
-    await waitFor(() => screen.getByTestId('timer-toggle-button'));
-    await fireEvent.press(screen.getByText('ホーム'));
-    await waitFor(() => screen.getByTestId('home-percent-text'));
-    await openSettings();
-    expect(screen.getByTestId('settings-check-toggle').props.value).toBe(true);
-    expect(screen.getByTestId('settings-x-toggle').props.value).toBe(true);
-  });
-  it('settings saved during measurement retain active snapshot/history and apply only to the next start', async () => {
-    await renderHomeRouter();
-    await waitFor(() => screen.getByTestId('home-percent-text'));
-    await fireEvent.press(screen.getByText('タイマー'));
-    await waitFor(() => screen.getByTestId('timer-toggle-button'));
-    await fireEvent.press(screen.getByTestId('timer-toggle-button'));
-    await waitFor(() => screen.getByTestId('timer-status-text'));
-    const before = await loadLocalSessions();
-    expect(before[0].checkEnabled).toBe(false);
-    await fireEvent.press(screen.getByText('ホーム'));
-    await waitFor(() => screen.getByTestId('home-percent-text'));
-    await openSettings();
-    await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
-    await fireEvent.press(screen.getByTestId('settings-save'));
-    await waitFor(() => expect(screen.queryByTestId('settings-popup')).toBeNull());
-    expect(await loadLocalSessions()).toEqual(before);
-    await fireEvent.press(screen.getByText('タイマー'));
-    await waitFor(() => screen.getByTestId('timer-status-text'));
-    expect(await loadLocalSessions()).toEqual(before);
-    await act(async () => { jest.advanceTimersByTime(1000); });
-    await fireEvent.press(screen.getByTestId('timer-toggle-button'));
-    await waitFor(() => expect(screen.queryByTestId('timer-status-text')).toBeNull());
-    await fireEvent.press(screen.getByTestId('timer-toggle-button'));
-    await waitFor(() => screen.getByTestId('timer-status-text'));
-    const after = await loadLocalSessions();
-    expect(after.find((session) => session.stopAt === null)?.checkEnabled).toBe(true);
-    expect(after.find((session) => session.sessionId === before[0].sessionId)?.checkEnabled).toBe(false);
-    expect(after.find((session) => session.sessionId === before[0].sessionId)?.confirmations).toEqual(before[0].confirmations);
-  });
-});
 
 describe('ホーム画面(6-3b。試験日以降)', () => {
   const uid = 'home-next-goal-user';

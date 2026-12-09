@@ -18,7 +18,7 @@ function TimerTabIcon({ color, size }: { color: ColorValue; size: number }) {
 }
 
 /**
- * 下部タブ(ホーム / タイマー。requirements 4-6)。
+ * 下部タブ(ホーム / タイマー / 設定。requirements 4-6。2026-12-09 に「設定」を追加。3-15)。
  * 選んだタブはブルー(theme の primary)にする。ホームは6-1で本実装するまで仮の画面(src/app/(tabs)/home.tsx)。
  * 「勉強中？」のアプリ内確認(5-2b)は、どのタブでも出すため Tabs と並べて重ねて表示する(requirements 3-2)
  */
@@ -45,6 +45,13 @@ export default function TabsLayout() {
             options={{
               title: 'タイマー',
               tabBarIcon: ({ color, size }) => <TimerTabIcon color={color} size={size} />,
+            }}
+          />
+          <Tabs.Screen
+            name="settings"
+            options={{
+              title: '設定',
+              tabBarIcon: ({ color, size }) => <Ionicons name="settings-outline" size={size} color={color} />,
             }}
           />
         </Tabs>

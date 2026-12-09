@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import { getCurrentUid } from '@/config/firebase';
-import { fetchActiveGoalId } from '@/features/goals/activeGoalRepository';
+import { fetchActiveGoalForEditing, fetchActiveGoalId } from '@/features/goals/activeGoalRepository';
 import { replaceGoal } from '@/features/goals/replaceGoalRepository';
 import { fetchHomeData } from '@/features/home/homeDataRepository';
 import { loadGoalReplacement, saveGoalReplacement } from '@/features/onboarding/replacementStorage';
@@ -33,13 +33,15 @@ jest.mock('@/config/firebase', () => ({
   assertProductionFirebaseConfigured: jest.fn(),
 }));
 jest.mock('@/features/deviceToken/useDeviceTokenSync', () => ({ useDeviceTokenSync: jest.fn() }));
-jest.mock('@/features/goals/activeGoalRepository', () => ({ fetchActiveGoalId: jest.fn(), fetchActiveGoalDailyTargets: jest.fn() }));
+jest.mock('@/features/goals/activeGoalRepository', () => ({
+  fetchActiveGoalId: jest.fn(), fetchActiveGoalDailyTargets: jest.fn(), fetchActiveGoalForEditing: jest.fn(),
+}));
 jest.mock('@/features/goals/replaceGoalRepository', () => ({ replaceGoal: jest.fn() }));
 jest.mock('@/features/home/homeDataRepository', () => ({ fetchHomeData: jest.fn() }));
 jest.mock('@/features/timer/studyEventSender', () => ({ flushStudyEventQueue: jest.fn(), enqueueAndSendStudyEvent: jest.fn() }));
 const draft = { ...INITIAL_ONBOARDING_DRAFT, type: 'cert' as const, certId: 'other', certOtherName: '検定', targetHoursText: '100', examDate: '2099-01-01' as const, minDailyMinutes: 10, goalDailyMinutes: 20 };
 const goal = { type: 'cert' as const, certId: 'other', certOtherName: '旧検定', targetHours: 100, examDate: '2099-01-01' as const, minDailyMinutes: 10, goalDailyMinutes: 20, startDate: '2026-10-14' as const, status: 'active' as const, createdAt: 1, estimatedHours: null };
-const home = { goalId: 'old', goal, goalDocument: goal, dailyResults: [], sessions: [], notice: null };
+const home = { goalId: 'old', goal, dailyResults: [], sessions: [], notice: null };
 const record = { uid: 'router-user', expectedGoalId: 'old', draft };
 async function open(url: string) { await act(async () => { renderRouter('src/app', { initialUrl: url }); }); }
 beforeEach(() => {
@@ -47,6 +49,7 @@ beforeEach(() => {
   jest.mocked(StudySync.isAccountOperationBlocked).mockReturnValue(false);
   jest.mocked(getCurrentUid).mockReturnValue('router-user');
   jest.mocked(fetchActiveGoalId).mockResolvedValue('old');
+  jest.mocked(fetchActiveGoalForEditing).mockResolvedValue({ goalId: 'old', goal });
   jest.mocked(fetchHomeData).mockResolvedValue({ status: 'ok', data: home });
   jest.mocked(StudySync.getActiveSession).mockReturnValue(null);
   jest.mocked(replaceGoal).mockImplementation(async () => {
@@ -58,13 +61,12 @@ afterEach(async () => { await cleanup(); await AsyncStorage.clear(); });
 
 it('Home確認→空欄入力→戻るで破棄しHomeへ。初回draftは保持', async () => {
   await saveOnboardingDraft({ ...INITIAL_ONBOARDING_DRAFT, university: '初回入力' });
-  await open('/home');
-  await waitFor(() => expect(screen.getByTestId('home-edit-button')).toBeEnabled());
-  await fireEvent.press(screen.getByTestId('home-edit-button'));
-  await fireEvent.press(screen.getByTestId('home-replace-goal'));
+  await open('/settings');
+  await waitFor(() => expect(screen.getByTestId('settings-replace-goal')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('settings-replace-goal'));
   await waitFor(() => screen.getByText('積み上げ時間は0からになります'));
   expect(await loadGoalReplacement('router-user')).toBeNull();
-  await fireEvent.press(screen.getByTestId('home-replace-confirm'));
+  await fireEvent.press(screen.getByTestId('settings-replace-confirm'));
   await waitFor(() => screen.getByTestId('route-select-exam-button'));
   await fireEvent.press(screen.getByTestId('route-select-exam-button'));
   await waitFor(() => screen.getByTestId('university-input'));
@@ -80,11 +82,10 @@ it('Home確認→空欄入力→戻るで破棄しHomeへ。初回draftは保持
 });
 it('native計測中はHomeから開始できず停止を案内', async () => {
   jest.mocked(StudySync.getActiveSession).mockReturnValue({ uid: 'router-user', goalId: 'old', sessionId: 's', startAt: Date.now(), checkEnabled: false, confirmations: [] });
-  await open('/home'); await waitFor(() => expect(screen.getByTestId('home-edit-button')).toBeEnabled());
-  await fireEvent.press(screen.getByTestId('home-edit-button'));
-  await fireEvent.press(screen.getByTestId('home-replace-goal'));
+  await open('/settings'); await waitFor(() => expect(screen.getByTestId('settings-replace-goal')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('settings-replace-goal'));
   await waitFor(() => screen.getByText('計測中です。先にタイマーを停止してください'));
-  expect(screen.queryByTestId('home-replace-confirm')).toBeNull();
+  expect(screen.queryByTestId('settings-replace-confirm')).toBeNull();
   expect(await loadGoalReplacement('router-user')).toBeNull();
 });
 it('同UIDの終了後再開→入力保持、修正で戻る→失敗保持→再試行成功でHomeを再取得', async () => {
@@ -127,12 +128,11 @@ it('空欄の資格入力を最後まで登録し旧cacheを0にしてHomeへ', 
     sessionId: 'old-session', startAt: Date.now() - 120000,
     stopAt: Date.now() - 60000, checkEnabled: false, confirmations: [], uid: 'router-user',
   }]));
-  await open('/home');
-  await waitFor(() => expect(screen.getByTestId('home-edit-button')).toBeEnabled());
-  await fireEvent.press(screen.getByTestId('home-edit-button'));
-  await fireEvent.press(screen.getByTestId('home-replace-goal'));
-  await waitFor(() => screen.getByTestId('home-replace-confirm'));
-  await fireEvent.press(screen.getByTestId('home-replace-confirm'));
+  await open('/settings');
+  await waitFor(() => expect(screen.getByTestId('settings-replace-goal')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('settings-replace-goal'));
+  await waitFor(() => screen.getByTestId('settings-replace-confirm'));
+  await fireEvent.press(screen.getByTestId('settings-replace-confirm'));
   await waitFor(() => screen.getByTestId('route-select-cert-button'));
   await fireEvent.press(screen.getByTestId('route-select-cert-button'));
   await waitFor(() => screen.getByTestId('cert-row-other'));

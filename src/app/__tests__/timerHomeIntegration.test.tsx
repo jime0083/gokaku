@@ -109,7 +109,7 @@ function homeResult(sessions: HomeData['sessions'] = []): HomeDataResult {
   return {
     status: 'ok',
     data: {
-      goalId: GOAL_ID, goal: homeGoal, goalDocument: homeGoal, dailyResults: [], sessions, notice: null,
+      goalId: GOAL_ID, goal: homeGoal, dailyResults: [], sessions, notice: null,
     },
   };
 }

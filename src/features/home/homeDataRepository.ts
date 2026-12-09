@@ -21,8 +21,6 @@ import type * as RNFBFirestore from '@react-native-firebase/firestore';
 import { readXNotice, type DateKey, type HomeDailyResult, type HomeGoal, type JudgementSession, type XNotice, type XNoticeKind } from '@shared/index';
 
 import { getCurrentUid } from '@/config/firebase';
-import { parseEditableGoal } from '@/features/goals/editGoalRepository';
-import type { GoalDocument } from '@/features/goals/types';
 
 /** 最新の未読X通知と、承認済みの表示文言(requirements 4-6)。 */
 export type HomeNotice = (XNotice & { message: string }) | null;
@@ -36,7 +34,6 @@ const NOTICE_MESSAGES: Record<XNoticeKind, string> = {
 export type HomeData = {
   goalId: string;
   goal: HomeGoal;
-  goalDocument?: GoalDocument;
   dailyResults: readonly HomeDailyResult[];
   sessions: readonly JudgementSession[];
   notice: HomeNotice;
@@ -156,7 +153,6 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
       data: {
         goalId: activeGoalId,
         goal,
-        goalDocument: parseEditableGoal(goalSnapshot.data()),
         dailyResults,
         sessions,
         notice,

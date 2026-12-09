@@ -150,7 +150,7 @@ const homeGoal = {
   estimatedHours: null,
 };
 const home = {
-  goalId: 'existing-goal', goal: homeGoal, goalDocument: homeGoal, dailyResults: [], sessions: [], notice: null,
+  goalId: 'existing-goal', goal: homeGoal, dailyResults: [], sessions: [], notice: null,
 };
 
 const authListeners: AuthUidListeners = new Set();
