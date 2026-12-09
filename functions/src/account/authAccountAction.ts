@@ -40,8 +40,11 @@ export async function handleAuthAccountActionRequest(
 
   if (action === 'delete') {
     // onCallが検証したIDトークンのclaimsだけを使う。dataのprovider等は受け取らない。
-    if (auth.token.firebase?.sign_in_provider !== 'apple.com') {
-      throw new HttpsError('permission-denied', 'Appleでの本人確認が必要です');
+    // requirements 4-1「ログインの方法」: Google でログインした人の削除は Google で本人確認する。
+    // Apple と同じ扱いで、sign_in_provider が google.com でも認める(problem P-212。3-16)。
+    const signInProvider = auth.token.firebase?.sign_in_provider;
+    if (signInProvider !== 'apple.com' && signInProvider !== 'google.com') {
+      throw new HttpsError('permission-denied', '本人確認が必要です');
     }
     const authTime = auth.token.auth_time;
     const nowSeconds = Math.floor(deps.now() / 1000);
@@ -53,7 +56,7 @@ export async function handleAuthAccountActionRequest(
     ) {
       throw new HttpsError(
         'failed-precondition',
-        'Appleでもう一度本人確認してください',
+        'もう一度本人確認してください',
         { reason: 'requires-recent-login' },
       );
     }

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import jwt from 'jsonwebtoken';
+
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { CallableRequest } from 'firebase-functions/v2/https';
 
+import { signInWithIdpFakeIdToken } from '../../__tests__/emulator';
 import { ensureAdminApp } from '../../firebaseAdmin';
 import { rateLimitDocPath } from '../../rateLimit';
 import {
@@ -84,9 +87,16 @@ function request(
   };
 }
 
-async function seed(uid = `account-${randomUUID()}`): Promise<{ uid: string; paths: string[] }> {
+async function seed(
+  uid = `account-${randomUUID()}`,
+  createAuthUser = true,
+): Promise<{ uid: string; paths: string[] }> {
   ownedUids.push(uid);
-  await getAuth().createUser({ uid });
+  // 3-16(problem P-212)のGoogleログインseamテストは、Auth Emulatorへの実signInでUserを
+  // 既に作っているため、ここでは重ねて作らない(createAuthUser=false)。
+  if (createAuthUser) {
+    await getAuth().createUser({ uid });
+  }
   const paths = [
     `users/${uid}`,
     `users/${uid}/goals/goal`,
@@ -143,12 +153,15 @@ describe('6-4 backend', () => {
     expect((await getAuth().getUser(fixture.uid)).uid).toBe(fixture.uid);
   });
 
-  it('2: Apple以外・auth_time不正・未来・300秒境界を副作用なしで拒否する', async () => {
+  it('2: Apple・Google以外・auth_time不正・未来・300秒境界を副作用なしで拒否する', async () => {
     const fixture = await seed();
     const before = await read(fixture.paths);
-    await expect(handleAuthAccountActionRequest(request(fixture.uid, 'delete', {
-      firebase: { sign_in_provider: 'custom', identities: {} },
-    }), deps())).rejects.toMatchObject({ code: 'permission-denied' });
+    // 3-16(problem P-212): Apple・Google以外(パスワード・匿名・custom等)は変わらず断る
+    for (const signInProvider of ['custom', 'password', 'anonymous']) {
+      await expect(handleAuthAccountActionRequest(request(fixture.uid, 'delete', {
+        firebase: { sign_in_provider: signInProvider, identities: {} },
+      }), deps())).rejects.toMatchObject({ code: 'permission-denied' });
+    }
 
     for (const authTime of [
       undefined, null, 'recent', NaN, Infinity, 0, NOW / 1000 + 1,
@@ -198,6 +211,73 @@ describe('6-4 backend', () => {
     await expect(handleAuthAccountActionRequest(
       request(fixture.uid, 'delete'), deps(),
     )).resolves.toMatchObject({ success: true });
+  });
+
+  it('4b(problem P-212): recent Googleで本人確認したIDトークンでも削除が完了する', async () => {
+    const fixture = await seed();
+    const other = await seed(`${fixture.uid}_study-event_0`);
+    const before = await read(other.paths);
+    await expect(handleAuthAccountActionRequest(
+      request(fixture.uid, 'delete', {
+        auth_time: NOW / 1000 - ACCOUNT_RECENT_AUTH_MAX_AGE_SECONDS + 1,
+        firebase: { sign_in_provider: 'google.com', identities: {} },
+      }), deps(),
+    )).resolves.toEqual({ action: 'delete', success: true });
+    await expectDeleted(fixture);
+    expect(await read(other.paths)).toEqual(before);
+    expect((await getAuth().getUser(other.uid)).uid).toBe(other.uid);
+  });
+
+  /**
+   * 3-16(problem P-212): アプリとサーバーのつなぎ目の確認。
+   * アプリの Google 削除の流れ(src/features/account/googleAccountAdapter.ts の
+   * reauthenticateAndRevoke が GoogleSignin.signIn() → reauthenticateWithCredential で Google の
+   * credential により本人確認し、その直後に src/features/account/accountActionApi.ts の
+   * callAccountAction が getIdToken(user, true) で取り直した ID トークンを使って
+   * authAccountAction({ action: 'delete', expectedUid }) を呼ぶ)を、作り物の値ではなく
+   * Auth Emulator が実際に発行した Google ログインの ID トークンで確かめる。
+   * googleCredentialSignIn.emulator.test.ts(3-11b)で確認したとおり、アプリの
+   * GoogleAuthProvider.credential(idToken) + reauthenticateWithCredential は
+   * Auth Emulator の signInWithIdp(providerId=google.com)と同じ経路で処理される。
+   * ここで得た本物の ID トークンを getAuth().verifyIdToken() で検証すると、onCall が
+   * request.auth に渡す decoded claims(firebase.sign_in_provider 等)と同じ形になる
+   * (onCall 自身は内部で admin.auth().verifyIdToken 相当の検証を行い、その結果をそのまま
+   * request.auth.token として渡す)。
+   */
+  it('3-16: googleAccountAdapter→accountActionApiが作る本物のGoogle IDトークンでhandleAuthAccountActionRequestが削除を完了する', async () => {
+    const sub = `google-sub-${randomUUID()}`;
+    const email = `${sub}@example.com`;
+    // Auth Emulatorは署名を検証しないため、HS256のダミー鍵で十分(googleCredentialSignIn.emulator.test.tsと同じ)
+    const fakeGoogleIdToken = jwt.sign(
+      { sub, email, email_verified: true }, 'fixture-only-not-a-real-key', { algorithm: 'HS256' },
+    );
+    const signIn = await signInWithIdpFakeIdToken('google.com', fakeGoogleIdToken);
+    ownedUids.push(signIn.localId);
+
+    // 実際のauthAccountAction(onCall)が受け取るのと同じdecoded claimsを、
+    // 本物のIDトークンから検証して取得する(作り物のclaimsを手で組み立てない)。
+    const decoded = await getAuth().verifyIdToken(signIn.idToken);
+    expect(decoded.firebase.sign_in_provider).toBe('google.com');
+
+    const fixture = await seed(decoded.uid, false);
+    const other = await seed(`${fixture.uid}_study-event_0`);
+    const before = await read(other.paths);
+
+    // accountActionApi.ts の callAccountAction が送る payload と同じ形({ action, expectedUid })。
+    const appPayload = { action: 'delete' as const, expectedUid: decoded.uid };
+    const req: Pick<CallableRequest<unknown>, 'auth' | 'data'> = {
+      auth: { uid: decoded.uid, token: decoded as never, rawToken: signIn.idToken },
+      data: appPayload,
+    };
+    // deps().now()は固定のNOWなので、実際に発行されたばかりのauth_timeに対して
+    // Date.now()を使い、本物の「直近の本人確認」として評価させる。
+    const realNowDeps: AccountActionDeps = { ...createProductionAccountActionDeps(), now: () => Date.now() };
+
+    await expect(handleAuthAccountActionRequest(req, realNowDeps))
+      .resolves.toEqual({ action: 'delete', success: true });
+    await expectDeleted(fixture);
+    expect(await read(other.paths)).toEqual(before);
+    expect((await getAuth().getUser(other.uid)).uid).toBe(other.uid);
   });
 
   it('markerは本人の既存フィールドと他UIDを保持し、再設定では書き直さない', async () => {

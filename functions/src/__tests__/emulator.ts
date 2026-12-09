@@ -130,16 +130,21 @@ function authEmulatorBaseUrl(): string {
 export async function signInWithIdpFakeIdToken(
   providerId: string,
   idToken: string,
-): Promise<{ localId: string; email?: string; isNewUser: boolean }> {
+): Promise<{ localId: string; email?: string; isNewUser: boolean; idToken: string }> {
   const postBody = `id_token=${encodeURIComponent(idToken)}&providerId=${encodeURIComponent(providerId)}`;
   const res = await fetch(`${authEmulatorBaseUrl()}/accounts:signInWithIdp?key=fake-api-key-for-emulator`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ postBody, requestUri: 'http://localhost', returnSecureToken: true }),
   });
-  const body = (await res.json()) as { localId?: string; email?: string; isNewUser?: boolean; error?: unknown };
-  if (!res.ok || !body.localId) {
+  const body = (await res.json()) as {
+    localId?: string; email?: string; isNewUser?: boolean; idToken?: string; error?: unknown;
+  };
+  if (!res.ok || !body.localId || !body.idToken) {
     throw new Error(`Auth Emulator の signInWithIdp に失敗しました(${res.status}): ${JSON.stringify(body)}`);
   }
-  return { localId: body.localId, email: body.email, isNewUser: !!body.isNewUser };
+  // 3-16(problem P-212): Firebase が実際に発行する ID トークン(idToken)も返す。
+  // getAuth().verifyIdToken() に通すと、onCall が request.auth に渡す decoded claims
+  // (firebase.sign_in_provider 等)を本物の形で得られる(アプリとサーバーのつなぎ目の確認用)。
+  return { localId: body.localId, email: body.email, isNewUser: !!body.isNewUser, idToken: body.idToken };
 }
