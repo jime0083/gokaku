@@ -76,6 +76,15 @@ describe('history initialization authenticated boundary / DI', () => {
     await expect(handleInitializeJudgementHistoryRequest(request('caller', Object.create(null)), deps))
       .resolves.toEqual({ status: 'initialized' });
   });
+
+  // 3-12(problem P-208): アプリ(src/features/goals/goalFirestoreDeps.ts)の prepareHistory が送る
+  // `await callable({})` と同じ値({})が、この Callable の検査を実際に通ることを確かめる
+  test('3-12(P-208): the app\'s callable({}) payload is accepted as-is', async () => {
+    const deps = mockDeps();
+    const appPayload = {};
+    await expect(handleInitializeJudgementHistoryRequest(request('caller', appPayload), deps))
+      .resolves.toEqual({ status: 'initialized' });
+  });
   const invalidPayloads: unknown[] = [
     null, undefined, [], '', 'x'.repeat(1024 * 1024), 0, false,
     { uid: 'victim' }, { expectedUid: 'caller' }, { auth: { uid: 'victim' } },

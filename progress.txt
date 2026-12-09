@@ -467,10 +467,11 @@ Phase 3: オンボーディング・認証
     完了条件: (1) Google を選んだとき Google の本人確認 → Apple のサインイン → 両方の解除 → 削除のテスト (2) Apple を選んだとき、Google のログインが残っている・残っていない場合のテスト (3) やめる・途中のキャンセル・解除の失敗で削除されないテスト (4) 画面の文言とボタンの並び(本物のつなぎ方の画面テスト) (5) npm test・typecheck・lint
     ※完了(2026-12-09): review・security PASS。両方つながった人だけ削除の確認の上に「本人確認」を重ねる。Google → 続けて Apple で両方解除。Apple → GoogleSignin.hasPreviousSignIn() が true のときだけ revokeAccess(残っていなければ失敗にしない)。identityMethod は providerData が両方のときだけ使い、単独の人には効かない。security の気づき: 端末に残った Google のログインが本人のものかは確かめない(ログアウトで常に Google をサインアウトし、1台1アカウントのため実害は再同意程度。仕様どおり)
 
-[ ] 3-12 新規登録で users を作る呼び出しが中身 null を送り、サーバーに拒まれる問題の修正(problem P-208)  【セキュリティ確認】
+[x] 3-12 新規登録で users を作る呼び出しが中身 null を送り、サーバーに拒まれる問題の修正(problem P-208)  【セキュリティ確認】
     ※開始前確認: なし(W15 を止めている不具合)
     内容: src/features/account/ensureUserDocumentDeps.ts の ensureUserAccount の呼び出しを callable({}) にする(initializeJudgementHistory・checkAccountDeletionStatus と同じ)。空の中身を求める Callable(ensureUserAccount・initializeJudgementHistory・checkAccountDeletionStatus)について、アプリが送る中身がサーバーの isEmptyPayload を通ることを確かめるテストを置く(アプリの呼び出しが渡す値を取り出し、サーバーの検査に通す形など)
     完了条件: (1) ensureUserDocumentDeps が {} を渡すことのテスト(修正前に戻すと落ちることを確認) (2) 3つの Callable について、アプリが送る中身がサーバーの検査を通ることを確かめるテスト (3) Emulator 上で、アプリと同じ中身({})で ensureUserAccount が users/{uid} を作ること (4) npm test・test:functions・typecheck・lint (5) W15 の環境(Metro の再読み込み)で「OK、登録する」が課金画面まで進むことをユーザーが確かめる(メインが案内する)
+    ※完了(2026-12-10): review・security PASS。ensureUserDocumentDeps を callable({}) にし、{} を渡すテスト(引数なしに戻すと落ちることを確認)と、3つの Callable でアプリの中身({})がサーバーの検査を通る回帰テストを追加。サーバーの検査は緩めていない。W15 で課金画面まで進むことをユーザーが確認(2026-12-09)
 
 [ ] 3-13 端末に出るアプリ名を「合格ウォッチ」にする(problem P-210・requirements の 2026-12-09 決定)
     ※開始前確認: W15 の SE の確認が終わってから(ネイティブの設定を変えて作り直すため、確認中のシミュレータのアプリが入れ替わる)

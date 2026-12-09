@@ -99,6 +99,16 @@ describe('handleCheckAccountDeletionStatusRequest(DI)', () => {
     ).resolves.toEqual({ deleted: false });
   });
 
+  // 3-12(problem P-208): アプリ(src/features/account/accountActionApi.ts)の checkAccountDeletionStatus
+  // が送る `await callable({})` と同じ値({})が、この Callable の検査を実際に通ることを確かめる
+  test('3-12(P-208): アプリの callable({}) と同じ payload を受け付ける', async () => {
+    const deps = mockDeps();
+    const appPayload = {};
+    await expect(
+      handleCheckAccountDeletionStatusRequest(request('caller-uid', appPayload), deps),
+    ).resolves.toEqual({ deleted: false });
+  });
+
   test.each([{ uid: 'victim' }, { force: true }, null, [], 'x', 0])(
     '空でない payload は invalid-argument(rate limit は既に消費済み。確認は呼ばれない。他人の uid を含ませても無効): %p',
     async (data) => {

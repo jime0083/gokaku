@@ -32,7 +32,10 @@ export function createEnsureUserDocumentDeps(): EnsureUserDocumentDeps {
       const { getFunctions, httpsCallable } = require('@react-native-firebase/functions') as typeof RNFBFunctions;
 
       const callable = httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'ensureUserAccount');
-      const response = await callable();
+      // 中身は送らない。サーバーは認証済みの uid だけでアカウントの作成・確認を行う
+      // (initializeJudgementHistory・checkAccountDeletionStatus と同じ。problem P-208: 引数なしで呼ぶと
+      // React Native Firebase が data を null にして送り、サーバーの isEmptyPayload が拒む)
+      const response = await callable({});
       if (!isEnsureUserAccountResult(response.data)) {
         throw new Error('ensureUserAccount から想定外の応答を受け取りました');
       }

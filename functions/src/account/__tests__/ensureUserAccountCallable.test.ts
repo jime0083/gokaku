@@ -97,6 +97,17 @@ describe('handleEnsureUserAccountRequest(DI)', () => {
     ).resolves.toEqual({ status: 'created' });
   });
 
+  // 3-12(problem P-208): アプリ(src/features/account/ensureUserDocumentDeps.ts)の
+  // `const callable = httpsCallable(...); await callable({})` が送る中身と同じ値({})が、
+  // この Callable の検査を実際に通ることを確かめる(修正前は引数なしで呼び、data が null になり拒まれていた)
+  test('3-12(P-208): アプリの callable({}) と同じ payload を受け付ける', async () => {
+    const deps = mockDeps();
+    const appPayload = {};
+    await expect(
+      handleEnsureUserAccountRequest(request('caller-uid', appPayload), deps),
+    ).resolves.toEqual({ status: 'created' });
+  });
+
   test.each([{ uid: 'victim' }, { force: true }, null, [], 'x', 0])(
     '空でない payload は invalid-argument(rate limit は既に消費済み。ensureUserAccount は呼ばれない): %p',
     async (data) => {
