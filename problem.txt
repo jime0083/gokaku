@@ -2985,3 +2985,19 @@
 - 問題内容: google/fonts の ofl/googlesans/OFL.txt は1行目が著作権の表示、2行目が空行で、その後にライセンスの本文が続く。リポジトリの OFL.txt は著作権の表示と空行がなく、本文から始まる(末尾に空行が1つ多い)。本文そのものは一致する(2026-12-09 に diff で確認)。requirements の 2026-12-08 決定は「ライセンスの全文と著作権の表示」をアプリで見せることなので、このまま 3-11h で表示すると著作権の表示が出ない。OFL 1.1 の条件2も、同梱して配るときは著作権の表示とライセンスを含めることを求めている
 - 原因: 3-11g で OFL.txt を作ったときに著作権の表示の行が入らなかった。README は取得元の「先頭に Copyright とある」ことを書いているが、置いたファイルとは照合していなかった(レビューも README の記載とファイルの中身を突き合わせていなかった)。どの取得元から作ったかで差が出たのかは未確認
 - 対応: 3-11h の中で、OFL.txt を google/fonts の ofl/googlesans/OFL.txt と同じ内容(著作権の表示を含む)にし、README の記載を実際のファイルに合わせる。アプリの表示がこのファイルと一致することをテストで確かめる
+
+## P-208: W15 で Google でログインして「OK、登録する」を押すと「登録できませんでした。時間をおいてもう一度お試しください」になり登録できない
+- 記録日: 2026-12-09
+- 状態: 原因特定・修正待ち(W15 でユーザーが発見。修正は 3-12)
+- 発生環境: iPhone SE (3rd generation) iOS 18.6 シミュレータ(6DAC94C9)。xcodebuild でビルドし simctl で入れた開発ビルド。Firebase Emulator(demo-gokaku)・Metro 8181。アプリとキーチェーンは消してから入れ直した
+- 再現手順: はじめる → オンボーディング(試験日 2027-03-26・目標 880 時間・最低 10 分・努力 1 時間) → ペース確認で「OK、登録する」 → 「Googleでログイン」 → Google のアカウントでログイン → ペース確認に「登録できませんでした。時間をおいてもう一度お試しください」と「再試行」が出る
+- 根拠: ユーザーのスクショ(2026-12-09 13:50)
+- 調査(2026-12-09):
+  - Emulator のログ: ログインは通り(Auth Emulator に google.com のユーザーが1件)、ensureUserAccount が6回呼ばれて「Callable request verification passed」で終わっているが、users/{uid} が1件も作られていない
+  - Emulator に直接送って確かめた(試験用のユーザー。Emulator だけ): data が {} なら {"result":{"status":"created"}}、data が null なら {"error":{"message":"入力が不正です","status":"INVALID_ARGUMENT"}}。同じ Google のユーザー(同じ uid)で {} を送ると作られた → サーバーは正しく動き、アプリが送る中身だけが違う
+  - アプリ: src/features/account/ensureUserDocumentDeps.ts:35 が `await callable()`(引数なし)。React Native Firebase は引数なしだと data を null にして送る(node_modules/@react-native-firebase/functions/ios/RNFBFunctions/RNFBFunctionsModule.mm:105-109)
+  - サーバー: functions/src/account/ensureUserAccountCallable.ts の isEmptyPayload は「中身のないオブジェクト」だけを通し、null を拒む(invalid-argument)。アプリはこれを REGISTER_OTHER_ERROR(「登録できませんでした…」)にする(registerGoalFlow.ts の ensureUserDocument の catch)
+  - 同じ形のほかの Callable: initializeJudgementHistory・checkAccountDeletionStatus はアプリが `callable({})` を送っており問題なし。issueDeviceToken は引数なしで呼ぶが、サーバーが data を見ない(issueDeviceTokenCallable.ts)ので問題なし
+- 原因: 3-5c-2a(41f0556。2026-11-23)で、サーバーの「中身は空のオブジェクトだけ」の検査と、アプリの引数なしの呼び出しを同時に入れた。アプリ側のテストは httpsCallable を作り物にして渡した中身を確かめず、Emulator のテストはサーバーを {} で呼び、Maestro E2E は Google・Apple のログインを自動で操作できないためこの先に進まない。そのため、本物のアプリから本物のサーバーへの呼び出しが一度も通しで試されていなかった(P-194 と同じ「つなぎ目の試験の不足」)
+- 対応: 3-12 で ensureUserDocumentDeps.ts を `callable({})` にし、渡す中身が {} であることをテストで確かめる。あわせて、空の中身を求める Callable(ensureUserAccount・initializeJudgementHistory・checkAccountDeletionStatus)について、アプリが送る中身をサーバーの検査に通して確かめるテストを置き、同じずれが起きないようにする
+- 備考: 調査で Emulator に試験用のユーザー2件(メール・Google の作り物)を作り、W15 の Google のユーザーの users/{uid} も {} で呼んで作った。いずれも Emulator だけで、Emulator を止めると消える
