@@ -4,6 +4,7 @@ import { parseLocalAccountData } from '../../account/localAccountData';
 
 import {
   appendStudyEvent,
+  loadPendingStopSessionIds,
   loadStudyEventQueue,
   removeStudyEvent,
   STUDY_EVENT_QUEUE_STORAGE_KEY,
@@ -134,6 +135,21 @@ describe('studyEventQueue(5-1b-2。送信待ちの列)', () => {
     await appendStudyEvent({ ...EVENT_A, uid: 'user-a' });
     await removeStudyEvent(EVENT_A.idempotencyKey, 'user-a');
     expect(await loadStudyEventQueue()).toEqual([EVENT_A, { ...EVENT_A, uid: 'user-b' }]);
+  });
+
+  describe('loadPendingStopSessionIds(8-6f-3。problem P-214)', () => {
+    it('本人のstopだけをsessionIdの集合で返す。start・confirm・別UIDは含めない', async () => {
+      await appendStudyEvent({ ...EVENT_A, uid: 'user-a' }); // start
+      await appendStudyEvent({ ...EVENT_B, uid: 'user-a' }); // stop(本人)
+      await appendStudyEvent({ ...EVENT_C, sessionId: 'session-a', uid: 'user-a' }); // confirm
+      await appendStudyEvent({ ...EVENT_B, sessionId: 'session-b', uid: 'user-b' }); // 別UIDのstop
+      await appendStudyEvent({ ...EVENT_B, sessionId: 'session-c' }); // uidなし(legacy)のstop
+      expect(await loadPendingStopSessionIds('user-a')).toEqual(new Set(['session-a']));
+    });
+
+    it('送信待ちが無ければ空の集合を返す', async () => {
+      expect(await loadPendingStopSessionIds('user-a')).toEqual(new Set());
+    });
   });
 
 });

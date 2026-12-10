@@ -1,4 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { XNotice } from '@shared/index';
+
+import { appendStudyEvent } from '../../timer/studyEventQueue';
+import { startLocalSession, stopLocalSession } from '../../timer/storage';
 
 const mockGetUid = jest.fn();
 const mockGetDoc = jest.fn();
@@ -26,16 +30,26 @@ const notice: XNotice = {
 };
 const goal = { startDate: '2026-10-01', examDate: '2026-12-01', targetHours: 100 };
 let user: Record<string, unknown>;
+let serverSessionDocs: { id: string; data: Record<string, unknown> }[];
 
 beforeEach(() => {
   jest.clearAllMocks();
   user = { activeGoalId: 'goal' };
+  serverSessionDocs = [];
   mockGetUid.mockReturnValue('owner');
   mockGetDoc.mockImplementation(async (ref: string) => ({
     exists: () => true,
     data: () => ref === 'users/owner' ? user : goal,
   }));
-  mockGetDocs.mockResolvedValue({ docs: [] });
+  mockGetDocs.mockImplementation(async (ref: string) => ({
+    docs: ref === 'users/owner/sessions'
+      ? serverSessionDocs.map(({ id, data }) => ({ id, data: () => data }))
+      : [],
+  }));
+});
+
+afterEach(async () => {
+  await AsyncStorage.clear();
 });
 
 it.each([
@@ -74,4 +88,87 @@ it('does not query another owner when unauthenticated', async () => {
   await expect(fetchHomeData()).resolves.toEqual({ status: 'no_goal' });
   expect(mockGetDoc).not.toHaveBeenCalled();
   expect(mockGetDocs).not.toHaveBeenCalled();
+});
+
+describe('端末の送信前の計測を足す(8-6f-3・problem P-214)', () => {
+  const startAt = 1_700_000_000_000;
+  const stopAt = startAt + 10 * 60 * 1000; // 10分
+
+  it('停止の送信待ちが残っている間は、端末の記録でサーバーの未完了セッション(stopAt=null)を置き換える', async () => {
+    serverSessionDocs = [
+      { id: 'session-x', data: { goalId: 'goal', startAt, stopAt: null, checkEnabled: true, confirmations: [] } },
+    ];
+    await startLocalSession(startAt, 'session-x', true, 'owner');
+    await stopLocalSession(stopAt, stopAt, 'owner');
+    await appendStudyEvent({ sessionId: 'session-x', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'k1' }, 'owner');
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    // サーバーの stopAt=null の項目は残さず、端末の確定した stopAt を持つ1件だけになる(二重に数えない)
+    expect(result.data.sessions).toEqual([
+      { id: 'session-x', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] },
+    ]);
+  });
+
+  it('圏外などでまだ一度もサーバーに届いていないセッションも、送信待ちの列にあれば足す', async () => {
+    // サーバーにはこの sessionId のドキュメントが存在しない(start も届いていない)
+    serverSessionDocs = [];
+    await startLocalSession(startAt, 'session-new', false, 'owner');
+    await stopLocalSession(stopAt, stopAt, 'owner');
+    await appendStudyEvent(
+      { sessionId: 'session-new', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'k2' }, 'owner',
+    );
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'session-new', goalId: 'goal', startAt, stopAt, checkEnabled: false, confirmations: [] },
+    ]);
+  });
+
+  it('サーバーに停止済みとして既に記録済みなら、送信待ちが無い端末の記録を二重に足さない', async () => {
+    serverSessionDocs = [
+      { id: 'session-x', data: { goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] } },
+    ];
+    // 送信は完了済み(列には残っていない)。端末側の記録がまだ残っていても無視する
+    await startLocalSession(startAt, 'session-x', true, 'owner');
+    await stopLocalSession(stopAt, stopAt, 'owner');
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'session-x', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] },
+    ]);
+  });
+
+  it('前の目標の計測(6-3a: goal切替は送信待ちの列が空になってから行うため、送信待ちには残らない)は足さない', async () => {
+    // 前の目標のときに完了・同期済みだったセッション。今の目標(goal)の一覧には出てこない
+    serverSessionDocs = [];
+    await startLocalSession(startAt, 'session-old-goal', true, 'owner');
+    await stopLocalSession(stopAt, stopAt, 'owner');
+    // 送信待ちの列には入っていない(goal切替の前提として同期済みだったはず)
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([]);
+  });
+
+  it('他のアカウントの端末の記録は、送信待ちに見えても足さない(uid不一致の防御)', async () => {
+    serverSessionDocs = [];
+    // 本人(owner)名義の送信待ちだが、端末の記録そのものは別アカウント(intruder)のもの(想定しない不整合への防御)
+    await startLocalSession(startAt, 'session-y', true, 'intruder');
+    await stopLocalSession(stopAt, stopAt, 'intruder');
+    await appendStudyEvent(
+      { sessionId: 'session-y', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'k3', uid: 'owner' },
+    );
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([]);
+  });
 });

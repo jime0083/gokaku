@@ -13,6 +13,17 @@
  * (`match /{document=**} { allow read: if isOwner(uid); }`)ため、
  * サブコレクション(goals・dailyResults・sessions)への where 絞り込みのクエリも本人は実行できる。
  *
+ * 端末の送信前の計測を足す(8-6f-3。requirements 4-6「端末にあってまだサーバーに届いていない計測
+ * (停止の送信中・圏外で送れていないもの)も足す。同じ計測を二重に数えない」。problem P-214):
+ * 「停止」はサーバーへの送信(recordStudyEvent)の完了を待たずに画面が戻るため、停止直後にホームへ
+ * 切り替えると、サーバーの該当セッションがまだ stopAt=null(計測中)のことがある。送信待ちの列
+ * (studyEventQueue.loadPendingStopSessionIds)で「停止がまだ届いていないセッションID」を調べ、
+ * その sessionId の端末の記録(storage.loadLocalSessions。ログイン中の uid の分だけ)で、サーバーの
+ * 一覧にある同じ sessionId の項目を置き換える(未送信ならサーバーに無いので新規に足す)。
+ * goal の切り替えは送信待ちの列が空になってから行う(6-3a)ため、この一覧に入っている sessionId は
+ * 必ず今の目標(activeGoalId)の計測になる。計測中(まだ止めていない)のセッションは対象にしない
+ * (今までどおりサーバーに同期されてから表示する)
+ *
  * @react-native-firebase/* は src/config/firebase.ts と同じ理由で、実際に呼び出す関数の中でだけ
  * require する(型だけ import type で取る)
  */
@@ -21,6 +32,8 @@ import type * as RNFBFirestore from '@react-native-firebase/firestore';
 import { readXNotice, type DateKey, type HomeDailyResult, type HomeGoal, type JudgementSession, type XNotice, type XNoticeKind } from '@shared/index';
 
 import { getCurrentUid } from '@/config/firebase';
+import { loadLocalSessions, type LocalStudySession } from '@/features/timer/storage';
+import { loadPendingStopSessionIds } from '@/features/timer/studyEventQueue';
 
 /** 最新の未読X通知と、承認済みの表示文言(requirements 4-6)。 */
 export type HomeNotice = (XNotice & { message: string }) | null;
@@ -95,6 +108,42 @@ function parseSession(id: string, data: Record<string, unknown> | undefined): Ju
 }
 
 /**
+ * サーバーの sessions(goalId で絞り込み済み)に、端末にあってまだ届いていない「停止」を足す
+ * (8-6f-3。problem P-214)。
+ * - pendingStopSessionIds に入っている sessionId の端末の記録(uid が一致するものだけ)で、
+ *   サーバー側の同じ sessionId の項目を置き換える(サーバーにまだ無ければ新規に足す)。
+ *   goalId は今の目標(activeGoalId)にする(送信待ちが残っている間は goal を切り替えられないため、
+ *   必ず今の目標の計測になる。6-3a)
+ * - 計測中(stopAt が null)の端末の記録は対象にしない(今までどおりサーバー同期後に表示する)
+ */
+function mergePendingLocalSessions(
+  serverSessions: readonly JudgementSession[],
+  localSessions: readonly LocalStudySession[],
+  uid: string,
+  activeGoalId: string,
+  pendingStopSessionIds: ReadonlySet<string>,
+): readonly JudgementSession[] {
+  const pendingLocal = localSessions.filter(
+    (session) =>
+      session.uid === uid && session.stopAt !== null && pendingStopSessionIds.has(session.sessionId),
+  );
+  if (pendingLocal.length === 0) {
+    return serverSessions;
+  }
+  const pendingIds = new Set(pendingLocal.map((session) => session.sessionId));
+  const kept = serverSessions.filter((session) => session.id === undefined || !pendingIds.has(session.id));
+  const converted: JudgementSession[] = pendingLocal.map((session) => ({
+    id: session.sessionId,
+    goalId: activeGoalId,
+    startAt: session.startAt,
+    stopAt: session.stopAt as number,
+    checkEnabled: session.checkEnabled,
+    confirmations: session.confirmations,
+  }));
+  return [...kept, ...converted];
+}
+
+/**
  * ホーム画面に必要なデータを読む(requirements 4-6, 3-3, 5)。
  * ログインしていない・有効な目標がない場合は 'no_goal'、通信エラー・データの形が不正な場合は 'error' を返す
  * (この関数の中で例外を投げない。呼び出し側は結果の status だけを見ればよい)
@@ -144,9 +193,20 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
     const sessionsSnapshot = await getDocs(
       query(collection(firestore, 'users', uid, 'sessions'), where('goalId', '==', activeGoalId)),
     );
-    const sessions = sessionsSnapshot.docs
+    const serverSessions = sessionsSnapshot.docs
       .map((docSnap) => parseSession(docSnap.id, docSnap.data()))
       .filter((value): value is JudgementSession => value !== null);
+
+    // 端末の送信前の計測を足す(8-6f-3・problem P-214。上の import 直下の説明を参照)
+    const pendingStopSessionIds = await loadPendingStopSessionIds(uid);
+    const localSessions = pendingStopSessionIds.size > 0 ? await loadLocalSessions() : [];
+    const sessions = mergePendingLocalSessions(
+      serverSessions,
+      localSessions,
+      uid,
+      activeGoalId,
+      pendingStopSessionIds,
+    );
 
     return {
       status: 'ok',

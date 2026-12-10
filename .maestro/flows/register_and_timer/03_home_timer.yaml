@@ -122,22 +122,12 @@ appId: ${APP_ID}
     id: "timer-today-total-text"
     text: "今日の勉強時間 0時間[1-9][0-9]?分"
 # タイマーの「停止」はサーバーへの送信(recordStudyEvent)を待たずに戻る(timer.tsx の
-# void stop())。ホームの積み上げはこの端末内の値ではなくサーバー(Firestore の
-# users/{uid}/sessions)から読む(src/features/home/homeDataRepository.ts)ため、ホームタブへ
-# 切り替えた直後の1回目の読み込みでは間に合わず前の値(0時間0分)のままのことがある(確認済み)。
-# ホーム画面はアプリが前面に戻ったときにも読み直す(home.tsx の AppState リスナー)ため、
-# いったん背面へ(pressKey Home)→前面へ戻す(launchApp stopApp: false)ことで、送信が
-# 終わったあとのもう一度の読み込みを起こす
+# void stop())。ホームの積み上げ(src/features/home/homeDataRepository.ts)は、サーバーの
+# セッションに加えて、端末にあってまだサーバーに届いていない「停止」も足す(8-6f-3・problem P-214)
+# ため、止めてすぐホームに切り替えても増えていることを確かめられる(背面→前面のひと手間は不要)
 - takeScreenshot: register_and_timer_09_timer_stopped
 - tapOn:
     text: "ホーム.*"
-- extendedWaitUntil:
-    visible:
-      id: "home-accumulated-text"
-    timeout: 8000
-- pressKey: Home
-- launchApp:
-    stopApp: false
 - extendedWaitUntil:
     visible:
       id: "home-accumulated-text"
