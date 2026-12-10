@@ -3023,11 +3023,20 @@
 
 ## P-211: Maestro で、タブの画面の重ねる表示などのボタンを text・id で押すと「成功」と出るのに何も起きないことがある
 - 記録日: 2026-12-09
-- 状態: 記録済み(テストの道具側の問題の疑い。Phase 末の E2E で扱う。CLAUDE.md の決まりにより作業は止めない)
+- 状態: 原因の見立てあり(2026-12-10。8-6f-0: ScrollView の重ね表示の末尾のボタンは画面に見えるまで階層に出ない。元の「COMPLETED なのに変化なし」は未再現で、8-6f-2 で設定タブを操作して確かめる)
 - 発見: 3-15 のレビュー(W15 で使っている SE 6DAC94C9、開発ビルド・Metro 8181)
 - 問題内容: 設定タブから開いた GoalEditPopup・SettingsPopup で、tapOn の text(「キャンセル」)や id(edit-cancel)が COMPLETED になるが画面が変わらない。レビュー担当の報告では、そのときアクセシビリティの階層のダンプがほぼ空(TextInput の値・ステータスバーのラベル程度)だった。point: の座標でのタップとスクロールは効いた
 - 参考: 同じ日に dev-lockscreen-spike の画面では text での tapOn が効いている(W15 の確認の間隔の切り替え)。どの画面・どの状態で起きるかは未確認
 - 対応: アプリの動きは画面テスト(settings.test.tsx など)で確かめ済みのため、3-15 の合否には含めない。Phase 末の E2E で、同じ画面を text・id で操作するフローを流して再現するかを確かめ、原因を調べる
+- 調査(8-6f-0・2026-12-10。ログイン不要な画面だけで確認。GoalEditPopup・SettingsPopup・「勉強中？」の重ね表示はログインが必要なため未確認):
+  - 再現する例(新しい根拠): dev-license-probe(`GoogleSansLicenseOverlay`。SettingsPopup・GoalEditPopup と同じ「`accessibilityViewIsModal` を付けた popup の View の中を `ScrollView` で包む」作り)を iPhone SE(6DAC94C9・iOS 18.6)で開き、`tapOn`/`assertVisible` の前に `id: "settings-license-close"` を確かめたところ `FAILED`(見つからない)。そのときの screen-hierarchy のダンプ(`screen-hierarchy/step-010-...json`)を文字列として検索すると「閉じる」の文字も `settings-license-close` という resource-id もまったく含まれていない(`settings-license-scroll`・`settings-license-text` は含まれている)。スクリーンショットでは、ライセンス全文(長い英文)が表示されていて「閉じる」ボタンは画面下端より下にあり、スクロールしないと見えない状態だった
+  - 再現しない例(確認済み。既存の `.maestro/flows/onboarding_exam_route.yaml` がこの前提で緑になっている): `pace-login-picker`(ペース確認画面の「OK、登録する」で重なる、ログイン方法選択)・ドラムロールの下から出る時間選択シート(`daily-time-sheet-done-button`)はどちらも `ScrollView` を使わない、中身が少なく画面に収まる単純な `View` の重ね表示で、id・text の `tapOn`/`assertVisible` がそのまま効いている
+  - 原因の見立て: `ScrollView` で包んだ重ね表示は、React Native 自体はスクロール位置に関わらず子を全部描画するが、iOS のアクセシビリティの階層(Maestro が selector の解決に使う screen-hierarchy)には、その時点で画面内(ビューポート内)に実際に見えている要素しか出てこない。SettingsPopup・GoalEditPopup はどちらも「キャンセル」(`settings-cancel`・`edit-cancel`)がスクロール内容の一番最後(保存ボタンの次)にあり、特に GoalEditPopup は受験ルートだと偏差値・科目数・試験日・2つの時間行などフィールド数が多く、iPhone SE のような小さい画面では開いた直後は画面内に収まらずスクロールが必要な可能性が高い。P-211 発見時の「階層のダンプがほぼ空(TextInput の値・ステータスバーのラベル程度)」という報告も、キャンセルボタンがこの時点でまだスクロールして見える位置になく、たまたま TextInput(フォーカス中の欄)だけが別経路で拾われていた状態と整合する
+  - 「成功(COMPLETED)なのに何も起きない」の部分(本調査では未確認。ログインが必要な画面でしか再現しなかったため): 今回の dev-license-probe の再現では `assertVisible` が素直に `FAILED`(見つからない)になり、「COMPLETED だが変化なし」という形には至らなかった。Maestro の `tapOn` は `assertVisible` と違い、要素が見えない場合に内部で自動スクロールを試みてから探す実装になっている可能性があり(未確認。ドキュメントの出典なし)、その自動スクロールの結果ズレた座標を掴んで「タップ自体は成功」と報告しつつ本来の要素には当たらない、という経路であれば P-211 のレビュー記録(id/text は COMPLETED だが変化なし、point の座標指定では効いた)と矛盾しない。ただしこの部分は GoalEditPopup・SettingsPopup 本体で確かめられていないため、8-6f-1(開発用ログイン)完了後に改めて確認する余地が残る
+  - Maestro の版: 2.11.0(現状と同一。版が原因という証拠は見つからなかった)
+  - Expo の開発メニューの歯車アイコンは画面右上に浮いているだけで、キャンセルボタン(画面下部)とは重ならないことをスクリーンショットで確認した。歯車が直接の原因ではない
+  - 8-6f-2 のフローの書き方への影響: `ScrollView` で中身を包む重ね表示(SettingsPopup・GoalEditPopup・GoogleSansLicenseOverlay 系)の「キャンセル」「保存」「閉じる」など、スクロール末尾付近のボタンは、id・text の `tapOn` に頼る前に `scrollUntilVisible`(既存の `onboarding_exam_route.yaml` の `target-next-button` と同じやり方)で対象ボタンを画面内に入れてからタップする。`point:` 座標でのタップは今回のような探索段階の切り分けには使えるが、常用はしない(座標はレイアウト変更に弱い)。`pace-login-picker`・ドラムロールの時間選択シートのような「スクロールしない単純な重ね表示」は、これまでどおり id・text の `tapOn` のままでよい
+  - 修正タスク案: コードの修正は今回の範囲では不要と判断(SettingsPopup・GoalEditPopup の表示自体は要件上問題ない)。対応は 8-6f-2 のフロー側で `scrollUntilVisible` を使うことで足りる見込み。ただし GoalEditPopup・SettingsPopup 本体での「COMPLETED なのに変化なし」の再現は未確認のままのため、8-6f-2 で実際にこの2画面を text・id で操作してみて、scrollUntilVisible を足してもなお失敗する場合は、原因調査をやり直す
 
 ## P-212: Google でログインした人がアカウントを削除しようとすると、サーバー(authAccountAction)が「Appleでの本人確認が必要です」で断り、削除できない
 - 記録日: 2026-12-10
