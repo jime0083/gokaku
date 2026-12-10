@@ -1,0 +1,20 @@
+# タスク 8-6f-2「登録 → 課金/ホーム」「タイマー」の通し: 2段目。
+# scripts/e2e.js が 01 段の後に users/{uid}.subscription を「契約中」に書き込んでから、
+# このファイルだけを単独の `maestro test` で流す(アプリは 01 段のまま動き続けている)。
+#
+# 「ホーム画面に一度戻ってからアプリに戻る」(docs/manual/w15-checklist.md 4-2)と同じ操作を
+# pressKey Home → launchApp(stopApp: false) で再現する。stopApp: false なのでアプリを終了・再起動
+# せず前面に戻すだけ。AppState が active に変わり、SubscriptionBoundary が課金画面にいる間に
+# 再確認して X 連携画面へ移る(src/features/billing/SubscriptionBoundary.tsx の mode 'foreground')
+appId: ${APP_ID}
+---
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: "x-link-error"
+    timeout: 15000
+- assertVisible:
+    id: "x-link-retry"
+- takeScreenshot: register_and_timer_04_xlink

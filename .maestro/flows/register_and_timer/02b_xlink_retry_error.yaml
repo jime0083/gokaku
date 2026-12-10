@@ -1,0 +1,28 @@
+# タスク 8-6f-2「登録 → 課金/ホーム」「タイマー」の通し: 2b段目(primary = iPhone SE だけ。
+# buildRegisterAndTimerStages)。エラー系(problem P-211・8-6f-0): X 連携画面の「再試行」を押しても、
+# Emulator に X の鍵が無いため同じ通信エラーに戻ることを確かめる(docs/manual/w15-checklist.md A-5。
+# 常に起きるエラーで、乱数・外部要因に依存しないため再現性がある)。
+# アプリは 02 段のまま(x-link 画面)動き続けている。launchApp は Maestro のフローの必須条件
+# (missing launchApp)を満たすためで、stopApp: false なので終了・再起動はしない。
+# x-link-retry は src/app/x-link.tsx の disabled={busy} で、読み込み中は visible のまま押せない
+# (index.tsx の checkingReplacement と同じ形。レビュー指摘を受けて見直して見つけた)。
+# enabled になるまで待ってから押す
+appId: ${APP_ID}
+---
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: "x-link-error"
+- assertVisible:
+    id: "x-link-retry"
+    enabled: true
+- tapOn:
+    id: "x-link-retry"
+- extendedWaitUntil:
+    visible:
+      id: "x-link-error"
+    timeout: 15000
+- assertVisible:
+    id: "x-link-retry"
+    enabled: true
+- takeScreenshot: register_and_timer_04b_xlink_retry_error

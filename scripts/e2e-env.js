@@ -155,11 +155,35 @@ function requestJson(method, host, port, urlPath, { headers = {}, body } = {}) {
 }
 
 /**
- * Firebase Auth Emulator に、開発用の E2E ログイン(dev-e2e-login.tsx)が使う試験用ユーザーを用意する。
- * すでにあれば(EMAIL_EXISTS)何もしない(E2E はいつも Emulator をまっさらな状態から起動するため、
- * 通常は毎回新規作成になる)
+ * Auth Emulator の管理者向け(`Authorization: Bearer owner`)の accounts:lookup で、メールアドレスから
+ * uid(localId)を調べる(タスク 8-6f-2。ensureE2ETestUser が EMAIL_EXISTS のときに使う)。
+ * projectId は Emulator 専用(demo- で始まる)であることを確かめてから使う(assertEmulatorProjectId)
  */
-async function ensureE2ETestUser() {
+async function lookupUidByEmail(projectId, email) {
+  assertEmulatorProjectId(projectId);
+  const { host, port } = readAuthEmulatorAddress();
+  const urlPath = `/identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`;
+  const response = await requestJson('POST', host, port, urlPath, {
+    headers: { Authorization: 'Bearer owner' },
+    body: { email: [email] },
+  });
+  const uid = response.body?.users?.[0]?.localId;
+  if (response.status !== 200 || typeof uid !== 'string' || !uid) {
+    throw new Error(
+      `Auth Emulator から試験用ユーザーの uid を取得できませんでした: ${response.status} ${response.raw}`
+    );
+  }
+  return uid;
+}
+
+/**
+ * Firebase Auth Emulator に、開発用の E2E ログイン(dev-e2e-login.tsx)が使う試験用ユーザーを用意し、
+ * その uid を返す(タスク 8-6f-2。users/{uid} への「契約中」「X 連携済み」の書き込みに使う)。
+ * すでにあれば(EMAIL_EXISTS)作り直さず、lookupUidByEmail で uid を調べる(E2E はいつも Emulator を
+ * まっさらな状態から起動するため、通常は毎回新規作成になる)。projectId は assertEmulatorProjectId の
+ * 守りを通すため、呼び出し側(scripts/e2e.js)が確かめた Emulator 専用の値を渡すこと
+ */
+async function ensureE2ETestUser(projectId) {
   const { host, port } = readAuthEmulatorAddress();
   const response = await requestJson(
     'POST',
@@ -169,13 +193,56 @@ async function ensureE2ETestUser() {
     { body: { email: E2E_TEST_USER_EMAIL, password: E2E_TEST_USER_PASSWORD, returnSecureToken: false } }
   );
   if (response.status === 200) {
-    return;
+    const uid = response.body?.localId;
+    if (typeof uid !== 'string' || !uid) {
+      throw new Error(`Auth Emulator の accounts:signUp の応答に localId がありません: ${response.raw}`);
+    }
+    return uid;
   }
   const errorMessage = response.body?.error?.message;
   if (errorMessage === 'EMAIL_EXISTS') {
-    return;
+    return lookupUidByEmail(projectId, E2E_TEST_USER_EMAIL);
   }
   throw new Error(`Auth Emulator に試験用ユーザーを作成できませんでした: ${response.status} ${response.raw}`);
+}
+
+/**
+ * Auth Emulator の管理者向け accounts:delete で、指定した uid の試験用ユーザーを削除する
+ * (タスク 8-6f-2。すでに無ければ何もしない)
+ */
+async function deleteAuthUser(projectId, uid) {
+  assertEmulatorProjectId(projectId);
+  const { host, port } = readAuthEmulatorAddress();
+  const urlPath = `/identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:delete`;
+  const response = await requestJson('POST', host, port, urlPath, {
+    headers: { Authorization: 'Bearer owner' },
+    body: { localId: uid },
+  });
+  if (response.status !== 200) {
+    throw new Error(`Auth Emulator の試験用ユーザーの削除に失敗しました: ${response.status} ${response.raw}`);
+  }
+}
+
+/**
+ * register_and_timer/ の通し(8-6f-2)を機種ごとに流す前に呼ぶ。同じ試験用ユーザー(固定のメール
+ * アドレス)を複数の機種で使い回すと、1機種目で登録・契約・X 連携済みにした状態がそのまま
+ * Firestore Emulator に残り、2機種目はすでに登録済み(かつ契約中・X 連携済み)のアカウントとして
+ * ログインしてしまい、オンボーディングから登録し直す流れを確かめられない(1回目の実行で確認済み)。
+ * そのため機種ごとに、既存の試験用ユーザーがあれば削除してから作り直し、新しい uid を返す
+ * (Firestore 側の古い users/{uid} は古い uid のままで新しい uid とは無関係になるため、消さなくてよい。
+ * Emulator はこの実行が終われば消える)
+ */
+async function resetE2ETestUser(projectId) {
+  let existingUid;
+  try {
+    existingUid = await lookupUidByEmail(projectId, E2E_TEST_USER_EMAIL);
+  } catch {
+    existingUid = null; // まだ存在しない(最初の機種など)
+  }
+  if (existingUid) {
+    await deleteAuthUser(projectId, existingUid);
+  }
+  return ensureE2ETestUser(projectId);
 }
 
 /** requirements 9・docs/manual/w15-checklist.md 4-2 と同じ「遠い先」(2100-01-01T00:00:00Z のミリ秒) */
@@ -498,6 +565,7 @@ module.exports = {
   E2E_TEST_USER_EMAIL,
   E2E_TEST_USER_PASSWORD,
   ensureE2ETestUser,
+  resetE2ETestUser,
   writeSubscriptionActive,
   writeXLinked,
 };

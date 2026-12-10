@@ -19,8 +19,16 @@
  *   一時的な出力は、全機種が緑なら消し、失敗・中断のときは調べられるよう残して場所を表示する
  * - アプリは Expo の開発ビルド(expo-dev-client。Expo Go 不可)。ビルド自体はこのスクリプトでは行わない
  *   (事前に `npx expo run:ios` 等でビルドしておくこと)
+ * - 「登録 → 課金/ホーム」「タイマー」の通し(タスク 8-6f-2)は、途中で Emulator に「契約中」
+ *   「X 連携済み」を書き込む必要があるため、.maestro/flows/ 直下のフロー(1回の `maestro test` で
+ *   まとめて流す)とは別に、.maestro/flows/register_and_timer/ の各ファイルを段ごとに別の
+ *   `maestro test` で流し、段の間で scripts/e2e-env.js の writeSubscriptionActive・writeXLinked を呼ぶ
+ *   (buildRegisterAndTimerStages)。register_and_timer/ はサブディレクトリなので、既定の
+ *   「.maestro/flows/ 直下の .yaml を全部流す」には含まれない(resolveFlowPaths)
  *
- * 使い方: `npm run e2e`(全フロー) / `npm run e2e -- home_screen.yaml`(.maestro/flows/ の指定したフローだけ)
+ * 使い方: `npm run e2e`(全フロー + register_and_timer の通し) /
+ *        `npm run e2e -- home_screen.yaml`(.maestro/flows/ 直下の指定したフローだけ) /
+ *        `npm run e2e -- register_and_timer`(register_and_timer の通しだけ)
  */
 
 'use strict';
@@ -35,6 +43,9 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_JSON_PATH = path.join(ROOT_DIR, 'app.json');
 const DEVICES_JSON_PATH = path.join(ROOT_DIR, '.maestro', 'devices.json');
 const FLOWS_DIR = path.join(ROOT_DIR, '.maestro', 'flows');
+/** タスク 8-6f-2 の「登録 → 課金/ホーム」「タイマー」の通し(段ごとに分けたフロー)の置き場所 */
+const REGISTER_AND_TIMER_DIR = path.join(FLOWS_DIR, 'register_and_timer');
+const REGISTER_AND_TIMER_SEQUENCE_NAME = 'register_and_timer';
 const SCREENSHOTS_ROOT_DIR = path.join(ROOT_DIR, '.maestro', 'screenshots');
 /** Emulator のログはリポジトリ内に置く(.log は Metro の監視の対象外なので HMR を起こさない) */
 const EMULATOR_LOG_PATH = path.join(ROOT_DIR, '.maestro', 'output', 'firebase-emulators.log');
@@ -277,10 +288,14 @@ function collectScreenshots(outputDir, destDir) {
   return found.length;
 }
 
-/** 引数のフロー名(.maestro/flows/ のファイル名)を検証してパスにする。指定がなければ flows ディレクトリ全体 */
+/**
+ * 引数のフロー名(.maestro/flows/ 直下のファイル名)を検証してパスにする。指定がなければ
+ * .maestro/flows/ 直下の .yaml を全部(register_and_timer/ 等のサブディレクトリは含まない。
+ * サブディレクトリの扱いは main() の shouldRunRegisterAndTimerSequence に分けている)
+ */
 function resolveFlowPaths(args) {
   if (args.length === 0) {
-    return [FLOWS_DIR];
+    return listTopLevelFlowFiles();
   }
   return args.map((name) => {
     const flowPath = path.join(FLOWS_DIR, name);
@@ -289,6 +304,35 @@ function resolveFlowPaths(args) {
     }
     return flowPath;
   });
+}
+
+/** .maestro/flows/ 直下(サブディレクトリを除く)の .yaml ファイルのパス一覧 */
+function listTopLevelFlowFiles() {
+  return fs
+    .readdirSync(FLOWS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.yaml'))
+    .map((entry) => path.join(FLOWS_DIR, entry.name));
+}
+
+/**
+ * タスク 8-6f-2「登録 → 課金/ホーム」「タイマー」の通しの段。flow は
+ * .maestro/flows/register_and_timer/ のファイル名(別の `maestro test` で単独に流す)、
+ * write は scripts/e2e-env.js の Emulator への書き込み(このスクリプトが段の間に直接呼ぶ)。
+ * P-211(8-6f-0)の「エラー系は iPhone SE のみ」を満たすため、X 連携の通信エラーで
+ * 「再試行」を押し直す段(02b)は primary(SE)の機種だけに加える
+ */
+function buildRegisterAndTimerStages(isPrimary) {
+  const stages = [
+    { kind: 'flow', file: '01_register_to_billing.yaml' },
+    { kind: 'write', action: 'subscriptionActive' },
+    { kind: 'flow', file: '02_billing_to_xlink.yaml' },
+  ];
+  if (isPrimary) {
+    stages.push({ kind: 'flow', file: '02b_xlink_retry_error.yaml' });
+  }
+  stages.push({ kind: 'write', action: 'xLinked' });
+  stages.push({ kind: 'flow', file: '03_home_timer.yaml' });
+  return stages;
 }
 
 function isCommandAvailable(command) {
@@ -336,7 +380,14 @@ function checkPrerequisites(bundleIdentifier, devices) {
 }
 
 async function main() {
-  const flowPaths = resolveFlowPaths(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  // `npm run e2e -- register_and_timer`: register_and_timer/ の通しだけを流す(flows 直下は流さない)
+  const runSequenceOnly = rawArgs.length === 1 && rawArgs[0] === REGISTER_AND_TIMER_SEQUENCE_NAME;
+  const flowPaths = runSequenceOnly ? [] : resolveFlowPaths(rawArgs);
+  // 引数なし(全フロー)のときだけ register_and_timer/ の通しも流す。特定のフローだけを指定した
+  // ときは対象外(動かす試験用ユーザーの状態を増やさない。register_and_timer という名前を
+  // 指定したときは runSequenceOnly で上の分岐に入る)
+  const shouldRunRegisterAndTimerSequence = runSequenceOnly || rawArgs.length === 0;
   const { bundleIdentifier, scheme } = loadAppConfig();
   const devices = loadDevices();
 
@@ -401,12 +452,6 @@ async function main() {
     console.log('Firebase Emulator の準備ができました');
 
     throwIfInterrupted();
-    // dev-e2e-login.tsx(8-6f-1。requirements 9「E2E のログイン」)が使う試験用ユーザーを、
-    // Emulator 専用(本番の Firebase には作らない)で毎回用意する
-    await env.ensureE2ETestUser();
-    console.log('開発用 E2E ログインの試験用ユーザーを Auth Emulator に用意しました');
-
-    throwIfInterrupted();
     console.log('Metro(開発サーバー)を起動しています...');
     owned.metro = env.startMetro(METRO_PORT);
     await env.waitForMetroReady(owned.metro, METRO_PORT, METRO_READY_TIMEOUT_MS);
@@ -424,23 +469,78 @@ async function main() {
       throwIfInterrupted();
       console.log(`\n=== ${device.name} (iOS ${device.osVersion}) ===`);
       const outputDir = path.join(maestroOutputRoot, device.slug);
-      const maestro = startMaestro({
-        udid,
-        appId: bundleIdentifier,
-        devClientUrl,
-        appScheme: scheme,
-        outputDir,
-        isPrimary: device.primary === true,
-        flowPaths,
-      });
-      owned.maestro = maestro;
-      const passed = await waitForChild(maestro);
-      // Maestro が終わった後も同じプロセスグループに残った子プロセス(xcodebuild・driver など)を止める
-      await env.stopOwnedProcess(maestro, 'Maestro', 'SIGTERM');
-      owned.maestro = null;
+      let devicePassed = true;
+
+      if (flowPaths.length > 0) {
+        const maestro = startMaestro({
+          udid,
+          appId: bundleIdentifier,
+          devClientUrl,
+          appScheme: scheme,
+          outputDir,
+          isPrimary: device.primary === true,
+          flowPaths,
+        });
+        owned.maestro = maestro;
+        const passed = await waitForChild(maestro);
+        // Maestro が終わった後も同じプロセスグループに残った子プロセス(xcodebuild・driver など)を止める
+        await env.stopOwnedProcess(maestro, 'Maestro', 'SIGTERM');
+        owned.maestro = null;
+        devicePassed = devicePassed && passed;
+      }
+
+      if (shouldRunRegisterAndTimerSequence) {
+        // 「登録 → 課金/ホーム」「タイマー」の通し(8-6f-2)。段ごとに別の `maestro test` を起動し、
+        // 段の間で Emulator に書き込む(アプリは launchApp の stopApp を使い分けて同じプロセスを保つ・
+        // 起動し直す)。段の出力は outputDir の下に集め、最後に collectScreenshots が1回でまとめて拾う。
+        //
+        // dev-e2e-login.tsx(8-6f-1)が使う試験用ユーザーは固定のメールアドレス1つのため、機種をまたいで
+        // 使い回すと1機種目で登録・契約・X 連携済みにした状態がそのまま残り、2機種目は登録済みの
+        // アカウントとしてログインしてしまう(1回目の実行で確認済み)。機種ごとに作り直し、
+        // この機種のためだけの新しい uid を使う
+        const e2eTestUserUid = await env.resetE2ETestUser(projectId);
+        console.log(
+          `${device.name}: 開発用 E2E ログインの試験用ユーザーを Auth Emulator に作り直しました(uid=${e2eTestUserUid})`
+        );
+        // ある段が FAIL したら、後の段(Emulator への書き込みや次の maestro test)は流さずに止める。
+        // 後の段は前の段が正しく終わっている前提(画面の状態・Emulator への書き込み)のため、続けても
+        // 無意味な FAIL が積み重なるだけで、デバッグ出力だけが増える(8-6f-2 差し戻しで確認)
+        for (const stage of buildRegisterAndTimerStages(device.primary === true)) {
+          if (!devicePassed) break;
+          throwIfInterrupted();
+          if (stage.kind === 'write') {
+            if (stage.action === 'subscriptionActive') {
+              await env.writeSubscriptionActive(projectId, e2eTestUserUid);
+            } else {
+              await env.writeXLinked(projectId, e2eTestUserUid);
+            }
+            continue;
+          }
+          const stageOutputDir = path.join(
+            outputDir,
+            REGISTER_AND_TIMER_SEQUENCE_NAME,
+            path.basename(stage.file, '.yaml')
+          );
+          const maestro = startMaestro({
+            udid,
+            appId: bundleIdentifier,
+            devClientUrl,
+            appScheme: scheme,
+            outputDir: stageOutputDir,
+            isPrimary: true, // register_and_timer/ のファイルは single-device タグを使わないため関係ない
+            flowPaths: [path.join(REGISTER_AND_TIMER_DIR, stage.file)],
+          });
+          owned.maestro = maestro;
+          const passed = await waitForChild(maestro);
+          await env.stopOwnedProcess(maestro, 'Maestro', 'SIGTERM');
+          owned.maestro = null;
+          devicePassed = devicePassed && passed;
+        }
+      }
+
       const screenshotDir = path.join(SCREENSHOTS_ROOT_DIR, device.slug);
       const screenshotCount = collectScreenshots(outputDir, screenshotDir);
-      const ok = passed && screenshotCount > 0;
+      const ok = devicePassed && screenshotCount > 0;
       console.log(
         `${device.name}: ${ok ? 'PASS' : 'FAIL'} (screenshots: ${screenshotCount} -> ${screenshotDir})`
       );
