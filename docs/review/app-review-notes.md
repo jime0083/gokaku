@@ -63,9 +63,9 @@ required step during onboarding and cannot be skipped.
    for what they paid for. It is the product's core accountability
    mechanic (a feature the subscriber is choosing to use), not a task
    required to keep using the subscription.
-   Note: We did not prepare a dedicated test X account for this review.
-   If a dedicated reviewer-only X test account would make the review
-   smoother, we can provide one on request.
+   Note: A dedicated test X account for this review is provided in the
+   App Review Information (Sign-In Information) fields. Please use it at
+   the "Link X account" step.
 
 4) WHAT GETS POSTED, AND WHEN
    At 00:00 Japan time (JST), the server judges the previous day. If the
@@ -160,7 +160,7 @@ help, please let us know.
    自体も利用者が何か作業をして行うものではなく、サーバーが自動的に行うものです。つまり
    投稿は「支払った分を受け取るために利用者がしなければならない作業」ではなく、利用者が
    使うかどうかを選べるこのアプリの核心的な仕組みです。
-   注記: 今回、審査専用のXテストアカウントは用意していません。審査をスムーズにするために
+   注記(2026-12-11 更新): 審査用の X のテストアカウントは用意済み(ユーザー報告)。ID・パスワードは App Review Information の Sign-In Information 欄に W10 でユーザーが入力し、このリポジトリには書かない。以下の旧記述は参考: 今回、審査専用のXテストアカウントは用意していません。審査をスムーズにするために
    専用のテストアカウントがあったほうがよければ、ご連絡いただければ用意します。
 
 4) 投稿される内容とタイミング
@@ -209,7 +209,7 @@ help, please let us know.
 
 | 項目 | 関連ガイドライン | URL | 確認状況 |
 |------|-----------------|-----|---------|
-| ログイン必須のアプリはデモ用アカウントか全機能デモモードを用意する | 2.1(a) Information Needed | https://developer.apple.com/app-store/review/guidelines/#information-needed | 2026-12-11、メインエージェントが公式ページで確認済み。本アプリはGoogle/AppleログインとX連携が必須でデモ用アカウント・デモモードはない。審査担当者自身のアカウントでのログインを前提とする(上記1・3)。審査専用のXテストアカウントを用意するかはユーザー判断として残す(下記「未解決の懸念点」1) |
+| ログイン必須のアプリはデモ用アカウントか全機能デモモードを用意する | 2.1(a) Information Needed | https://developer.apple.com/app-store/review/guidelines/#information-needed | 2026-12-11、メインエージェントが公式ページで確認済み。本アプリはGoogle/AppleログインとX連携が必須でデモ用アカウント・デモモードはない。審査担当者自身のアカウントでのログインを前提とする(上記1・3)。審査用の X のテストアカウントは用意済み(2026-12-11 ユーザー報告)。資格情報は W10 で App Review Information に入力する |
 | 支払った人は追加の作業(SNS投稿等)なしに支払った分の機能を受け取れる | 3.1.2(a) Apps offering auto-renewable subscriptions | https://developer.apple.com/app-store/review/guidelines/#subscriptions | 2026-12-11、メインエージェントが公式ページで確認済み。自動投稿はサーバーが自動で行い、利用者は何も作業しない。投稿許可を「許可しない」にしても有料機能(タイマー・ホーム・判定)はすべて使える(requirements 4-5の5)。Notesの3)にこの説明を追記済み(上記参照) |
 | 購入前に得られるものを明示し、Apple Developer Program License AgreementのSchedule 2(更新・価格・解約)の内容を伝える | 3.1.2(c) Apps offering auto-renewable subscriptions | https://developer.apple.com/app-store/review/guidelines/#subscriptions | 2026-12-11、メインエージェントが公式ページで確認済み。課金画面(requirements 4-5の2)に価格・自動更新の説明文を表示し、Notesの2)にも価格・プランを明示。Schedule 2の正式な条文自体(ライセンス契約の文面)はこのタスクでは取得していない(未確認のまま) |
 | Googleログインを主に使うなら名前とメールだけの同等ログインも出す(メール非公開可・広告追跡なし) | 4.8 Sign in with Apple | https://developer.apple.com/app-store/review/guidelines/#sign-in-with-apple | 2026-12-11、メインエージェントが公式ページで確認済み。Sign in with AppleはrequestedScopesにEMAILのみを指定し氏名は要求しない(src/features/account/appleSignIn.ts)。Appleの「メールを非公開」機能で中継アドレスにできる(privacy-policy.html (1))。Firebase Analytics・Crashlytics・広告SDKは組み込んでおらず広告用追跡もしない。これによりSign in with Appleが4.8の要件を満たすと判断できる |
@@ -217,7 +217,7 @@ help, please let us know.
 
 ## 未解決の懸念点・ユーザーに決めてほしい点
 
-1. **審査専用のXテストアカウントを用意するか**: 今の仕様では、審査担当者は自分自身の
+1. **(解決 2026-12-11: ユーザーが X のテストアカウントを用意済み。W10 で入力)審査専用のXテストアカウントを用意するか**: 今の仕様では、審査担当者は自分自身の
    Xアカウントでログインして連携する必要がある(デモ用アカウントがない)。これはApple審査で
    よくある形(SNS連携アプリの多くが審査担当者自身のアカウントでのログインを前提にしている)
    だが、確実にスムーズにしたい場合は、審査用に専用のXアカウント(ユーザー名・パスワード)を
