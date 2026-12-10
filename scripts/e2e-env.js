@@ -57,6 +57,17 @@ function readEmulatorHub() {
 }
 
 /**
+ * projectId が Emulator 専用(demo- で始まる)でなければ例外を投げる。本番の Firebase に
+ * 書き込んでしまう事故を防ぐための最後の守り(タスク 8-6f-1。「書き込み先が Emulator(demo-gokaku)
+ * 以外にならない守りを入れる」)。readEmulatorProjectId・writeSubscriptionActive・writeXLinked が使う
+ */
+function assertEmulatorProjectId(projectId) {
+  if (typeof projectId !== 'string' || !projectId.startsWith('demo-')) {
+    throw new Error(`Emulator 専用ではない projectId です(${projectId})。E2E では使いません`);
+  }
+}
+
+/**
  * シミュレータに入れる .app の中の GoogleService-Info.plist から PROJECT_ID を読む。
  * アプリが実際に使う設定で、Emulator 専用(demo- で始まる)であることを確かめる
  */
@@ -73,10 +84,150 @@ function readEmulatorProjectId(appPath) {
     throw new Error(`${plistPath} から PROJECT_ID を読めませんでした`);
   }
   // Emulator 専用(demo- で始まる)でなければ本番につながるおそれがあるため使わない
-  if (!projectId.startsWith('demo-')) {
-    throw new Error(`Emulator 専用ではない projectId です(${projectId})。E2E では使いません`);
-  }
+  assertEmulatorProjectId(projectId);
   return projectId;
+}
+
+/**
+ * Firebase Auth Emulator 専用の試験用ユーザー(タスク 8-6f-1。requirements 9「E2E のログイン」)。
+ * 本番の Firebase には存在しない・接続しない。src/app/dev-e2e-login.tsx の TEST_EMAIL/TEST_PASSWORD と
+ * 同じ値にすること(この値を変えたら両方を直す)
+ */
+const E2E_TEST_USER_EMAIL = 'dev-e2e-login@example.com';
+const E2E_TEST_USER_PASSWORD = 'dev-e2e-login-password';
+
+/** firebase.json の emulators.auth の接続先 */
+function readAuthEmulatorAddress() {
+  const auth = readEmulatorsConfig().auth ?? {};
+  if (typeof auth.host !== 'string' || typeof auth.port !== 'number') {
+    throw new Error('firebase.json に emulators.auth.host・emulators.auth.port がありません');
+  }
+  return { host: auth.host, port: auth.port };
+}
+
+/** firebase.json の emulators.firestore の接続先 */
+function readFirestoreEmulatorAddress() {
+  const firestore = readEmulatorsConfig().firestore ?? {};
+  if (typeof firestore.host !== 'string' || typeof firestore.port !== 'number') {
+    throw new Error('firebase.json に emulators.firestore.host・emulators.firestore.port がありません');
+  }
+  return { host: firestore.host, port: firestore.port };
+}
+
+/** host・port への HTTP リクエストを1回行い、レスポンスボディを JSON として返す */
+function requestJson(method, host, port, urlPath, { headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = http.request(
+      {
+        method,
+        host,
+        port,
+        path: urlPath,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(payload === undefined ? {} : { 'Content-Length': Buffer.byteLength(payload) }),
+          ...headers,
+        },
+      },
+      (res) => {
+        let responseBody = '';
+        res.on('data', (chunk) => {
+          responseBody += chunk;
+        });
+        res.on('end', () => {
+          let parsed = null;
+          try {
+            parsed = responseBody ? JSON.parse(responseBody) : null;
+          } catch {
+            parsed = null;
+          }
+          resolve({ status: res.statusCode, body: parsed, raw: responseBody });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (payload !== undefined) {
+      req.write(payload);
+    }
+    req.end();
+  });
+}
+
+/**
+ * Firebase Auth Emulator に、開発用の E2E ログイン(dev-e2e-login.tsx)が使う試験用ユーザーを用意する。
+ * すでにあれば(EMAIL_EXISTS)何もしない(E2E はいつも Emulator をまっさらな状態から起動するため、
+ * 通常は毎回新規作成になる)
+ */
+async function ensureE2ETestUser() {
+  const { host, port } = readAuthEmulatorAddress();
+  const response = await requestJson(
+    'POST',
+    host,
+    port,
+    '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=gokaku-e2e',
+    { body: { email: E2E_TEST_USER_EMAIL, password: E2E_TEST_USER_PASSWORD, returnSecureToken: false } }
+  );
+  if (response.status === 200) {
+    return;
+  }
+  const errorMessage = response.body?.error?.message;
+  if (errorMessage === 'EMAIL_EXISTS') {
+    return;
+  }
+  throw new Error(`Auth Emulator に試験用ユーザーを作成できませんでした: ${response.status} ${response.raw}`);
+}
+
+/** requirements 9・docs/manual/w15-checklist.md 4-2 と同じ「遠い先」(2100-01-01T00:00:00Z のミリ秒) */
+const FAR_FUTURE_EXPIRES_AT_MS = 4102444800000;
+
+/**
+ * Firestore Emulator の users/{uid} へ、指定したフィールドだけを書き込む(ほかの項目は変えない)。
+ * `Authorization: Bearer owner` は Firestore Emulator が管理者として扱う特別なトークンで、
+ * セキュリティルールを経由しない(アプリからの書き込みではないため)。projectId は Emulator 専用
+ * (demo- で始まる)であることを確かめてから使う
+ */
+async function patchUserFields(projectId, uid, fields) {
+  assertEmulatorProjectId(projectId);
+  const { host, port } = readFirestoreEmulatorAddress();
+  const updateMask = Object.keys(fields)
+    .map((name) => `updateMask.fieldPaths=${encodeURIComponent(name)}`)
+    .join('&');
+  const urlPath =
+    `/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/users/${encodeURIComponent(uid)}` +
+    `?${updateMask}`;
+  const response = await requestJson('PATCH', host, port, urlPath, {
+    headers: { Authorization: 'Bearer owner' },
+    body: { fields },
+  });
+  if (response.status !== 200) {
+    throw new Error(`Firestore Emulator への書き込みに失敗しました: ${response.status} ${response.raw}`);
+  }
+}
+
+/**
+ * E2E のフローから、Emulator の users/{uid} に「契約中」を書き込む(requirements 9・
+ * docs/manual/w15-checklist.md 4-2 と同じ形: subscription: {status: 'active', expiresAt: 遠い先}）
+ */
+function writeSubscriptionActive(projectId, uid) {
+  return patchUserFields(projectId, uid, {
+    subscription: {
+      mapValue: {
+        fields: {
+          status: { stringValue: 'active' },
+          expiresAt: { integerValue: String(FAR_FUTURE_EXPIRES_AT_MS) },
+        },
+      },
+    },
+  });
+}
+
+/**
+ * E2E のフローから、Emulator の users/{uid} に「X 連携済み」を書き込む(requirements 9・
+ * docs/manual/w15-checklist.md 4-3 と同じ形: xLinked: true)
+ */
+function writeXLinked(projectId, uid) {
+  return patchUserFields(projectId, uid, { xLinked: { booleanValue: true } });
 }
 
 /** 確かめるポートの一覧(Metro と、firebase.json の Emulator のポート) */
@@ -344,4 +495,9 @@ module.exports = {
   waitForEmulatorsReady,
   startMetro,
   waitForMetroReady,
+  E2E_TEST_USER_EMAIL,
+  E2E_TEST_USER_PASSWORD,
+  ensureE2ETestUser,
+  writeSubscriptionActive,
+  writeXLinked,
 };

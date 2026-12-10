@@ -48,6 +48,7 @@ const DEV_ROUTES = [
   'dev-maestro-text-probe',
   'dev-design-tokens',
   'dev-lockscreen-spike',
+  'dev-e2e-login',
 ] as const;
 
 const NORMAL_ROUTES = [

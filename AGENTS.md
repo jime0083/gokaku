@@ -204,5 +204,6 @@ manual-work.txt(手動作業)に追加
 | npm run emulators | Firebase Emulator Suite 起動 |
 | npm run test:functions | Cloud Functions のテスト(Emulator上) |
 | npm run test:rules | Firestoreセキュリティルールのテスト(Emulator上) |
+| npm run test:e2e-login | 開発用 E2E ログイン(dev-e2e-login)の試験用ユーザーで registerGoal がログインを飛ばして登録まで進むことの確認(Auth Emulator 上。jest.e2eLogin.config.js) |
 | npm run e2e | Maestro E2E。.maestro/devices.json の各シミュレータで .maestro/flows/ を実行する(事前に `npm run ios` でビルド・インストール済みであること。実行中は Metro を自動起動・終了する) |
 ※ Phase 1 で導入するまでコマンドは存在しない

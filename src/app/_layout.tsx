@@ -29,6 +29,7 @@ export default function RootLayout() {
             <Stack.Screen name="dev-maestro-text-probe" />
             <Stack.Screen name="dev-design-tokens" />
             <Stack.Screen name="dev-lockscreen-spike" />
+            <Stack.Screen name="dev-e2e-login" />
           </Stack.Protected>
         </Stack>
       </SubscriptionBoundary>

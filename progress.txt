@@ -1487,10 +1487,11 @@ Phase 8: リリース準備
     完了条件: (1) 再現する/しないを、画面ごとに根拠(Maestro の出力・階層のダンプ)付きで記録 (2) 原因の見立てと、8-6f-2 のフローの書き方への影響(point を使うべきか等) (3) 直すべきものがあれば修正タスク案
     ※完了(2026-12-10): 調査レビュー PASS。ScrollView で包んだ重ね表示(SettingsPopup・GoalEditPopup・ライセンス)は、画面に見えていない末尾のボタンが Maestro の階層に出ない(dev-license-probe で再現)。スクロールしない重ね表示は押せる。8-6f-2 では末尾のボタンを scrollUntilVisible で画面に入れてから押す。コードの修正は不要の見込み。元の症状(COMPLETED なのに変化なし)は未再現で、8-6f-2 で確かめる
 
-[ ] 8-6f-1 開発用の E2E ログイン(requirements 9 の 2026-12-10 決定)  【セキュリティ確認】
+[x] 8-6f-1 開発用の E2E ログイン(requirements 9 の 2026-12-10 決定)  【セキュリティ確認】
     ※開始前確認: なし
     内容: 開発ビルドだけの画面(dev-* の決まりどおり Stack.Protected guard={__DEV__}・release-routes のテスト)で、Firebase Auth Emulator に接続しているときだけ、試験用ユーザー(E2E の実行のたびに scripts/e2e.js が Emulator に作る。本番の Firebase には作らない)でログインする。Emulator に接続していないとき・本番のビルドでは何もしない。E2E のフローから Emulator に「契約中」「X 連携済み」を書き込む手段(scripts/e2e.js や Maestro の runScript から Emulator の REST に管理者として書く等)も用意する
     完了条件: (1) 開発ビルド・Emulator 接続時だけログインでき、それ以外では何もしないテスト (2) 本番のビルドで画面に届かないこと(release-routes のテスト) (3) 試験用ユーザーの資格情報が本番の設定・バンドルに入らないこと (4) ログイン後に「OK、登録する」がログインを飛ばして登録まで進むことを Emulator で確かめるテスト (5) npm test・test:functions(使うなら)・typecheck・lint
+    ※完了(2026-12-10): review・security PASS。dev-e2e-login(開発ビルド・Emulator 接続時だけ固定の試験用ユーザーでメール・パスワードのログイン)、scripts/e2e-env.js に試験用ユーザーの作成と Emulator への「契約中」「X 連携済み」の書き込み(demo- の projectId と firebase.json の 127.0.0.1 だけに向く)。npm run test:e2e-login を新設(CLAUDE.md に追記)。申し送り: 本番の Firebase でメール/パスワードのログインを無効にしておく(W17)
 
 [ ] 8-6f-2 「登録 → 課金/ホーム」と「タイマー」の E2E フロー
     ※開始前確認: 8-6f-0・8-6f-1 完了

@@ -401,6 +401,12 @@ async function main() {
     console.log('Firebase Emulator の準備ができました');
 
     throwIfInterrupted();
+    // dev-e2e-login.tsx(8-6f-1。requirements 9「E2E のログイン」)が使う試験用ユーザーを、
+    // Emulator 専用(本番の Firebase には作らない)で毎回用意する
+    await env.ensureE2ETestUser();
+    console.log('開発用 E2E ログインの試験用ユーザーを Auth Emulator に用意しました');
+
+    throwIfInterrupted();
     console.log('Metro(開発サーバー)を起動しています...');
     owned.metro = env.startMetro(METRO_PORT);
     await env.waitForMetroReady(owned.metro, METRO_PORT, METRO_READY_TIMEOUT_MS);
