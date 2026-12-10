@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プライバシーポリシー | 合格ウォッチ</title>
+<style>
+  :root {
+    --primary: #2563EB;
+    --primary-pressed: #1D4ED8;
+    --bg: #FFFFFF;
+    --surface: #F3F5F8;
+    --text: #111827;
+    --text-secondary: #6B7280;
+    --border: #E5E7EB;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    line-height: 1.8;
+    -webkit-text-size-adjust: 100%;
+  }
+  header.hero {
+    background: var(--primary);
+    color: #FFFFFF;
+    padding: 32px 20px;
+  }
+  header.hero h1 {
+    margin: 0;
+    font-size: 1.4rem;
+  }
+  header.hero p {
+    margin: 8px 0 0;
+    font-size: 0.9rem;
+    opacity: 0.9;
+  }
+  .page {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 24px 20px 48px;
+  }
+  h2 {
+    font-size: 1.05rem;
+    color: var(--primary);
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 6px;
+    margin-top: 2.2rem;
+  }
+  h3 {
+    font-size: 0.98rem;
+    color: var(--text);
+    margin-top: 1.4rem;
+  }
+  p, li {
+    font-size: 0.95rem;
+  }
+  ol, ul {
+    padding-left: 1.3rem;
+  }
+  a {
+    color: var(--primary);
+  }
+  nav.page-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 24px 0;
+  }
+  nav.page-links a {
+    text-decoration: none;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.88rem;
+    color: var(--primary-pressed);
+    background: var(--surface);
+  }
+  .box {
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin: 12px 0;
+  }
+  .meta {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+  }
+  footer {
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+  }
+</style>
+</head>
+<body>
+  <header class="hero">
+    <h1>合格ウォッチ プライバシーポリシー</h1>
+    <p>このページは「合格ウォッチ」が取得する情報とその取扱いについて説明するものです。</p>
+  </header>
+
+  <div class="page">
+    <nav class="page-links" aria-label="関連ページ">
+      <a href="./terms-of-service.html">利用規約</a>
+      <a href="./contact.html">お問い合わせ</a>
+    </nav>
+
+    <p>
+      本ポリシーは、「合格ウォッチ」(以下「本サービス」)が取得する利用者の情報と、その取扱いについて説明するものです。
+    </p>
+
+    <h2>1. 取得する情報</h2>
+
+    <h3>(1) ログインに関する情報</h3>
+    <p>
+      本サービスのログインには、Googleアカウントまたは Apple ID(Sign in with Apple)を使用します。
+      Firebase Authentication を通じて、メールアドレスおよびログインを識別するためのID(ユーザーID)を取得します。
+      Apple の「メールを非公開」機能を利用した場合は、Apple が発行する中継用のメールアドレスを取得します。
+    </p>
+
+    <h3>(2) 目標・勉強の記録に関する情報</h3>
+    <p>
+      設定した目標(受験・資格の種類、志望大学・資格名、試験日、1日あたりの最低・努力目標勉強時間、偏差値・科目数等)、
+      アプリ内タイマーで計測した勉強の開始・終了時刻、および日々の達成判定の結果を取得・保存します。
+    </p>
+
+    <h3>(3) X(旧Twitter)連携に関する情報</h3>
+    <p>
+      利用者がX連携を許可した場合、連携したXアカウントのユーザーID・ユーザー名・プロフィール画像のURLを取得します。
+      また、Xへの投稿に使うアクセストークン・リフレッシュトークンを、暗号化したうえでサーバーに保存します。
+      これらのトークンは、1日の最低勉強時間に届かなかった日の翌日0:00に、利用者が自動投稿の設定をONにしている場合に限り、
+      Xへの自動投稿のために使用します。自動投稿の許可(ON/OFF)はアプリ内の設定からいつでも変更でき、連携の解除もできます。
+    </p>
+
+    <h3>(4) 端末を識別するための情報(デバイストークン)</h3>
+    <p>
+      ロック画面・コントロールセンターからの操作(計測の開始・停止・確認への応答)をアプリを開かずに記録するため、
+      サーバーが端末ごとの専用トークンを発行します。トークン自体は端末のKeychain(App Group共有領域)に保存し、
+      サーバー側にはハッシュ化した値と有効期限(発行から30日)のみを保存します。ログアウト・アカウント削除、
+      または別の端末での新たなログインにより、古いトークンは無効になります。
+    </p>
+
+    <h3>(5) 課金(App Store)の状態に関する情報</h3>
+    <p>
+      本サービスの有料プランの購入状況を確認するため、Apple App Store Server API を通じて、
+      取引ID・製品ID・有効期限・購入環境(本番/テスト)等の情報を取得・保存します。
+      クレジットカード番号等の決済情報自体は取得しません(決済はAppleが管理します)。
+    </p>
+
+    <h3>(6) 通知に関する情報</h3>
+    <p>
+      「勉強中？」の確認のための通知は、端末内でスケジュールされるローカル通知であり、通知の内容そのものをサーバーへ送信することはありません。
+      通知の許可状態(許可/未許可)は端末のOSが管理します。
+    </p>
+
+    <h3>(7) 端末内に一時的に保存する情報</h3>
+    <p>
+      計測中の勉強時間、サーバーへの送信が完了していない記録、オンボーディングで入力中の目標の内容等を、
+      サーバーへの送信・登録が完了するまでの間、アプリ内(端末内)に一時的に保存します。
+    </p>
+
+    <h2>2. 利用目的</h2>
+    <p>取得した情報は、次の目的のために利用します。</p>
+    <ul>
+      <li>本サービスの提供(目標の管理、勉強時間の記録・集計、達成判定)</li>
+      <li>設定に基づくX(旧Twitter)への自動投稿</li>
+      <li>有料プランの契約状態の確認・管理</li>
+      <li>ロック画面・通知からの操作の反映</li>
+      <li>不正利用の防止、本サービスの維持・改善</li>
+      <li>お問い合わせへの対応</li>
+    </ul>
+
+    <h2>3. 利用する外部のサービス</h2>
+    <p>本サービスは、次の外部のサービスを利用して情報を処理・保存します。</p>
+    <ul>
+      <li>Firebase / Google Cloud Platform(Google LLC): ログイン認証、データの保存、サーバー側の処理</li>
+      <li>Apple Inc.: Sign in with Apple によるログイン、App Store Server API による購入情報の確認、通知の仕組み</li>
+      <li>X Corp.: X API を通じたアカウント連携・自動投稿</li>
+    </ul>
+    <p>各社における情報の取扱いは、各社が定めるプライバシーポリシーにも従います。</p>
+
+    <h2>4. 保存場所・保存期間</h2>
+    <p>
+      サーバーに保存する情報は、Firebase(Google Cloud Platform)の東京リージョン(asia-northeast1)で処理・保存します。
+      情報は、利用者がアカウントを削除するまで保存します。
+    </p>
+
+    <h2>5. アカウント削除で消去される情報</h2>
+    <p>アプリ内の「アカウント削除」を行うと、次の情報を消去します。</p>
+    <div class="box">
+      <ul>
+        <li>Firebase Authentication のログイン情報</li>
+        <li>目標・勉強の記録・判定結果・設定等、サーバーに保存されたすべてのデータ</li>
+        <li>
+          X連携のトークン(削除前にXのサーバー側でも失効させる操作を行います。この失効操作が何らかの理由で失敗した場合も、
+          サーバー側に保存していたトークン自体は削除します)
+        </li>
+        <li>端末(アプリ)内に保存していた記録・入力中の内容・デバイストークン</li>
+      </ul>
+    </div>
+    <p>
+      なお、アカウント削除は本サービス側の情報を消去するものであり、Apple の有料プラン(定期購入)の自動更新は停止しません。
+      自動更新を止める場合は、App Store のサブスクリプション管理画面での解約が別途必要です。
+    </p>
+
+    <h2>6. 第三者への提供</h2>
+    <p>
+      本ポリシーの「3. 利用する外部のサービス」に記載した各社への提供を除き、取得した情報を第三者へ提供することはありません。
+      X連携を許可し、自動投稿が行われた場合、投稿されたXアカウントのユーザー名や投稿内容は、X上で一般に公開される情報としてX利用者に表示されます。
+      これはXのサービス上の挙動であり、X Corp. のプライバシーポリシーにも従います。
+    </p>
+
+    <h2>7. お問い合わせ</h2>
+    <p>
+      本ポリシーに関するお問い合わせ、および情報の開示・削除等に関するご相談は、下記の問い合わせ先までご連絡ください。
+    </p>
+    <p>メールアドレス: <a href="mailto:akito14140099@gmail.com">akito14140099@gmail.com</a></p>
+
+    <h2>8. 本ポリシーの変更</h2>
+    <p>本ポリシーの内容は、必要に応じて変更することがあります。変更後の内容は、本ページに掲示した時点から効力を生じます。</p>
+
+    <footer>
+      <p class="meta">最終更新日: 2026年12月11日</p>
+      <nav class="page-links" aria-label="関連ページ">
+        <a href="./terms-of-service.html">利用規約</a>
+        <a href="./contact.html">お問い合わせ</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>
