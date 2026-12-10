@@ -1475,7 +1475,7 @@ Phase 8: リリース準備
     完了条件: (1) npm run test:swift の後に gokaku-shared-tests.* のファイルが残らない (2) ほかのファイル(本番の識別子を含む)を消さないことを、消す対象の条件で確認 (3) テストが失敗したときも終了コードが失敗のまま (4) npm test・typecheck・lint が通る
     ※完了(2026-11-19): レビュー PASS。scripts/cleanup-swift-test-prefs.js(~/Library/Preferences 直下の gokaku-shared-tests.*.plist だけを5秒×6回消す。サブフォルダ・シンボリックリンクは対象外)、test:swift は終了コードを保ったまま後片付け。2回の実行とも直後・35秒後に残存0。test:swift は約30秒長くなる
 
-[ ] 8-6f Phase 5・6 の E2E(problem P-170)
+[x] 8-6f Phase 5・6 の E2E(problem P-170)
     ※開始前確認: P-151(Phase 7 の E2E が起動しない)の原因が分かっていること
     内容: タイマーの開始・停止、ホーム・目標編集・アカウント管理の正常系を Maestro で流す(正常系は2機種、エラー系は iPhone SE)。ロック画面の操作で Maestro から動かせないものは、手動確認の手順として残す
     完了条件: (1) 正常系が2機種で PASS (2) エラー系が iPhone SE で PASS (3) 自動化できなかった項目と理由を記録
@@ -1507,10 +1507,11 @@ Phase 8: リリース準備
     完了条件: (1) 止めた直後(送信前)にホームの積み上げが増えるテスト (2) 送信が終わったあとも二重に数えないテスト (3) 圏外で送れないときも端末の分が足されるテスト、他のアカウント・前の目標の記録は足さないテスト (4) E2E(2機種)で止めてすぐのホームの値を確かめて PASS (5) npm test・typecheck・lint
     ※完了(2026-12-11): review PASS。fetchHomeData が、停止が送信待ちの sessionId について端末の記録でサーバーの値を置き換え・なければ足す(本人・stopAt 確定のものだけ。goalId は今の目標。目標の切り替えは送信待ちが空のときだけという 6-3a の決まりに頼る)。E2E の背面→前面のひと手間を外し、2機種で止めてすぐホームで増えることを確認。申し送り: ロック画面で止めた計測は足さない(P-215)、timerHomeIntegration の画面テストが作り物でつないでいる(P-216 → 8-6f-4)
 
-[ ] 8-6f-4 「止めてすぐホームのタブへ」の画面テストを本物のつなぎ方にする(problem P-216)
+[x] 8-6f-4 「止めてすぐホームのタブへ」の画面テストを本物のつなぎ方にする(problem P-216)
     ※開始前確認: 8-6f-3 完了
     内容: src/app/__tests__/timerHomeIntegration.test.tsx は homeDataRepository と studyEventSender を丸ごと作り物にしていて、8-6f-3 の足し算(実物の studyEventQueue・storage・homeDataRepository)を通らない。Firestore の SDK と送信の口だけを作り物にし、タイマーで止める → すぐホームのタブ → 積み上げが増えている、を本物のつなぎ方(CLAUDE.md)で確かめる形に直す
     完了条件: (1) 8-6f-3 の足し算を外すと落ちるテストになっていること(一時的に戻して確かめる) (2) 送信が終わった後に二重に数えないことも画面で確かめる (3) npm test・typecheck・lint
+    ※完了(2026-12-11): review PASS。timerHomeIntegration.test.tsx を、Firestore の SDK と送信の口だけ作り物にして実物の homeDataRepository・studyEventSender・studyEventQueue・storage を通す形に直した。足し算を外すと「0時間4分」で落ちることを確認。送信後の二重の数えもないことを確認。これで 8-6f(8-6f-0〜8-6f-4)完了
 
 [x] 8-6g-1 0:00 判定の失敗一覧を残す(problem P-173・requirements 3-3)  【セキュリティ確認】
     内容: runDailyJudgements でユーザーの判定に失敗したら、judgementFailures/{uid}_{date} に uid・date・reason(固定の種類。本文・個人情報を含めない)・attempts・lastFailedAt・status=pending を保存する(同じ日の再失敗は attempts を増やす)。Firestore ルールでアプリからの読み書きを一切拒否する。既存の判定・件数の集計は変えない
