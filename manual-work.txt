@@ -141,9 +141,11 @@ Work 10: App Store 審査への提出
 =====================================
 [ ] 状態: 未着手
 内容:
-  1. Phase 8-4 で Claude が用意するスクリーンショット・説明文・審査用メモを確認する
+  1. Phase 8-4 で Claude が用意する説明文・審査用メモを確認する(スクリーンショットはユーザーが W12 の画像で作る。2026-12-10)
   2. TestFlight で実機の動作を確認する(ロック画面の開始/停止、課金、X連携)
   3. App Store Connect から審査に提出する(提出前に「価格および配信状況」でアプリの配信国を日本のみにする。requirements 1。2026-11-18 追記)
+  4. (2026-12-11 追加)App Review Information の Sign-In Information 欄に、用意済みの審査用 X テストアカウントの ID・パスワードを入れる(チャット・リポジトリには書かない)。Notes 欄には docs/review/app-review-notes.md の英語の文を貼る
+  5. (2026-12-11 追加)説明文・キーワード・サポート URL・プライバシー URL・App のプライバシーは docs/review/app-store-listing.md・app-store-connect-checklist.md のとおり入れる(App のプライバシーで X のプロフィール画像の URL は申告しない。2026-12-11 ユーザー決定)
 最終ライン: Phase 8-4 完了後
 
 =====================================
