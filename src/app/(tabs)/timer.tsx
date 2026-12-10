@@ -69,7 +69,7 @@ export default function TimerScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {showNotificationPermissionNotice ? (
         <Text testID="timer-notification-permission-notice" style={styles.permissionNoticeText}>
-          通知がオフのため、アプリを閉じていると計測開始から60分で計測が止まります。設定アプリで通知を許可してください
+          通知がオフのため、アプリを閉じていると計測開始から120分で計測が止まります。設定アプリで通知を許可してください
         </Text>
       ) : null}
       {autoStopNotice ? (

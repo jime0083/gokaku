@@ -57,7 +57,7 @@ export type TimerSessionState = {
   start: () => Promise<void>;
   stop: () => Promise<void>;
   /**
-   * 「勉強中？」確認への応答待ち(60分ごと。requirements 3-2, 2026-10-10 追記)。
+   * 「勉強中？」確認への応答待ち(120分ごと。requirements 3-2, 2026-10-10 追記)。
    * true の間、どのタブでも画面の上に「勉強中？」を重ねて表示する(src/features/timer/StudyCheckOverlay.tsx)
    */
   pendingCheck: boolean;
@@ -88,7 +88,7 @@ function toCheckedSession(session: LocalStudySession): CheckedStudySession {
  * (requirements 3-2「予約の状態を、計測中のセッションに合わせて直す」)
  *
  * 間隔・応答期限は getStudyCheckTiming で決める(5-3e-2: 開発ビルドで短い値に切り替えている場合はその値。
- * 本番ビルドは常に shared の既定値=60分・10分)
+ * 本番ビルドは常に shared の既定値=120分・10分)
  */
 async function syncScheduledNotification(
   activeSession: LocalStudySession | null,
@@ -377,7 +377,7 @@ export function useTimerSession(): TimerSessionState {
     });
   }, [storedActive, tick]);
 
-  // 5-3e-2: 開発ビルドで短い間隔に切り替えている場合はその値を使う(本番ビルドは常に60分・10分)
+  // 5-3e-2: 開発ビルドで短い間隔に切り替えている場合はその値を使う(本番ビルドは常に120分・10分)
   const { intervalMs: checkIntervalMs, responseWindowMs: checkResponseWindowMs } = getStudyCheckTiming();
   const effectiveEnd = storedActive
     ? resolveSessionEnd(toCheckedSession(storedActive), tick, checkIntervalMs, checkResponseWindowMs)

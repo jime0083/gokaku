@@ -3,6 +3,8 @@ import * as Notifications from 'expo-notifications';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { AppState } from 'react-native';
 
+import { STUDY_CHECK_INTERVAL_MS, STUDY_CHECK_RESPONSE_WINDOW_MS } from '@shared/index';
+
 import { startLocalSession } from '@/features/timer/storage';
 import { getCurrentUid } from '@/config/firebase';
 
@@ -112,8 +114,8 @@ async function renderTimerRouter(initialUrl = '/timer'): Promise<void> {
   });
 }
 
-/** 60分ごとの確認時刻(開始 + k × 60分) */
-const checkAt = (startAt: number, k: number): number => startAt + k * 60 * 60_000;
+/** 確認時刻(開始 + k × 120分。2026-12-09 に60分から変更。3-14) */
+const checkAt = (startAt: number, k: number): number => startAt + k * STUDY_CHECK_INTERVAL_MS;
 
 /**
  * AppState の 'change' イベントに登録された全てのハンドラに state を渡して呼ぶ。
@@ -316,7 +318,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
   });
 
   describe('「勉強中？」確認(5-2b。requirements 3-2, 2026-10-10 追記)', () => {
-    it('応答あり: 60分で確認が出る → 「勉強中」を押すと確認が消え、計測が続き、confirm が送られる', async () => {
+    it('応答あり: 120分で確認が出る → 「勉強中」を押すと確認が消え、計測が続き、confirm が送られる', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
       await renderTimerRouter();
@@ -326,7 +328,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(60 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS);
       });
 
       await waitFor(() => screen.getByTestId('study-check-overlay'));
@@ -341,7 +343,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       );
     });
 
-    it('応答なし: 70分を過ぎると確認の時刻(60分)で止まり、今日の勉強時間が60分になり、お知らせが一度だけ出る', async () => {
+    it('応答なし: 130分を過ぎると確認の時刻(120分)で止まり、今日の勉強時間が120分になり、お知らせが一度だけ出る', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
       await renderTimerRouter();
@@ -351,16 +353,16 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(71 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS + STUDY_CHECK_RESPONSE_WINDOW_MS + 60 * 1000);
       });
 
       await waitFor(() => expect(screen.queryByTestId('timer-status-text')).toBeNull());
       expect(screen.queryByTestId('study-check-overlay')).toBeNull();
-      expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 1時間0分');
+      expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 2時間0分');
 
       await waitFor(() => screen.getByTestId('timer-auto-stop-notice'));
       expect(screen.getByTestId('timer-auto-stop-notice-text').props.children).toBe(
-        '「勉強中？」に応答がなかったため、11時00分で計測を停止しました',
+        '「勉強中？」に応答がなかったため、12時00分で計測を停止しました',
       );
       expect(mockEnqueueAndSendStudyEvent).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'stop', clientTimeMs: checkAt(startAt, 1) }),
@@ -377,7 +379,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       expect(screen.queryByTestId('timer-auto-stop-notice')).toBeNull();
     });
 
-    it('OFF: 70分を過ぎても確認は出ず、自動停止もしない', async () => {
+    it('OFF: 130分を過ぎても確認は出ず、自動停止もしない', async () => {
       mockFetchCheckEnabled.mockResolvedValue(false);
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
@@ -388,7 +390,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(71 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS + STUDY_CHECK_RESPONSE_WINDOW_MS + 60 * 1000);
       });
 
       expect(screen.queryByTestId('study-check-overlay')).toBeNull();
@@ -406,7 +408,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(60 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS);
       });
       await waitFor(() => screen.getByTestId('study-check-overlay'));
 
@@ -419,7 +421,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
 
-      jest.setSystemTime(startAt + 65 * 60 * 1000); // 確認時刻(60分)〜期限(70分)の間
+      jest.setSystemTime(startAt + STUDY_CHECK_INTERVAL_MS + 5 * 60 * 1000); // 確認時刻(120分)〜期限(130分)の間
       await renderTimerRouter();
 
       await waitFor(() => screen.getByTestId('study-check-overlay'));
@@ -430,12 +432,13 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
 
-      jest.setSystemTime(startAt + 75 * 60 * 1000); // 確認時刻(60分)の期限(70分)を過ぎている
+      // 確認時刻(120分)の期限(130分)を過ぎている
+      jest.setSystemTime(startAt + STUDY_CHECK_INTERVAL_MS + STUDY_CHECK_RESPONSE_WINDOW_MS + 5 * 60 * 1000);
       await renderTimerRouter();
 
       await waitFor(() => expect(screen.queryByTestId('timer-status-text')).toBeNull());
       await waitFor(() => screen.getByTestId('timer-auto-stop-notice'));
-      expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 1時間0分');
+      expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 2時間0分');
     });
 
     it('AppState が active になったとき、無応答の判定をやり直して自動停止し、送信待ちの列を再送する', async () => {
@@ -449,9 +452,9 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
       mockFlushStudyEventQueue.mockClear();
 
-      // タイマー(setInterval)を進めず、応答期限(70分)を過ぎた時刻まで一気に進める
+      // タイマー(setInterval)を進めず、応答期限(130分)を過ぎた時刻まで一気に進める
       // (バックグラウンドで時間が過ぎ、前面に戻ったときの状況を再現する)
-      jest.setSystemTime(startAt + 75 * 60 * 1000);
+      jest.setSystemTime(startAt + STUDY_CHECK_INTERVAL_MS + STUDY_CHECK_RESPONSE_WINDOW_MS + 5 * 60 * 1000);
       await act(async () => {
         triggerAppStateChange('active');
       });
@@ -479,7 +482,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'granted', granted: true });
     });
 
-    it('開始すると確認の時刻(60分後)にローカル通知を予約する', async () => {
+    it('開始すると確認の時刻(120分後)にローカル通知を予約する', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
       await renderTimerRouter();
@@ -491,7 +494,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
         expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
           expect.objectContaining({
             identifier: STUDY_CHECK_NOTIFICATION_IDENTIFIER,
-            trigger: { type: 'timeInterval', seconds: 60 * 60 },
+            trigger: { type: 'timeInterval', seconds: STUDY_CHECK_INTERVAL_MS / 1000 },
           }),
         ),
       );
@@ -601,7 +604,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       );
     });
 
-    it('アプリ内の確認に応答すると、予約を取り消して次の確認(120分後)を予約する', async () => {
+    it('アプリ内の確認に応答すると、予約を取り消して次の確認(開始から240分後)を予約する', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
       await renderTimerRouter();
@@ -611,7 +614,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(60 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS);
       });
       await waitFor(() => screen.getByTestId('study-check-overlay'));
       (Notifications.cancelScheduledNotificationAsync as jest.Mock).mockClear();
@@ -624,10 +627,11 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
           STUDY_CHECK_NOTIFICATION_IDENTIFIER,
         ),
       );
+      // 今(1回目の確認時刻)から2回目の確認時刻までは1間隔(120分)
       expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           identifier: STUDY_CHECK_NOTIFICATION_IDENTIFIER,
-          trigger: { type: 'timeInterval', seconds: 60 * 60 },
+          trigger: { type: 'timeInterval', seconds: STUDY_CHECK_INTERVAL_MS / 1000 },
         }),
       );
     });
@@ -658,7 +662,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(60 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS);
       });
       await waitFor(() => screen.getByTestId('study-check-overlay'));
 
@@ -677,7 +681,9 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       );
       await waitFor(() =>
         expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ trigger: { type: 'timeInterval', seconds: 60 * 60 } }),
+          expect.objectContaining({
+            trigger: { type: 'timeInterval', seconds: STUDY_CHECK_INTERVAL_MS / 1000 },
+          }),
         ),
       );
     });
@@ -685,7 +691,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
     it('起動時に、通知のアクション「勉強中」への最後の応答があれば confirm として扱う(getLastNotificationResponse)', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
-      const respondedAt = startAt + 65 * 60 * 1000; // 1回目の確認(60分)〜期限(70分)の間
+      const respondedAt = startAt + STUDY_CHECK_INTERVAL_MS + 5 * 60 * 1000; // 1回目の確認(120分)〜期限(130分)の間
       jest.setSystemTime(respondedAt);
       (Notifications.getLastNotificationResponse as jest.Mock).mockReturnValueOnce(
         makeStudyCheckResponse(respondedAt),
@@ -706,7 +712,8 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
     it('応答期限を過ぎてから届いた通知の応答は無視し、すでに無応答として自動停止する', async () => {
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       await startLocalSession(startAt, 'seeded-session', true, TIMER_TEST_UID);
-      const lateRespondedAt = startAt + 75 * 60 * 1000; // 1回目の確認(60分)の期限(70分)を過ぎている
+      // 1回目の確認(120分)の期限(130分)を過ぎている
+      const lateRespondedAt = startAt + STUDY_CHECK_INTERVAL_MS + STUDY_CHECK_RESPONSE_WINDOW_MS + 5 * 60 * 1000;
       jest.setSystemTime(lateRespondedAt);
       (Notifications.getLastNotificationResponse as jest.Mock).mockReturnValueOnce(
         makeStudyCheckResponse(lateRespondedAt),
@@ -733,7 +740,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
       await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
       expect(screen.getByTestId('timer-notification-permission-notice').props.children).toBe(
-        '通知がオフのため、アプリを閉じていると計測開始から60分で計測が止まります。設定アプリで通知を許可してください',
+        '通知がオフのため、アプリを閉じていると計測開始から120分で計測が止まります。設定アプリで通知を許可してください',
       );
     });
 
@@ -802,7 +809,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
       await act(async () => {
-        jest.advanceTimersByTime(60 * 60 * 1000);
+        jest.advanceTimersByTime(STUDY_CHECK_INTERVAL_MS);
       });
       await waitFor(() => screen.getByTestId('study-check-overlay'));
 

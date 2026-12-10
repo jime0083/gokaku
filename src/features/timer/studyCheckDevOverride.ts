@@ -2,7 +2,7 @@
  * 開発ビルドだけで「勉強中？」確認の間隔・応答期限を短くする仕組み(5-3e-2。problem P-011 (3))。
  *
  * - 本番ビルド(__DEV__ が false)では一切動かない。isDev が false のときは必ず shared の既定値
- *   (STUDY_CHECK_INTERVAL_MS・STUDY_CHECK_RESPONSE_WINDOW_MS=60分・10分)を返し、ネイティブ(App Group)
+ *   (STUDY_CHECK_INTERVAL_MS・STUDY_CHECK_RESPONSE_WINDOW_MS=120分・10分)を返し、ネイティブ(App Group)
  *   には一切触れない
  * - 開発ビルドでは、開発用の画面(src/app/dev-lockscreen-spike.tsx)の操作で設定を App Group に書く。
  *   アプリ(このファイル)と、ロック画面から開始したときの通知の予約
@@ -61,7 +61,7 @@ function isValidOverride(value: { intervalMs: number; responseWindowMs: number }
 
 /**
  * 実際に使う「勉強中？」確認の間隔・応答期限。
- * isDev が false(本番ビルド)のときは必ず shared の既定値(60分・10分)。
+ * isDev が false(本番ビルド)のときは必ず shared の既定値(120分・10分)。
  * 開発ビルドで上書き設定が無い・読めない・形が不正な場合も既定値
  */
 export function getStudyCheckTiming(isDev: boolean = __DEV__): StudyCheckTiming {
@@ -81,7 +81,7 @@ export function getStudyCheckTiming(isDev: boolean = __DEV__): StudyCheckTiming 
 
 /**
  * 開発用の画面(dev-lockscreen-spike)から呼ぶ。enabled=true で開発用の短い値(2分・1分)に切り替え、
- * false で本番の値(60分・10分)に戻す。isDev が false(本番ビルド)のときは何もしない
+ * false で本番の値(120分・10分)に戻す。isDev が false(本番ビルド)のときは何もしない
  */
 export function setStudyCheckDevOverrideEnabled(enabled: boolean, isDev: boolean = __DEV__): void {
   if (!isDev) {

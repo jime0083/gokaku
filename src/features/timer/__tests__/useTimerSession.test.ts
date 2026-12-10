@@ -33,8 +33,9 @@ jest.mock('../lockscreenSync', () => ({
   reconcileWithLockscreen: jest.fn(async (sessions: unknown) => ({ sessions, changed: false })),
   rememberCheckEnabledSetting: jest.fn(),
 }));
+// 本番の間隔(120分・10分。2026-12-09 に60分から変更。3-14)
 jest.mock('../studyCheckDevOverride', () => ({
-  getStudyCheckTiming: () => ({ intervalMs: 60 * 60_000, responseWindowMs: 10 * 60_000 }),
+  getStudyCheckTiming: () => ({ intervalMs: 120 * 60_000, responseWindowMs: 10 * 60_000 }),
 }));
 jest.mock('../studyCheckNotifications', () => ({
   addStudyCheckConfirmListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -149,18 +150,18 @@ it('legacy(uidの無い)計測中セッションは停止操作の対象にな�
 
 it('確認eventは元sessionのUIDを保持する', async () => {
   await startLocalSession(START_AT, 'seed', true, 'user-a');
-  jest.setSystemTime(START_AT + 65 * 60_000);
+  jest.setSystemTime(START_AT + 125 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   await act(async () => { await hook.result.current.confirm(); });
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
-    sessionId: 'seed', action: 'confirm', clientTimeMs: START_AT + 65 * 60_000, uid: 'user-a',
+    sessionId: 'seed', action: 'confirm', clientTimeMs: START_AT + 125 * 60_000, uid: 'user-a',
   });
 });
 
 it('legacy(uidの無い)計測中セッションは確認操作の対象にならない(problem P-179)', async () => {
   await startLocalSession(START_AT, 'seed', true);
-  jest.setSystemTime(START_AT + 65 * 60_000);
+  jest.setSystemTime(START_AT + 125 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   expect(hook.result.current.pendingCheck).toBe(false);
@@ -171,21 +172,21 @@ it('legacy(uidの無い)計測中セッションは確認操作の対象にな�
 
 it('自動停止event/noticeは元sessionのUIDを保持する', async () => {
   await startLocalSession(START_AT, 'seed', true, 'user-a');
-  jest.setSystemTime(START_AT + 71 * 60_000);
+  jest.setSystemTime(START_AT + 131 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
-  const expected = { stoppedAt: START_AT + 60 * 60_000, uid: 'user-a' };
+  const expected = { stoppedAt: START_AT + 120 * 60_000, uid: 'user-a' };
   expect(hook.result.current.autoStopNotice).toEqual(expected);
   expect(await loadAutoStopNotice()).toEqual(expected);
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
-    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + 60 * 60_000, uid: 'user-a',
+    sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + 120 * 60_000, uid: 'user-a',
   });
 });
 
 it('legacy(uidの無い)計測中セッションは自動停止の対象にならない(problem P-179)', async () => {
   await startLocalSession(START_AT, 'seed', true);
-  jest.setSystemTime(START_AT + 71 * 60_000);
+  jest.setSystemTime(START_AT + 131 * 60_000);
   mockGetCurrentUid.mockReturnValue('user-a');
   const hook = await openHook();
   expect(hook.result.current.autoStopNotice).toBeNull();
@@ -220,7 +221,7 @@ it('確認通知は元sessionのUIDのみを使う', async () => {
   mockGetCurrentUid.mockReturnValue('user-a');
   await openHook();
   await waitFor(() => expect(mockScheduleNotification).toHaveBeenCalledWith(
-    START_AT + 60 * 60_000, 'user-a',
+    START_AT + 120 * 60_000, 'user-a',
   ));
   expect((await loadLocalSessions())[0]?.uid).toBe('user-a');
 });
@@ -246,7 +247,7 @@ describe('normal producer gate', () => {
     if (operation !== 'start') {
       await startLocalSession(START_AT, 'seed', operation === 'confirm', 'user-a');
     }
-    if (operation === 'confirm') jest.setSystemTime(START_AT + 65 * 60_000);
+    if (operation === 'confirm') jest.setSystemTime(START_AT + 125 * 60_000);
     return openHook();
   }
 
@@ -269,7 +270,7 @@ describe('normal producer gate', () => {
         if (operation === 'confirm') expect(hook.result.current.pendingCheck).toBe(false);
         if (operation === 'start' || operation === 'confirm') {
           expect(mockScheduleNotification).toHaveBeenCalledWith(
-            START_AT + (operation === 'start' ? 60 : 120) * 60_000, 'user-a',
+            START_AT + (operation === 'start' ? 120 : 240) * 60_000, 'user-a',
           );
         } else {
           const notifications = jest.requireMock('../studyCheckNotifications');
@@ -409,7 +410,7 @@ describe('P077 public ownership', () => {
     'known owner mismatch rejects %s before every mutation effect',
     async (operation) => {
       await startLocalSession(START_AT, 'owned-a', operation === 'confirm', 'user-a');
-      if (operation === 'confirm') jest.setSystemTime(START_AT + 65 * 60_000);
+      if (operation === 'confirm') jest.setSystemTime(START_AT + 125 * 60_000);
       const hook = await openHook();
       await finishStartup();
       const before = await loadLocalSessions();
@@ -444,7 +445,7 @@ describe('P077 public ownership', () => {
     'legacy %s is ignored regardless of the logged-in account (problem P-179)',
     async (operation) => {
       await startLocalSession(START_AT, 'legacy', operation === 'confirm');
-      if (operation === 'confirm') jest.setSystemTime(START_AT + 65 * 60_000);
+      if (operation === 'confirm') jest.setSystemTime(START_AT + 125 * 60_000);
       const hook = await openHook();
       await finishStartup();
       mockGetCurrentUid.mockReturnValue('user-b');
@@ -579,7 +580,7 @@ describe('background timer gate', () => {
     { mode: 'listener', uid: 'user-a' },
   ] as const)('$mode confirmation preserves owner $uid and holds its lease', async ({ mode, uid }) => {
     await startLocalSession(START_AT, 'confirm-seed', true, uid);
-    jest.setSystemTime(START_AT + 65 * 60_000);
+    jest.setSystemTime(START_AT + 125 * 60_000);
     const hold = deferred();
     let hook;
     if (mode === 'launch') {
@@ -601,13 +602,13 @@ describe('background timer gate', () => {
       const [event, lease] = mockEnqueue.mock.calls[0];
       expect(event).toEqual({
         sessionId: 'confirm-seed', action: 'confirm',
-        clientTimeMs: START_AT + 65 * 60_000, uid,
+        clientTimeMs: START_AT + 125 * 60_000, uid,
       });
       expect((await loadLocalSessions())[0]?.uid).toBe(uid);
       expect(lease).toBeDefined();
       if (mode === 'launch') expect(mockFlush.mock.calls[0][0]).toBe(lease);
       expect(hook.result.current.pendingCheck).toBe(false);
-      expect(mockScheduleNotification).toHaveBeenCalledWith(START_AT + 120 * 60_000, uid);
+      expect(mockScheduleNotification).toHaveBeenCalledWith(START_AT + 240 * 60_000, uid);
       acquired = mockAccountGate.acquireAccount('user-a').then(() => { entered = true; });
       await act(async () => { respond(); });
       expect(entered).toBe(false);
@@ -629,7 +630,7 @@ describe('background timer gate', () => {
     '%s confirmation ignores a legacy (uid-less) active session (problem P-179)',
     async (mode) => {
       await startLocalSession(START_AT, 'confirm-seed', true);
-      jest.setSystemTime(START_AT + 65 * 60_000);
+      jest.setSystemTime(START_AT + 125 * 60_000);
       if (mode === 'launch') {
         notifications().consumeLastStudyCheckConfirmOnLaunch.mockReturnValueOnce({
           respondedAtMs: Date.now(),
@@ -655,7 +656,7 @@ describe('background timer gate', () => {
     async (mode) => {
       if (mode === 'dismiss') await timerNotice.writeAutoStopNotice(START_AT, 'user-a');
       else await startLocalSession(START_AT, 'owned-a', mode === 'listener' || mode === 'autostop', 'user-a');
-      if (mode === 'listener') jest.setSystemTime(START_AT + 65 * 60_000);
+      if (mode === 'listener') jest.setSystemTime(START_AT + 125 * 60_000);
       const before = await loadLocalSessions();
       if (mode === 'startup') mockGetCurrentUid.mockReturnValue('user-b');
       const hook = await openHook();
@@ -666,7 +667,7 @@ describe('background timer gate', () => {
         if (mode === 'foreground') foreground('active');
         if (mode === 'listener') respond();
         if (mode === 'autostop') {
-          jest.setSystemTime(START_AT + 71 * 60_000);
+          jest.setSystemTime(START_AT + 131 * 60_000);
           jest.advanceTimersByTime(1000);
         }
         if (mode === 'dismiss') {
@@ -731,7 +732,7 @@ describe('background timer gate', () => {
 
   it('autostop settles a pending native child after sender rejection', async () => {
     await startLocalSession(START_AT, 'auto-seed', true, 'user-a');
-    jest.setSystemTime(START_AT + 71 * 60_000);
+    jest.setSystemTime(START_AT + 131 * 60_000);
     const hold = deferred();
     native().notifyNativeMeasurementStop.mockReturnValueOnce(hold.promise);
     mockEnqueue.mockRejectedValueOnce(new Error('sender failed'));
@@ -743,9 +744,9 @@ describe('background timer gate', () => {
       const lease = mockEnqueue.mock.calls[0][1];
       expect(lease).toBeDefined();
       expect(hook.result.current.isRunning).toBe(false);
-      expect((await loadLocalSessions())[0]?.stopAt).toBe(START_AT + 60 * 60_000);
+      expect((await loadLocalSessions())[0]?.stopAt).toBe(START_AT + 120 * 60_000);
       expect(await loadAutoStopNotice()).toEqual({
-        stoppedAt: START_AT + 60 * 60_000, uid: 'user-a',
+        stoppedAt: START_AT + 120 * 60_000, uid: 'user-a',
       });
       expect(notifications().cancelStudyCheckNotification).toHaveBeenCalled();
       acquired = mockAccountGate.acquireAccount('user-a').then(() => { entered = true; });

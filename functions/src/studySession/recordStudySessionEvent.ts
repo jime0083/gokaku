@@ -47,9 +47,10 @@ export type RecordStudyEventAction = (typeof RECORD_STUDY_EVENT_ACTIONS)[number]
 
 /**
  * 1つのセッションに保存できる confirmations の数の上限(5-2a)。
- * 確認は60分ごとなので、500件は約20.8日間の継続した応答に相当する
+ * 確認は120分ごと(2026-12-09 に60分から変更。3-14)なので、500件は約41.7日間の継続した応答に相当する
  * (checkEnabled ON では無応答が10分続くと自動停止するため、実際のセッションがこれに近づくことは想定していない)。
  * 通常のセッション長を大きく超える安全域を確保しつつ、不正な再送やバグによる無制限なドキュメントの肥大化を防ぐ
+ * (間隔が伸びても安全域は十分なので、上限の数値自体は変更しない)
  */
 export const MAX_CONFIRMATIONS_PER_SESSION = 500;
 

@@ -15,8 +15,8 @@ const jst = (iso: string): number => Date.parse(`${iso}+09:00`);
 const MIN = 60 * 1000;
 
 const START = jst('2026-10-07T09:00:00');
-/** k 回目の確認時刻(開始 + k × 60分) */
-const checkAt = (k: number, startAt = START): number => startAt + k * 60 * MIN;
+/** k 回目の確認時刻(開始 + k × STUDY_CHECK_INTERVAL_MS。2026-12-09 に60分から120分へ変更。3-14) */
+const checkAt = (k: number, startAt = START): number => startAt + k * STUDY_CHECK_INTERVAL_MS;
 
 const session = (overrides: Partial<CheckedStudySession> = {}): CheckedStudySession => ({
   startAt: START,
@@ -26,9 +26,9 @@ const session = (overrides: Partial<CheckedStudySession> = {}): CheckedStudySess
   ...overrides,
 });
 
-describe('確認の数値(requirements 3-2)', () => {
-  it('確認は60分ごと、応答期限は10分', () => {
-    expect(STUDY_CHECK_INTERVAL_MS).toBe(60 * MIN);
+describe('確認の数値(requirements 3-2。2026-12-09 に間隔を60分から120分へ変更。3-14)', () => {
+  it('確認は120分ごと、応答期限は10分', () => {
+    expect(STUDY_CHECK_INTERVAL_MS).toBe(120 * MIN);
     expect(STUDY_CHECK_RESPONSE_WINDOW_MS).toBe(10 * MIN);
   });
 });
@@ -44,7 +44,7 @@ describe('間隔・応答期限を引数で渡す場合(5-3e-2: 開発ビルド�
       endAt: shortCheckAt(1),
       endReason: 'check_timeout',
     });
-    // 引数を省略すると本番の値(60分)のままなので、この now ではまだ最初の確認にも達していない
+    // 引数を省略すると本番の値(120分)のままなので、この now ではまだ最初の確認にも達していない
     expect(resolveSessionEnd(session(), now)).toEqual({ endAt: now, endReason: 'running' });
   });
 
@@ -58,7 +58,7 @@ describe('間隔・応答期限を引数で渡す場合(5-3e-2: 開発ビルド�
     expect(
       findPendingCheckAt(session(), shortCheckAt(1) + SHORT_WINDOW + 1, SHORT_INTERVAL, SHORT_WINDOW),
     ).toBeNull();
-    // 引数を省略すると本番の値(60分)のままなので、この時刻ではまだ確認が出ていない
+    // 引数を省略すると本番の値(120分)のままなので、この時刻ではまだ確認が出ていない
     expect(findPendingCheckAt(session(), shortCheckAt(1))).toBeNull();
   });
 
@@ -71,7 +71,7 @@ describe('間隔・応答期限を引数で渡す場合(5-3e-2: 開発ビルド�
         SHORT_WINDOW,
       ),
     ).toBe(shortCheckAt(2));
-    // 引数を省略すると本番の値(60分)のまま
+    // 引数を省略すると本番の値(120分)のまま
     expect(nextUnansweredCheckAt(session())).toBe(checkAt(1));
   });
 });
@@ -247,7 +247,8 @@ describe('resolveSessionEnd: 入力チェック', () => {
 });
 
 describe('0:00 またぎ', () => {
-  const start = jst('2026-10-07T23:00:00');
+  // 間隔120分(2026-12-09 に60分から変更。3-14)なので、22:00 開始で確認が 0:00 ちょうどになる
+  const start = jst('2026-10-07T22:00:00');
   const midnight = jst('2026-10-08T00:00:00');
 
   it('確認に応答して 0:00 をまたいだ計測は 0:00 で分割して各日に加算する', () => {
@@ -255,43 +256,44 @@ describe('0:00 またぎ', () => {
     const s = session({ startAt: start, stopAt, confirmations: [jst('2026-10-08T00:02:00')] });
     expect(resolveSessionEnd(s, stopAt)).toEqual({ endAt: stopAt, endReason: 'manual' });
     expect(aggregateEffectiveDailyStudyMinutes([s], stopAt)).toEqual({
-      '2026-10-07': 60,
+      '2026-10-07': 120,
       '2026-10-08': 30,
     });
   });
 
-  it('0:00 の確認(23:00開始)に無応答なら 0:00 で停止し、当日分は加算しない', () => {
+  it('0:00 の確認(22:00開始)に無応答なら 0:00 で停止し、当日分は加算しない', () => {
     const now = jst('2026-10-08T01:00:00');
     const s = session({ startAt: start });
     expect(resolveSessionEnd(s, now)).toEqual({ endAt: midnight, endReason: 'check_timeout' });
-    expect(aggregateEffectiveDailyStudyMinutes([s], now)).toEqual({ '2026-10-07': 60 });
+    expect(aggregateEffectiveDailyStudyMinutes([s], now)).toEqual({ '2026-10-07': 120 });
   });
 
   describe('0:00 判定(now = 0:00)で 23:55 の確認の応答期限(0:05)が来ていない場合', () => {
-    const start2255 = jst('2026-10-07T22:55:00'); // 確認は 23:55、期限は 0:05
+    // 間隔120分なので、21:55 開始で確認が 23:55 になる
+    const startForCheckAt2355 = jst('2026-10-07T21:55:00'); // 確認は 23:55、期限は 0:05
 
     it('0:00 時点では未確定のため計測中とみなし、前日分は 0:00 まで加算する', () => {
-      const s = session({ startAt: start2255 });
+      const s = session({ startAt: startForCheckAt2355 });
       expect(resolveSessionEnd(s, midnight)).toEqual({ endAt: midnight, endReason: 'running' });
-      expect(aggregateEffectiveDailyStudyMinutes([s], midnight)).toEqual({ '2026-10-07': 65 });
+      expect(aggregateEffectiveDailyStudyMinutes([s], midnight)).toEqual({ '2026-10-07': 125 });
     });
 
-    it('後で無応答が確定すると停止時刻は 23:55 になり、再計算すると前日分は 60分・当日分は 0', () => {
-      const s = session({ startAt: start2255 });
+    it('後で無応答が確定すると停止時刻は 23:55 になり、再計算すると前日分は 120分・当日分は 0', () => {
+      const s = session({ startAt: startForCheckAt2355 });
       const later = jst('2026-10-08T00:06:00');
       expect(resolveSessionEnd(s, later)).toEqual({
         endAt: jst('2026-10-07T23:55:00'),
         endReason: 'check_timeout',
       });
-      expect(aggregateEffectiveDailyStudyMinutes([s], later)).toEqual({ '2026-10-07': 60 });
+      expect(aggregateEffectiveDailyStudyMinutes([s], later)).toEqual({ '2026-10-07': 120 });
     });
 
     it('後で応答があれば計測は継続し、当日分にも加算される', () => {
-      const s = session({ startAt: start2255, confirmations: [jst('2026-10-08T00:03:00')] });
+      const s = session({ startAt: startForCheckAt2355, confirmations: [jst('2026-10-08T00:03:00')] });
       const later = jst('2026-10-08T00:20:00');
       expect(resolveSessionEnd(s, later)).toEqual({ endAt: later, endReason: 'running' });
       expect(aggregateEffectiveDailyStudyMinutes([s], later)).toEqual({
-        '2026-10-07': 65,
+        '2026-10-07': 125,
         '2026-10-08': 20,
       });
     });
@@ -302,7 +304,7 @@ describe('aggregateEffectiveDailyStudyMs / Minutes', () => {
   it('確認による停止を反映し、確認OFF・停止済みのセッションと合わせて日ごとに集計する', () => {
     const now = jst('2026-10-07T23:00:00');
     const sessions: CheckedStudySession[] = [
-      // 確認ON・無応答: 9:00〜10:00 の60分のみ(本来の停止 12:00 ではなく 10:00 で停止)
+      // 確認ON・無応答: 9:00〜11:00 の120分のみ(本来の停止 12:00 ではなく 11:00 で停止)
       session({ startAt: START, stopAt: jst('2026-10-07T12:00:00') }),
       // 確認OFF: 13:00〜16:00 の180分
       session({
@@ -310,11 +312,11 @@ describe('aggregateEffectiveDailyStudyMs / Minutes', () => {
         stopAt: jst('2026-10-07T16:00:00'),
         checkEnabled: false,
       }),
-      // 確認ON・計測中で応答期限前: 21:30〜23:00(now) の90分
-      session({ startAt: jst('2026-10-07T21:30:00'), confirmations: [jst('2026-10-07T22:31:00')] }),
+      // 確認ON・計測中で応答期限前: 20:00〜23:00(now) の180分(22:00 の確認に 22:05 で応答)
+      session({ startAt: jst('2026-10-07T20:00:00'), confirmations: [jst('2026-10-07T22:05:00')] }),
     ];
-    expect(aggregateEffectiveDailyStudyMs(sessions, now)).toEqual({ '2026-10-07': 330 * MIN });
-    expect(aggregateEffectiveDailyStudyMinutes(sessions, now)).toEqual({ '2026-10-07': 330 });
+    expect(aggregateEffectiveDailyStudyMs(sessions, now)).toEqual({ '2026-10-07': 480 * MIN });
+    expect(aggregateEffectiveDailyStudyMinutes(sessions, now)).toEqual({ '2026-10-07': 480 });
   });
 
   it('確認OFFのみなら 2-1 の集計と同じ結果', () => {
@@ -349,17 +351,17 @@ describe('境界の追加ケース(レビュー追加)', () => {
     });
   });
 
-  it('now = 0:00 ちょうどに確認が出る場合(23:00開始)は未確定で、前日分は 0:00 まで(60分)', () => {
-    const start = jst('2026-10-07T23:00:00');
+  it('now = 0:00 ちょうどに確認が出る場合(22:00開始)は未確定で、前日分は 0:00 まで(120分)', () => {
+    const start = jst('2026-10-07T22:00:00');
     const midnight = jst('2026-10-08T00:00:00');
     const s = session({ startAt: start });
     expect(resolveSessionEnd(s, midnight)).toEqual({ endAt: midnight, endReason: 'running' });
-    expect(aggregateEffectiveDailyStudyMinutes([s], midnight)).toEqual({ '2026-10-07': 60 });
+    expect(aggregateEffectiveDailyStudyMinutes([s], midnight)).toEqual({ '2026-10-07': 120 });
   });
 
-  it('23:55 の確認に応答せず 0:03 に手動停止した場合は 0:03 まで記録(前日65分・当日3分)', () => {
+  it('23:55 の確認に応答せず 0:03 に手動停止した場合は 0:03 まで記録(前日125分・当日3分)', () => {
     const s = session({
-      startAt: jst('2026-10-07T22:55:00'),
+      startAt: jst('2026-10-07T21:55:00'),
       stopAt: jst('2026-10-08T00:03:00'),
     });
     const later = jst('2026-10-08T01:00:00');
@@ -368,7 +370,7 @@ describe('境界の追加ケース(レビュー追加)', () => {
       endReason: 'manual',
     });
     expect(aggregateEffectiveDailyStudyMinutes([s], later)).toEqual({
-      '2026-10-07': 65,
+      '2026-10-07': 125,
       '2026-10-08': 3,
     });
   });

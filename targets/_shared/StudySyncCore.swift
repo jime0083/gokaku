@@ -839,9 +839,9 @@ enum StudySyncCheckNotification {
     /// 予約する通知の識別子(JS の STUDY_CHECK_NOTIFICATION_IDENTIFIER と同じ。固定値なので
     /// 同じ識別子で予約し直すと置き換わる)
     static let notificationIdentifier = "study-check-notification"
-    /// 本番の「勉強中？」確認の間隔(計測開始から60分ごと。requirements 3-2。shared/studyCheck.ts の
-    /// STUDY_CHECK_INTERVAL_MS と同じ値)
-    static let productionIntervalSeconds: TimeInterval = 60 * 60
+    /// 本番の「勉強中？」確認の間隔(計測開始から120分ごと。requirements 3-2。2026-12-09 に60分から
+    /// 変更。3-14。shared/studyCheck.ts の STUDY_CHECK_INTERVAL_MS と同じ値)
+    static let productionIntervalSeconds: TimeInterval = 120 * 60
 
     /// 実際に通知の予約で使う間隔。開発ビルド(#if DEBUG)だけ、5-3e-2 の開発用の上書き設定
     /// (StudySyncSharedState.checkDevOverride)があれば使う。本番ビルドでは必ず

@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 
 describe('getStudyCheckTiming', () => {
-  it('isDev が false のときは、ネイティブに触れずに必ず本番の値(60分・10分)', () => {
+  it('isDev が false のときは、ネイティブに触れずに必ず本番の値(120分・10分)', () => {
     mockGetStudyCheckDevOverride.mockReturnValue({
       intervalMs: DEV_STUDY_CHECK_INTERVAL_MS,
       responseWindowMs: DEV_STUDY_CHECK_RESPONSE_WINDOW_MS,

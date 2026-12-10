@@ -8,6 +8,7 @@ import {
 
 import { jstStartOfNextDay } from '../../../../shared/date';
 import type { JudgementSnapshots } from '../../../../shared/judgementHistory';
+import { STUDY_CHECK_INTERVAL_MS } from '../../../../shared/studyCheck';
 import { initializeHistory } from '../initializeHistory';
 import { judgeUserDay } from '../judgeUserDay';
 import { retryJudgementFailures } from '../retryJudgementFailures';
@@ -119,7 +120,9 @@ test('実コア: 達成/未達/計測中/試験日/期限切れ/目標なしを�
   const expired = await user('05', { subscription: { expiresAt: cutoff } });
   const noGoal = await user('06', { goal: null });
   await session(achieved, 'finished', { startAt: cutoff - 120 * minute, stopAt: cutoff });
-  await session(running, 'open', { startAt: cutoff - 65 * minute, checkEnabled: true });
+  // 確認時刻(STUDY_CHECK_INTERVAL_MS)を過ぎて応答期限(10分)内の計測中を確かめる
+  // (2026-12-09 に間隔が60分から120分に変更。3-14)
+  await session(running, 'open', { startAt: cutoff - (STUDY_CHECK_INTERVAL_MS / minute + 5) * minute, checkEnabled: true });
   const init = jest.fn(initializeHistory);
   const summary = await runDailyJudgements(schedule, { db, pageSize: 3, concurrency: 2, initializeHistory: init });
   expect(summary).toMatchObject({
@@ -128,7 +131,7 @@ test('実コア: 達成/未達/計測中/試験日/期限切れ/目標なしを�
   });
   expect(init).not.toHaveBeenCalled();
   for (const [ref, minutes, postStatus] of [
-    [achieved, 120, 'none'], [unmet, 0, 'pending'], [running, 65, 'none'],
+    [achieved, 120, 'none'], [unmet, 0, 'pending'], [running, STUDY_CHECK_INTERVAL_MS / minute + 5, 'none'],
   ] as const) {
     expect((await result(ref).get()).data()).toMatchObject({
       goalId: goal.goalId, studiedMinutes: minutes, postStatus,

@@ -54,8 +54,9 @@ import StudySync from '../../modules/study-sync/src/StudySyncModule';
  * 401 を試すには Emulator UI で deviceTokens/{uid} を削除し、通信エラーを試すには Emulator を
  * 止める(手動の手順。5-3c-6 の確認手順)
  *
- * 5-3e-2(problem P-011 (3)): 「勉強中？」確認の間隔・応答期限(本番60分・10分)を、開発ビルドだけ
- * 短い値(2分・1分。DEV_STUDY_CHECK_INTERVAL_MS 等)に切り替えるボタンを足す。この画面自体が
+ * 5-3e-2(problem P-011 (3)): 「勉強中？」確認の間隔・応答期限(本番120分・10分。2026-12-09 に60分
+ * から変更。3-14)を、開発ビルドだけ短い値(2分・1分。DEV_STUDY_CHECK_INTERVAL_MS 等)に
+ * 切り替えるボタンを足す。この画面自体が
  * 開発ビルド(emulatorConfig がある)でしか表示されないため、ここでは isDev の判定をせずに
  * src/features/timer/studyCheckDevOverride.ts の関数をそのまま呼ぶ(既定で __DEV__ を見る)。
  * 切り替えた設定は App Group に保存され、アプリのタイマー(useTimerSession)・ロック画面から
@@ -266,7 +267,7 @@ export default function DevLockscreenSpikeScreen() {
 
   function handleDisableShortStudyCheckInterval() {
     setStudyCheckDevOverrideEnabled(false);
-    appendLog('本番の間隔(60分・応答期限10分)に戻した');
+    appendLog('本番の間隔(120分・応答期限10分)に戻した');
   }
 
   function handleShowStudyCheckTiming() {
@@ -307,7 +308,7 @@ export default function DevLockscreenSpikeScreen() {
       <Button title="最後にロック画面で止めた計測を消す" onPress={handleClearLastLockscreenStop} />
       <Text style={styles.title}>5-3e-2 「勉強中？」確認の間隔(開発ビルド専用)</Text>
       <Button title="短い間隔(2分・応答期限1分)にする" onPress={handleEnableShortStudyCheckInterval} />
-      <Button title="本番の間隔(60分・応答期限10分)に戻す" onPress={handleDisableShortStudyCheckInterval} />
+      <Button title="本番の間隔(120分・応答期限10分)に戻す" onPress={handleDisableShortStudyCheckInterval} />
       <Button title="今の設定を表示" onPress={handleShowStudyCheckTiming} />
       {log.map((line) => (
         <Text key={line} style={styles.log}>

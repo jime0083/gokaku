@@ -326,26 +326,27 @@ describe('0:00 時点で計測中のセッション', () => {
   });
 
   it('確認の応答期限が 0:00 時点で来ていない場合は計測中とみなし 0:00 まで含める(後の無応答確定は反映しない)', () => {
-    // 22:55 開始 → 23:55 に確認(期限 0:05)。応答なしのまま 0:20 に停止(本来は 23:55 で check_timeout)
+    // 21:55 開始 → 23:55 に確認(期限 0:05。間隔120分。2026-12-09 に60分から変更。3-14)。
+    // 応答なしのまま 0:20 に停止(本来は 23:55 で check_timeout)
     const r = judged({
       judgedAt: MIDNIGHT + 30 * MIN,
       sessions: [
         session({
-          startAt: jst('2026-10-07T22:55:00'),
+          startAt: jst('2026-10-07T21:55:00'),
           stopAt: MIDNIGHT + 20 * MIN,
           checkEnabled: true,
         }),
       ],
     });
-    expect(r.result.studiedMinutes).toBe(65);
+    expect(r.result.studiedMinutes).toBe(125);
   });
 
   it('0:00 より前に無応答が確定した確認は確認時刻で停止する', () => {
-    // 22:00 開始 → 23:00 の確認に無応答(期限 23:10)。23:00 で停止扱い
+    // 21:00 開始 → 23:00 の確認に無応答(期限 23:10。間隔120分)。23:00 で停止扱い
     const r = judged({
-      sessions: [session({ startAt: jst('2026-10-07T22:00:00'), stopAt: null, checkEnabled: true })],
+      sessions: [session({ startAt: jst('2026-10-07T21:00:00'), stopAt: null, checkEnabled: true })],
     });
-    expect(r.result.studiedMinutes).toBe(60);
+    expect(r.result.studiedMinutes).toBe(120);
   });
 
   it('0:00 以降に開始したセッションは対象外(計測中でもエラーにしない)', () => {

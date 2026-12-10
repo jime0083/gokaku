@@ -92,16 +92,18 @@ describe('calculateHomeSummary', () => {
   });
 
   it('当日の計測中のセッションは now までを数える(確認による自動停止を反映)', () => {
-    const running = studied('2026-10-07', 0, { startAt: jst('2026-10-07T08:00:00'), stopAt: null });
-    expect(calculateHomeSummary(input({ sessions: [running] })).accumulatedMinutes).toBe(120);
-    // 確認ON で 9:00 の確認に無応答(9:10 を過ぎた) → 9:00 で停止扱い
+    // 間隔120分(2026-12-09 に60分から変更。3-14)。NOW=10:00 なので 06:00 開始で
+    // 1回目の確認が 08:00、2回目の確認がちょうど now(10:00)になる
+    const running = studied('2026-10-07', 0, { startAt: jst('2026-10-07T06:00:00'), stopAt: null });
+    expect(calculateHomeSummary(input({ sessions: [running] })).accumulatedMinutes).toBe(240);
+    // 確認ON で 8:00 の確認に無応答(8:10 を過ぎた) → 8:00 で停止扱い
     const checked = { ...running, checkEnabled: true };
-    expect(calculateHomeSummary(input({ sessions: [checked] })).accumulatedMinutes).toBe(60);
-    // 9:05 に応答 → 継続(次の 10:00 の確認は now = 10:00 時点で未確定)
+    expect(calculateHomeSummary(input({ sessions: [checked] })).accumulatedMinutes).toBe(120);
+    // 8:05 に応答 → 継続(次の 10:00 の確認は now = 10:00 時点で未確定)
     expect(
-      calculateHomeSummary(input({ sessions: [{ ...checked, confirmations: [jst('2026-10-07T09:05:00')] }] }))
+      calculateHomeSummary(input({ sessions: [{ ...checked, confirmations: [jst('2026-10-07T08:05:00')] }] }))
         .accumulatedMinutes,
-    ).toBe(120);
+    ).toBe(240);
   });
 
   it('0:00 をまたいだ当日の計測は当日分(0:00 以降)だけをセッションから足す', () => {

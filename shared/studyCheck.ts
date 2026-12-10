@@ -25,9 +25,10 @@
  *
  * 間隔・応答期限の引数(5-3e-2): resolveSessionEnd・findPendingCheckAt・nextUnansweredCheckAt は
  * 間隔(intervalMs)・応答期限(responseWindowMs)を引数で受け取れる(既定値は STUDY_CHECK_INTERVAL_MS・
- * STUDY_CHECK_RESPONSE_WINDOW_MS=本番の60分・10分)。開発ビルドだけ短い値に切り替える仕組みは
- * shared の外(src/features/timer/studyCheckDevOverride.ts)にあり、shared はその値を受け取るだけの
- * 純粋な関数のままにする(0:00 判定(dailyJudgement.ts・homeSummary.ts)は常に既定値=本番の値で呼ぶ)
+ * STUDY_CHECK_RESPONSE_WINDOW_MS=本番の120分・10分。2026-12-09 に60分から変更。3-14)。開発ビルドだけ
+ * 短い値に切り替える仕組みは shared の外(src/features/timer/studyCheckDevOverride.ts)にあり、
+ * shared はその値を受け取るだけの純粋な関数のままにする
+ * (0:00 判定(dailyJudgement.ts・homeSummary.ts)は常に既定値=本番の値で呼ぶ)
  */
 
 import {
@@ -38,8 +39,8 @@ import {
   type StudySession,
 } from './studyTime';
 
-/** 「勉強中？」確認の間隔(計測開始から60分ごと) */
-export const STUDY_CHECK_INTERVAL_MS = 60 * MS_PER_MINUTE;
+/** 「勉強中？」確認の間隔(計測開始から120分ごと。2026-12-09 に60分から変更。3-14) */
+export const STUDY_CHECK_INTERVAL_MS = 120 * MS_PER_MINUTE;
 
 /** 「勉強中？」確認の応答期限(確認から10分以内) */
 export const STUDY_CHECK_RESPONSE_WINDOW_MS = 10 * MS_PER_MINUTE;
@@ -86,7 +87,7 @@ function assertSession(session: CheckedStudySession, now: number): void {
  * - それ以外の停止済みは停止時刻で manual
  * - 計測中で無応答が確定した確認がなければ now で running
  *
- * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(60分・10分)。開発ビルドで短い値を使うときは
+ * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(120分・10分)。開発ビルドで短い値を使うときは
  * 呼び出し側(src/features/timer/useTimerSession.ts)が渡す
  */
 export function resolveSessionEnd(
@@ -129,7 +130,7 @@ export function resolveSessionEnd(
  * かつ、まだその確認に応答していない。確認OFF、または応答待ちの確認がなければ null
  * (5-2b: どのタブでも画面の上に重ねて「勉強中？」を表示するための判定に使う)
  *
- * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(60分・10分)
+ * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(120分・10分)
  */
 export function findPendingCheckAt(
   session: CheckedStudySession,
@@ -164,7 +165,7 @@ export function findPendingCheckAt(
  * 確認OFFなら null。confirmations に記録済みの確認は順に飛ばす(k=1,2,… と順番に見て、
  * 応答期限内に応答が1件もない最初の確認を返す)
  *
- * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(60分・10分)
+ * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(120分・10分)
  */
 export function nextUnansweredCheckAt(
   session: CheckedStudySession,
