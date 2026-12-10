@@ -269,3 +269,17 @@ Work 17: 本番の Firebase でログインの方法が Google と Apple だけ�
   2. 有効になっているのが「Google」と「Apple」だけであることを確かめる。「メール/パスワード」など他の方法が有効になっていたら無効にする(画面の文言は未確認)
   3. 結果を Claude に伝える
 最終ライン: 8-2(本番設定とデプロイ)開始前
+
+=====================================
+Work 18: 利用規約・プライバシーポリシー・問い合わせのページを GitHub Pages に置く(8-1)
+=====================================
+[ ] 状態: 未着手
+目的: 合格ウォッチの3ページを公開する(2026-12-11 ユーザー決定で GitHub Pages を使う)
+内容:
+  1. 8-1a で Claude が用意し、あなたが文面に OK を出した legal-pages/gokaku/ の3つのファイル(terms-of-service.html・privacy-policy.html・contact.html)を、GitHub の okiroya-support リポジトリの gokaku/ フォルダに置いて公開する(今の okiroya-support のページと同じ公開のしかた)
+  2. ブラウザで次の3つが開けることを確かめる:
+     https://jime0083.github.io/okiroya-support/gokaku/terms-of-service.html
+     https://jime0083.github.io/okiroya-support/gokaku/privacy-policy.html
+     https://jime0083.github.io/okiroya-support/gokaku/contact.html
+  3. 「W18完了」と Claude に伝える
+最終ライン: 8-1b 開始前
