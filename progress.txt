@@ -1284,7 +1284,7 @@ Phase 8: リリース準備
     内容: 本番の Firestore ルール・Functions・シークレット(App Store の .p8 キー、X Client Secret 等)・Scheduler をデプロイする手順を用意し、ユーザー承認のうえで実行する。
           App Store Server Notifications V2 の URL 設定(W6 手順4)もこの時に行う
     完了条件: 本番確認(読み取りのみ): Functions とスケジュールが登録され、ルールがデプロイ済みであることをコンソール/CLIで確認
-    ※進行中(2026-12-12): 手順書 docs/deploy/production-deploy.md(review PASS)。ユーザーがシークレット6つを登録(functions:secrets:get で全て version 1 ENABLED を確認)。functions/.env.syuchyuchyu(秘密でない3つ、gitignore)を作成。デプロイ前に typecheck・lint・npm test 2322/397・test:functions 1915・test:rules 624 PASS。firebase deploy --only firestore 完了(残っている旧インデックス1件は消さない)。firebase deploy --only functions で14関数を作成(nodejs22・asia-northeast1。functions:list で確認)。Artifact Registry の古い画像を1日で消す設定を入れた(ユーザー承認)。残り: ユーザーが Cloud Scheduler をコンソールで確認、W6 手順4(通知の URL)、review・security
+    ※進行中(2026-12-12): 手順書 docs/deploy/production-deploy.md(review PASS)。ユーザーがシークレット6つを登録(functions:secrets:get で全て version 1 ENABLED を確認)。functions/.env.syuchyuchyu(秘密でない3つ、gitignore)を作成。デプロイ前に typecheck・lint・npm test 2322/397・test:functions 1915・test:rules 624 PASS。firebase deploy --only firestore 完了(残っている旧インデックス1件は消さない)。firebase deploy --only functions で14関数を作成(nodejs22・asia-northeast1。functions:list で確認)。Artifact Registry の古い画像を1日で消す設定を入れた(ユーザー承認)。ユーザーが Cloud Scheduler をコンソールで確認(dailyStudyJudgement 0 0 * * * / scheduledStudyPosting * * * * *、asia-northeast1・Asia/Tokyo・Enabled。scheduledStudyPosting は実行済み「成功」)、W6 手順4 完了。残り: review・security
 
 [x] 8-3 費用の見える化
     ※着手確認(2026-10-31): 前提Workなし。承認済みの個人情報なし実要求件数/判定件数/USD参考値だけを実装する。新依存0/画面0。既存の判定・投稿・認証の動作は変更しない。

@@ -72,7 +72,7 @@ Work 5: 必要勉強時間の概算データの承認
 =====================================
 Work 6: App Store Connect の設定(アプリ登録・サブスクリプション・課金キー)
 =====================================
-[ ] 状態: 一部完了(2026-11-17。Developer Program 更新・有料アプリ契約の再同意も済み(ユーザー報告))
+[x] 状態: 完了(2026-12-12。手順4 まで完了)(2026-11-17。Developer Program 更新・有料アプリ契約の再同意も済み(ユーザー報告))
     [x] 手順1 完了(2026-11-17): アプリ登録(合格ウォッチ・バンドルID com.jime0083.gokakuwatch・SKU gokakuwatch・Apple ID 6835747664)
         ※Identifiers の Sign in with Apple は有効(2026-11-18 ユーザー確認。Enable as a primary App ID)
     [x] 手順2 完了(2026-11-17): グループ Premium と製品 com.jime0083.gokakuwatch.premium.monthly(1か月)/ .yearly(1年)を作成。製品IDの一致を画面で確認
@@ -82,7 +82,7 @@ Work 6: App Store Connect の設定(アプリ登録・サブスクリプショ�
     [x] 手順3 完了(2026-11-18): In-App Purchase キーを発行。キー ID 84J4BVAA9V、Issuer ID 4b6aefbb-15fd-4c93-8f46-2534e1aa4874(どちらも秘密ではない)。
         .p8 ファイルはリポジトリ外の /Users/jime0083/keys/gokaku/SubscriptionKey_84J4BVAA9V.p8 に移動(権限 600)。中身はチャット・リポジトリに置かない。
         8-2 で Functions のシークレット APPLE_IAP_SIGNING_KEY・APPLE_IAP_KEY_ID・APPLE_IAP_ISSUER_ID に登録する
-    [ ] 手順4: Server Notifications V2 の URL(2026-12-12 の 8-2 のデプロイで決まった)
+    [x] 手順4 完了(2026-12-12。ユーザーのスクショで、プロダクションサーバ URL・Sandbox サーバ URL の両方が下の URL になっていることを確認。バージョンの表示は画面になく未確認): Server Notifications V2 の URL
         URL: https://asia-northeast1-syuchyuchyu.cloudfunctions.net/appleServerNotification
         App Store Connect で合格ウォッチのアプリを開き、「App 情報」の「App Store Server Notifications」で、本番(Production)とサンドボックス(Sandbox)の両方の URL にこの同じ URL を入れ、バージョンは「バージョン 2」を選んで保存する(サーバーは本番・サンドボックスの両方を1つの URL で受け付ける。画面の文言・場所は未確認)
 内容:
