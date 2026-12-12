@@ -168,6 +168,16 @@ firebase deploy --only functions --project syuchyuchyu
   調査で「Cloud Functions API 未使用」と確認済み)のため、Cloud Build・Artifact Registry・
   Eventarc・Cloud Scheduler・Secret Manager 等の関連 API が自動で有効化される。初回は通常より
   デプロイに時間がかかる見込み(未確認。実行時の CLI の出力で確認する)
+- **実際に起きたこと(2026-12-12、初回デプロイ)**: 14関数すべての作成(`Successful create operation`)が
+  完了したあとに、`asia-northeast1` の Artifact Registry に「クリーンアップポリシーが未設定」の警告が出て、
+  コマンド自体は `exit=1` で終わった(`Error: Functions successfully deployed but could not set up cleanup
+  policy in location asia-northeast1. Pass the --force option to automatically set up a cleanup policy or
+  run 'firebase functions:artifacts:setpolicy' to manually set up a cleanup policy.`)。
+  **関数のデプロイ自体は成功している**(exit=1 は関数作成の失敗ではない)が、CLI の終了コードだけを見て
+  失敗と判断しないこと。`firebase functions:list --project syuchyuchyu` で14関数が表示されることを
+  必ず確認する。クリーンアップポリシー未設定のままだと古いコンテナ画像が溜まり続けて費用が増えるため、
+  `firebase functions:artifacts:setpolicy --project syuchyuchyu`(または次回デプロイ時に `--force`)で
+  ポリシーを設定する(2026-12-12 デプロイでは古い画像を1日で削除する設定をユーザー承認のうえ設定済み)
 
 **デプロイされた関数の確認(読み取りのみ)**:
 
