@@ -479,6 +479,7 @@ X 開発者ポータルの OAuth 2.0 設定(2026-11-17 ユーザー入力・確�
 - アプリの権限: 読み取りと書き込み(ダイレクトメッセージなし)。ユーザーのメールアドレスは求めない
 - アプリの種類: ウェブアプリ、自動化アプリまたはボット(機密クライアント)。トークンの交換はサーバーが Client ID と Client Secret の Basic 認証で行うため(functions/src/xAuth/tokenTransport.ts)
 - コールバック URI: gokaku://x-auth/callback(アプリの X 連携画面が受け取る URL)
+- X の認可の受け付け時間(OAuth の state の有効期限。X_OAUTH_STATE_TTL_SECONDS): 10分(600秒)(2026-12-12 ユーザー決定)。過ぎたら連携をやり直してもらう
 - ウェブサイト URL: https://jime0083.github.io/okiroya-support/(暫定。8-1 で合格ウォッチ専用のページを公開したら差し替える)
 
 外部サービス停止時: X 障害は 3-3 の再試行ルール。App Store の確認に失敗した場合は、直前に記録した契約状態で動作を続ける。
