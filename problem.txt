@@ -72,7 +72,7 @@
 
 ## P-002: Cloud Functions の Node バージョン(engines: 22)とローカル(Node 24)の不一致
 - 記録日: 2026-10-07
-- 状態: 対応待ち(ユーザー判断待ち。ブロッキングな実害は未検出)
+- 状態: 解決済み(2026-12-12。8-2a の調査で本番は engines の Node 22 で動き、ローカルの Node 24 で実害なしと確認。ユーザー決定でローカルはそろえない)
 - 発生箇所: Phase 1-2(functions/package.json の engines)
 - 問題内容:
   想定した動き: ローカルの Emulator と本番の Functions が同じ Node バージョンで動く
