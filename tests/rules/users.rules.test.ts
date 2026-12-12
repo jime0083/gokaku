@@ -1104,6 +1104,81 @@ describe('users/{uid}/sessionEvents(Phase 5-1b-1: idempotencyKey の処理済み
   });
 });
 
+// タスク8-2 security review(Firestoreルールのテスト不足分): users/{uid}/dailyResults は
+// 0:00判定(dailyStudyJudgement)がサーバーのみ書き込む(requirements 5)。明示的な match が
+// 無いためデフォルト拒否される想定だが、client write denial を直接確認するテストが無かったため追加する
+describe('users/{uid}/dailyResults(サーバー(dailyStudyJudgement)のみ書き込み可。requirements 5)', () => {
+  const RESULT_DATE = '2026-11-20';
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', OWNER_UID, 'dailyResults', RESULT_DATE), {
+        goalId: 'goal-1',
+        studiedMinutes: 30,
+        metMin: true,
+        metGoal: false,
+        postStatus: 'none',
+      });
+    });
+  });
+
+  it('本人は自分の dailyResults を読める', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertSucceeds(getDoc(doc(db, 'users', OWNER_UID, 'dailyResults', RESULT_DATE)));
+  });
+
+  it('他人は dailyResults を読めない', async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(getDoc(doc(db, 'users', OWNER_UID, 'dailyResults', RESULT_DATE)));
+  });
+
+  it('未ログインは dailyResults を読めない', async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(getDoc(doc(db, 'users', OWNER_UID, 'dailyResults', RESULT_DATE)));
+  });
+
+  it('本人でも dailyResults に新規作成できない(未達成でも投稿不要な偽の判定結果を注入する攻撃の防止)', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(
+      setDoc(doc(db, 'users', OWNER_UID, 'dailyResults', 'forged-date'), {
+        goalId: 'goal-1',
+        studiedMinutes: 999,
+        metMin: true,
+        metGoal: true,
+        postStatus: 'none',
+      }),
+    );
+  });
+
+  it('本人でも既存の dailyResults を書き換えられない(判定結果・投稿状態の改ざん防止)', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(
+      setDoc(
+        doc(db, 'users', OWNER_UID, 'dailyResults', RESULT_DATE),
+        { postStatus: 'none', metGoal: true },
+        { merge: true },
+      ),
+    );
+  });
+
+  it('他人も dailyResults に書き込めない', async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(
+      setDoc(
+        doc(db, 'users', OWNER_UID, 'dailyResults', RESULT_DATE),
+        { postStatus: 'none' },
+        { merge: true },
+      ),
+    );
+  });
+});
+
 // Phase 3-5a 技術検証: React Native Firebase クライアント SDK から Emulator の Firestore に
 // 読み書きできることを確かめる専用コレクション(本番の書き込み許可は 3-5c で追加する)
 describe('devProbe/{uid}(Phase 3-5a 技術検証: クライアント SDK からの読み書き確認用)', () => {
