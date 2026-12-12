@@ -72,20 +72,53 @@
 
 ## P-002: Cloud Functions の Node バージョン(engines: 22)とローカル(Node 24)の不一致
 - 記録日: 2026-10-07
-- 状態: 調査中
+- 状態: 対応待ち(ユーザー判断待ち。ブロッキングな実害は未検出)
 - 発生箇所: Phase 1-2(functions/package.json の engines)
 - 問題内容:
   想定した動き: ローカルの Emulator と本番の Functions が同じ Node バージョンで動く
   実際の動き: engines は node 22、ホストは Node v24.9.0。Emulator が「Using node@24 from host」と警告して Node 24 で動く
 - 再現手順:
   1. `npm run test:functions` を実行し、Emulator のログを見る
-- 原因調査:
-  (未着手。Cloud Functions for Firebase が対応する Node のバージョンを公式で確認し、本番ランタイムを決める。
-   ローカルを合わせる方法(nvm 等)も確認する。期限: Phase 8-2 本番デプロイ前)
+- 原因調査(8-2a, 2026-12-12):
+  1. 対応バージョン(出典 https://firebase.google.com/docs/functions/manage-functions):
+     Cloud Functions for Firebase(2nd gen)が対応する Node は 22・20・18(18 は非推奨)。14・16 は2025年初めに廃止。
+     24 はまだ一覧にない。ランタイムは functions/package.json の engines(今回は "node": "22")で決まり、
+     firebase.json に runtime を書けばそちらが優先される。
+  2. firebase.json の functions 設定を確認した結果、runtime の指定はなく、predeploy は
+     `npm --prefix "$RESOURCE_DIR" run build`(= functions/package.json の "build": "tsc -p tsconfig.build.json")のみ。
+     つまり本番ランタイムは engines の 22 がそのまま使われる。
+     predeploy の tsc ビルドはローカルの Node(今回は24)で実行されるが、これは TypeScript コンパイラ(devDependencies の
+     typescript ~6.0.3)を動かすだけで、tsconfig.build.json の target は es2022(Node 18+ で実行可能なコード)。
+     ビルド後の lib/ の実行(関数の起動)は Cloud Functions 側が engines の指定に基づいて Node 22 のコンテナで行うため、
+     本番の挙動はローカルの Node 版に依存しない(ローカルNodeはビルド時のツール実行環境に過ぎない)。
+  3. ローカル Node 24 で Emulator・test:functions を動かす危うさの評価:
+     - functions/src 内で使っている Node 標準 API は node:crypto・node:util・node:stream/web 等、いずれも
+       Node 18 以降で安定提供されているもののみ(grep で確認。Node 22/23/24 限定の API(structuredClone の拡張・
+       Promise.withResolvers・Float16Array・node:sqlite 等)の使用は見当たらない)
+     - 主要依存の engines: firebase-admin@14.5.0 は "node": ">=22"、firebase-functions@7.4.0 は "node": ">=18.0.0"、
+       @apple/app-store-server-library@3.1.0 は engines 指定なし。デプロイに使う firebase-tools は
+       "node": ">=20.0.0 || >=22.0.0 || >=24.0.0" で 22 も 24 も対応。ローカル Node 24 はこれら全ての下限(>=22/>=18)を
+       満たすため、依存側が原因で動かない・挙動が変わることはない
+     - 以上から、現時点のコードには Node 22 と 24 の差異による具体的な不具合は見つからなかった。ただし V8 のバージョン差に
+       よる極小の挙動差(抽象的リスク)はゼロと言い切れず、将来的に気づかず Node 24 限定の新しい API を使ってしまうと
+       本番(Node 22)だけで失敗する恐れは残る
+     - ローカルに nvm・fnm は未導入。Node は Homebrew の node フォーミュラ(node 24.9.0_1、Homebrew は通常1系統しか
+       提供しないため今は24系)で入っている。ローカルを22に揃えるには `brew install node@22` 等の新しいツール追加が
+       必要で、ユーザー承認が必要(CLAUDE.md の決まりにより本タスクでは導入しない)
 - 特定した原因:
+  functions/package.json の engines(22)はそのままで問題ない(本番が対応する最新安定版であり、firebase-admin@14.5.0
+  の要求する下限 >=22 も満たす最小の値)。ローカルの Node 24 との差は、現状のコード・依存関係では実害に至っていない
+  (Node 22/24 専用 API の使用なし、全依存が >=18/>=22 を満たす)。本番デプロイの実行環境(Cloud Functions の
+  コンテナ)は engines の指定で決まり、ローカルの Node 版には影響されない(predeploy は tsc ビルドのみ)。
+  残るのは「ローカルと本番の Node メジャーバージョンが完全一致していない」という潜在的リスクのみで、
+  今回の調査では engines を変える理由も、ローカルを揃える作業を今すぐ行う必要性も見つからなかった
 - 切り出したタスク:
-- 解決日:
+  (今回は見送り。必要になった場合の案: ローカルを Node 22 に揃えるタスクを manual-work.txt に追加し、
+   `brew install node@22` + PATH切り替え(または nvm/fnm 導入)をユーザー承認のうえで行う。engines 自体は22のまま変更不要)
+- 解決日: 2026-12-12(調査完了。対応方針はユーザー判断待ちのため完全な解決扱いにはしない)
 - 解決内容:
+  engines は 22 のまま変更しない。ローカル Node 24 のままで Phase 8-2(本番デプロイ)に進んでよいかはユーザーに確認する
+  (実害は未検出だが、完全一致にしたい場合は上記の切り出したタスク案を実施する)
 
 ## P-003: Homebrew で Maestro をインストールできない(Command Line Tools が古い)
 - 記録日: 2026-10-07

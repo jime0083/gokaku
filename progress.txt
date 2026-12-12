@@ -1274,9 +1274,10 @@ Phase 8: リリース準備
       内容: src/config/legalLinks.ts の URL を、いちばん上の共通のページ(terms-of-service.html・privacy-policy.html は今と同じ URL、contact.html を足す)にし、「お問い合わせ」を押せるようにする(問い合わせのページを開く)。暫定のコメントを消す。課金画面・設定とリンクのリンクが正しい URL を開くテスト
       完了条件: (1) 3つのリンクが新しい URL を開くテスト (2) 「お問い合わせ」が押せて問い合わせのページを開くテスト (3) 本番確認(読み取りのみ): 3つの公開 URL が表示される (4) npm test・typecheck・lint
 
-[ ] 8-2a 調査: Cloud Functions の Node のバージョン(problem P-002。本番デプロイ前の期限)  ※調査・検証タスク・30分以内
+[x] 8-2a 調査: Cloud Functions の Node のバージョン(problem P-002。本番デプロイ前の期限)  ※調査・検証タスク・30分以内
     内容: Cloud Functions for Firebase(2nd gen)が今対応している Node のバージョンを公式の文書で確かめ、functions/package.json の engines(今は 22)のままでよいか決める。ローカル(Node 24)で Emulator・テストを流すことの影響(engines と違う版で動く)と、ローカルを合わせる方法(必要なら)を報告する。コードは変えない
     完了条件: (1) 対応している版を出典付きで記録 (2) engines を変えるか・ローカルを合わせるかの案(変えるならタスク案) (3) problem.txt の P-002 に調査内容を記録
+    ※完了(2026-12-12): 調査レビュー PASS。対応は Node 22・20・18(非推奨)。本番は engines の 22(firebase.json に runtime なし、predeploy は tsc のみでローカルの版に影響されない)。functions/src に Node 22 にない API なし、@types/node 22 で型チェックが通る、firebase-admin は >=22。engines は 22 のまま。ローカルを 22 にそろえるかはユーザー判断(P-002)
 
 [ ] 8-2 本番設定とデプロイ  【セキュリティ確認】
     ※開始前確認: manual-work W6(App Store Connect)・W7 手順6(X API クレジット)完了必須
