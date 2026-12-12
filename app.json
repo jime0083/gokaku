@@ -15,10 +15,12 @@
       "supportsTablet": false,
       "icon": "./assets/app-icon-v3.png",
       "googleServicesFile": "./config/GoogleService-Info.emulator.plist",
+      "buildNumber": "1",
       "infoPlist": {
         "CFBundleDisplayName": "合格ウォッチ",
         "NSSupportsLiveActivities": true,
-        "NativeSyncBaseURL": "$(NATIVE_SYNC_BASE_URL)"
+        "NativeSyncBaseURL": "$(NATIVE_SYNC_BASE_URL)",
+        "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
         "com.apple.security.application-groups": [

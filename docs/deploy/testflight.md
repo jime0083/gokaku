@@ -32,17 +32,20 @@ App Store Connect にアップロードして、TestFlight の内部テストで
 
 - `app.json` の `expo.version` は `1.0.0`(マーケティングバージョン。App Store Connect の
   バージョン表示に使われる)。初回リリースなので変更不要
-- `app.json` には **`ios.buildNumber` が設定されていない**。この場合、生成される
-  `ios/gokaku/Info.plist` の `CFBundleVersion` は既定値の `"1"` になる(確認済み:
-  `ios/gokaku/Info.plist` の `CFBundleVersion` = `1`)
+- `app.json` の `expo.ios.buildNumber` は `"1"`(8-8a で明示的に追加済み。2026-12-12
+  ユーザー決定)。生成される `ios/gokaku/Info.plist` の `CFBundleVersion` はこの値になる
+  (確認済み: `ios/gokaku/Info.plist` の `CFBundleVersion` = `1`)。ウィジェット拡張
+  (`StudyWidget`)の `CURRENT_PROJECT_VERSION` も `@bacons/apple-targets` が同じ
+  `config.ios.buildNumber` を読んで設定するため、`ios/gokaku.xcodeproj/project.pbxproj` の
+  全 Build Configuration(アプリ・ウィジェットの Debug/Release 各2つ、計4箇所)で
+  `CURRENT_PROJECT_VERSION = 1` に揃っていることを確認済み(App Store はアプリ本体と
+  拡張のビルド番号の一致を求めるため)
 - App Store Connect・TestFlight は、**同じバージョン文字列でアップロードするビルドごとに
   `CFBundleVersion` を単調増加させる**必要がある(Apple の既知の仕様)。初回アップロードは
   `1` のままで問題ないが、**2回目以降にビルドを作り直してアップロードする場合は、必ず
   `app.json` の `expo.ios.buildNumber` を前回より大きい値(例: `"2"`)に変更してから、
-  この手順書の「3. ビルドの手順」を最初からやり直すこと**
-- `app.json` の変更はこのタスク(8-8)の範囲外のため、この手順書の作成時点では変更していない。
-  **2回目以降のビルドが必要になった時点で、`ios.buildNumber` を明示的に追加・更新するタスクを
-  別途切り出すこと**(下記「9. 見つかった懸念点・タスク案」参照)
+  この手順書の「3. ビルドの手順」を最初からやり直すこと**(requirements.md 8 の決定どおり、
+  アップロードのたびに Claude が1つ上げてコミットする)
 
 ---
 
@@ -239,14 +242,13 @@ Team が選べているか・Bundle Identifier の欄にエラーが出ていな
   説明に基づく判断。**この質問文・選択肢の正確な文言は App Store Connect / Xcode の
   実際の画面を見ていないため未確認**)
 
-**提案(タスク案。自分では変更していない)**: `app.json` の `expo.ios.infoPlist` に
-`"ITSAppUsesNonExemptEncryption": false` を追加すると、Xcode が Archive・Upload のたびに
-この質問を表示しなくなる(Info.plist にあらかじめ回答が書き込まれる形になる)。
-このアプリの暗号の使い方(上記)であれば `false`(除外規定に該当する=追加の届出は不要)を
-設定して問題ないと判断するが、`app.json` の変更はこのタスクの範囲外のため、
-別タスクとして切り出すことを提案する(下記「9. 見つかった懸念点・タスク案」参照)。
-追加しない場合は、毎回の Archive・Upload 時に Xcode の画面上でこの質問に回答する必要がある
-(上記の回答案のとおり答える)。
+**8-8a で対応済み(2026-12-12 ユーザー決定)**: `app.json` の `expo.ios.infoPlist` に
+`"ITSAppUsesNonExemptEncryption": false` を追加した。このアプリの暗号の使い方(上記)であれば
+`false`(除外規定に該当する=追加の届出は不要)を設定して問題ないと判断している。生成される
+`ios/gokaku/Info.plist` に `ITSAppUsesNonExemptEncryption` = `false` が入ることを確認済み。
+これにより Xcode が Archive・Upload のたびにこの質問を表示しなくなる見込み(Info.plist に
+あらかじめ回答が書き込まれる形になるため。**実際に Archive・Upload してこの質問が出なくなる
+ことそのものは未確認**。質問が出た場合は上記の回答案のとおり答える)。
 
 ---
 
@@ -320,15 +322,11 @@ App Store への提出とは別の確認)を行い、次を確認した:
 
 ## 9. 見つかった懸念点・タスク案(自分では変更していない)
 
-1. **`app.json` に `ios.buildNumber` が無い**: 初回は既定値 `"1"` のままで問題ないが、
-   2回目以降のビルドに向けて、明示的に `"buildNumber": "1"` を追加しておく(または
-   毎回手動で値を上げる運用を決める)ことを提案する。小さな `app.json` の変更タスクとして
-   別途切り出すことを推奨
-2. **輸出コンプライアンスの `ITSAppUsesNonExemptEncryption`**: 上記「5. 輸出コンプライアンス」の
-   判断(`false` でよい)に基づき、`app.json` の `expo.ios.infoPlist` に
-   `"ITSAppUsesNonExemptEncryption": false` を追加すると、毎回の Archive・Upload で
-   質問に回答する手間がなくなる。追加するかどうか、追加する場合の値は上記の判断どおりで
-   よいかをユーザーに確認し、OK であれば小さな `app.json` の変更タスクとして切り出すことを提案する
+1. ~~**`app.json` に `ios.buildNumber` が無い**~~: 8-8a で `"buildNumber": "1"` を追加済み
+   (上記「1. バージョン・ビルド番号の決め方」参照)。解決済み
+2. ~~**輸出コンプライアンスの `ITSAppUsesNonExemptEncryption`**~~: 8-8a で
+   `app.json` の `expo.ios.infoPlist` に `"ITSAppUsesNonExemptEncryption": false` を
+   追加済み(上記「5. 輸出コンプライアンス」参照)。解決済み
 3. **Push Notifications Capability**: 上記「4. 署名・Capabilities」のとおり、実際には
    使っていない Push Notifications の Capability が `expo-notifications` 経由で
    entitlements に入っている。Apple Developer の App ID でこの Capability が有効に

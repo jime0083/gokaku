@@ -1322,10 +1322,11 @@ Phase 8: リリース準備
     内容: X API の利用件数と推定費用、判定の処理件数を Functions のログで集計できるようにする(月3,000円の管理用)
     完了条件: Emulator のテストでログに件数が出る
 
-[ ] 8-8a 配布のビルドの設定を app.json に書く(requirements 8 の 2026-12-12 決定)
+[x] 8-8a 配布のビルドの設定を app.json に書く(requirements 8 の 2026-12-12 決定)
     ※開始前確認: docs/deploy/testflight.md のレビュー完了(同じ ios/ を作り直すため、同時に動かさない)
     内容: app.json に ios.infoPlist.ITSAppUsesNonExemptEncryption=false と ios.buildNumber "1" を足す。prebuild --clean(CLAUDE.md P-204)のあと、生成された Info.plist に入ることを確かめる。docs/deploy/testflight.md の輸出コンプライアンス・ビルド番号の節を、この決定に合わせて直す(アップロードのたびに buildNumber を上げてコミットすること)
     完了条件: (1) 生成された Info.plist に ITSAppUsesNonExemptEncryption=false・CFBundleVersion=1 (2) 開発ビルドが今までどおり作れて起動する (3) 手順書の更新 (4) npm test・typecheck・lint
+    ※完了(2026-12-12): review PASS。app.json に ios.buildNumber "1" と ITSAppUsesNonExemptEncryption=false。生成した Info.plist とビルドしたアプリ・ウィジェットの両方で CFBundleVersion=1・1.0.0 の一致を確認(@bacons/apple-targets が ios.buildNumber を読む)。testflight.md を更新
 
 [ ] 8-8 実機テスト用に、本番の設定のアプリを Xcode でユーザーの iPhone に入れる(W12 の前提)
     ※開始前確認: 8-2(本番のデプロイ)完了
