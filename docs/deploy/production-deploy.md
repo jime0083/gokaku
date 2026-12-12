@@ -47,8 +47,8 @@ params システム(`defineSecret`/`defineString`等)には登録されない)�
 | `APPLE_IAP_KEY_ID` | シークレット(`defineSecret`) | 同上 | 上の .p8 キーの Key ID | manual-work.txt W6 手順3 に記載済みの値 | `firebase functions:secrets:set` | ユーザー |
 | `APPLE_IAP_ISSUER_ID` | シークレット(`defineSecret`) | 同上 | App Store Connect の Issuer ID | manual-work.txt W6 手順3 に記載済みの値 | `firebase functions:secrets:set` | ユーザー |
 | `APPLE_IAP_APP_APPLE_ID` | パラメータ(`defineInt`、既定値0) | `verifyApplePurchase`・`appleServerNotification`(Production の署名検証にのみ必須) | App Store Connect のアプリ番号(Apple ID) | manual-work.txt W6 手順1 に記載済みの値(秘密情報ではない) | `functions/.env.syuchyuchyu` に平文で書く | Claude が案内し、ユーザーが値を確認して進める(秘密ではないので値自体は手順書内に書いてよいが、ここでは manual-work.txt を参照する形にする) |
-| `X_OAUTH_REDIRECT_URI` | 環境変数(`process.env` を直接読む。params未登録) | `xAuthorization`、`scheduledStudyPosting` の中の token 交換 | X の OAuth コールバック URI(アプリの独自スキーム)。**値は `gokaku://x-auth/callback`**(manual-work.txt W7 で X 開発者ポータルに登録済みの値と完全一致させる必要がある) | manual-work.txt W7 | `functions/.env.syuchyuchyu` に平文で書く | Claude が値を案内し、ユーザーが承認する(秘密ではない) |
-| `X_OAUTH_STATE_TTL_SECONDS` | 環境変数(同上) | `xAuthorization` | OAuth の `state` の有効期限(秒) | 600(10分。requirements の 2026-12-12 ユーザー決定) | `functions/.env.syuchyuchyu` に平文で書く | 決定済み(600) |
+| `X_OAUTH_REDIRECT_URI` | 環境変数(`process.env` を直接読む。params未登録) | `xAuthorization`(token 交換で実際に送る)、`authAccountAction`(退会時のベストエフォートの X トークン失効 `revokeXTokens` が `readAuthorizationConfig()` を呼ぶため、この値が読めないと失効処理だけが静かに失敗する。送信はしない)。**`scheduledStudyPosting` は使わない**(`refresh_token` の取得のみで、`redirect_uri` を送らない。`functions/src/xAuth/tokenTransport.ts` の `createBody` で確認済み) | X の OAuth コールバック URI(アプリの独自スキーム)。**値は `gokaku://x-auth/callback`**(manual-work.txt W7 で X 開発者ポータルに登録済みの値と完全一致させる必要がある) | manual-work.txt W7 | `functions/.env.syuchyuchyu` に平文で書く | Claude が値を案内し、ユーザーが承認する(秘密ではない) |
+| `X_OAUTH_STATE_TTL_SECONDS` | 環境変数(同上) | `xAuthorization`(state の有効期限として実際に使う)、`authAccountAction`(同上。`readAuthorizationConfig()` がこの値も検証するため、未設定だと退会時の X トークン失効がベストエフォートで失敗する) | OAuth の `state` の有効期限(秒) | 600(10分。requirements の 2026-12-12 ユーザー決定) | `functions/.env.syuchyuchyu` に平文で書く | 決定済み(600) |
 
 ### X_TOKEN_ENCRYPTION_KEY の生成方法(本番用)
 
@@ -62,11 +62,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 (確認済み: この式は `X_TOKEN_ENCRYPTION_KEY` が要求する形式 `^[A-Za-z0-9+/]{43}=$` の
 44文字の値を生成する)
 
-### 未決定の点(実行前にユーザーに確認すること)
+### 決定済みの点(参考)
 
-- `X_OAUTH_STATE_TTL_SECONDS`: 600秒(10分)に決定(2026-12-12 ユーザー決定)
+- `X_OAUTH_STATE_TTL_SECONDS`: 600秒(10分)に決定済み(2026-12-12 ユーザー決定。requirements.md に記録済み)
   (X の認可画面を開いてから戻ってくるまでの余裕と、認可コードを横取りされるリスクのバランスを
-  考えた一般的な値)。この手順書の実行前にユーザーの承認を得てから `functions/.env.syuchyuchyu` に書く
+  考えた一般的な値)。追加の承認は不要。上記 3-1 の `functions/.env.syuchyuchyu` にそのまま書く
 
 ---
 
