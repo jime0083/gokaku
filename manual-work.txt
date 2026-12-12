@@ -82,7 +82,9 @@ Work 6: App Store Connect の設定(アプリ登録・サブスクリプショ�
     [x] 手順3 完了(2026-11-18): In-App Purchase キーを発行。キー ID 84J4BVAA9V、Issuer ID 4b6aefbb-15fd-4c93-8f46-2534e1aa4874(どちらも秘密ではない)。
         .p8 ファイルはリポジトリ外の /Users/jime0083/keys/gokaku/SubscriptionKey_84J4BVAA9V.p8 に移動(権限 600)。中身はチャット・リポジトリに置かない。
         8-2 で Functions のシークレット APPLE_IAP_SIGNING_KEY・APPLE_IAP_KEY_ID・APPLE_IAP_ISSUER_ID に登録する
-    [ ] 手順4 未着手: Server Notifications V2 の URL(8-2 で URL が決まってから)
+    [ ] 手順4: Server Notifications V2 の URL(2026-12-12 の 8-2 のデプロイで決まった)
+        URL: https://asia-northeast1-syuchyuchyu.cloudfunctions.net/appleServerNotification
+        App Store Connect で合格ウォッチのアプリを開き、「App 情報」の「App Store Server Notifications」で、本番(Production)とサンドボックス(Sandbox)の両方の URL にこの同じ URL を入れ、バージョンは「バージョン 2」を選んで保存する(サーバーは本番・サンドボックスの両方を1つの URL で受け付ける。画面の文言・場所は未確認)
 内容:
   1. App Store Connect に W2 の Bundle ID でアプリを登録する(Sign in with Apple を有効にする)
   2. サブスクリプショングループを1つ作り、月額300円・年額3,000円の自動更新サブスクリプションを作成する
