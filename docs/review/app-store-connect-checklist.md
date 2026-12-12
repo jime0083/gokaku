@@ -12,8 +12,8 @@ requirements.md のデータモデル(5章)とアプリ・Functionsのコード(
 判断が必要な点」4)。
 
 ## URL
-- サポートURL: https://jime0083.github.io/okiroya-support/gokaku/contact.html
-- プライバシーポリシーURL: https://jime0083.github.io/okiroya-support/gokaku/privacy-policy.html
+- サポートURL: https://jime0083.github.io/okiroya-support/contact.html
+- プライバシーポリシーURL: https://jime0083.github.io/okiroya-support/privacy-policy.html
 - (注)これらのページはまだ公開されていない(8-1aで作成中、manual-work の手順でユーザーが
   GitHub Pagesに配置する)。App Store Connectへの入力・提出は、ページが実際に開けるように
   なってから行うこと

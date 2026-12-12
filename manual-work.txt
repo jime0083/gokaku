@@ -276,12 +276,13 @@ Work 17: 本番の Firebase でログインの方法が Google と Apple だけ�
 Work 18: 利用規約・プライバシーポリシー・問い合わせのページを GitHub Pages に置く(8-1)
 =====================================
 [ ] 状態: 未着手
-目的: 合格ウォッチの3ページを公開する(2026-12-11 ユーザー決定で GitHub Pages を使う)
+目的: すべてのアプリで使う共通の3ページを公開する(2026-12-11 ユーザー決定で GitHub Pages、2026-12-12 決定でいちばん上の共通版)
 内容:
-  1. 8-1a で Claude が用意し、あなたが文面に OK を出した legal-pages/gokaku/ の3つのファイル(terms-of-service.html・privacy-policy.html・contact.html)を、GitHub の okiroya-support リポジトリの gokaku/ フォルダに置いて公開する(今の okiroya-support のページと同じ公開のしかた)
-  2. ブラウザで次の3つが開けることを確かめる:
-     https://jime0083.github.io/okiroya-support/gokaku/terms-of-service.html
-     https://jime0083.github.io/okiroya-support/gokaku/privacy-policy.html
-     https://jime0083.github.io/okiroya-support/gokaku/contact.html
-  3. 「W18完了」と Claude に伝える
+  1. 8-1a で Claude が書き直し、あなたが文面に OK を出した、デスクトップの「利用規約・プラポリ」フォルダの3つのファイル(terms-of-service.html・privacy-policy.html・contact.html)を、GitHub の okiroya-support リポジトリのいちばん上に置く(terms-of-service.html・privacy-policy.html は今あるファイルを置き換える。contact.html は新しく足す)
+  2. ブラウザで次の3つが開けて、新しい文面になっていることを確かめる:
+     https://jime0083.github.io/okiroya-support/terms-of-service.html
+     https://jime0083.github.io/okiroya-support/privacy-policy.html
+     https://jime0083.github.io/okiroya-support/contact.html
+  3. 今の別のアプリでもこの共通版を見ることになるので、そのアプリの中身と合っているかをあなたが確かめる
+  4. 「W18完了」と Claude に伝える
 最終ライン: 8-1b 開始前
