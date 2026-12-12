@@ -1330,6 +1330,7 @@ Phase 8: リリース準備
 [ ] 8-8 実機テスト用に、本番の設定のアプリを Xcode でユーザーの iPhone に入れる(W12 の前提)
     ※開始前確認: 8-2(本番のデプロイ)完了
     ※2026-12-12 ユーザー決定: 実機テストは Xcode でビルドして iPhone に直接入れて行う(TestFlight は使わない。TestFlight・アーカイブは W10 の審査に出すときだけ)。最初に作った docs/deploy/testflight.md は W10 の提出のときの手順として残す
+    ※2026-12-12: docs/deploy/testflight.md は review PASS(切り替えの仕組みとコードの一致、APP_ENV=production の prebuild のあと Release のシミュレータのビルドが通り、使い捨てのシミュレータで dev-* の8ルートに届かないことをレビューでも再現)。完了条件(2) はこの確認で満たす。残りは (1) device-test.md と (3)
     内容: 本番の設定(APP_ENV=production の prebuild、Release の構成で本番の Functions を使う)のアプリを、Xcode の Run でユーザーの iPhone に入れるまでの手順書(docs/deploy/device-test.md)を用意する。Run の構成を Release にする方法、署名(ユーザーの Apple アカウント・自動署名・iPhone の開発者モード)、App Group・Sign in with Apple・プッシュ通知の Capability で詰まりやすい点、終わったら開発用(Emulator)に戻す手順、Sandbox の購入をする場合のテスト用アカウントの設定。Release のビルドで開発用の画面に届かないことを確かめる
     完了条件: (1) 手順書(docs/deploy/device-test.md) (2) Release のビルドが通り、開発用の画面に届かないことの確認 (3) ユーザーの iPhone に入り起動したことのユーザー報告(その後 W12)
 
