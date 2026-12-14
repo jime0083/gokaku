@@ -1341,6 +1341,11 @@ Phase 8: リリース準備
     完了条件: (1) 名前付きのアプリが先にあるときも既定のアプリが作られ getFirestore が使えるテスト(直す前に戻すと落ちる) (2) 全関数が同じ ensureAdminApp を通ることの確認 (3) npm run test:functions・typecheck・lint (4) ユーザー承認のうえ本番へ再デプロイし、issueDeviceToken のログに app/no-app が出なくなること(読み取りで確認)
     ※進行中(2026-12-14): review・security PASS(ensureAdminApp を getApp() の有無で判断に、firebaseAdmin.test.ts で RED 再現、test:functions 60/1918)。コードはコミット済み。(4) 2026-12-14 ユーザー承認のうえ本番へ再デプロイ(14関数 update 成功)。残り: issueDeviceToken のログに app/no-app が出なくなることの確認(実機で次に登録を試したあと読み取りで確認)
 
+[ ] 8-10 実機で App Group の synchronize() が false を返して記録の消去が失敗する問題の修正(problem P-217 の原因2)
+    ※開始前確認: なし(W12 を止めている不具合)
+    内容: targets/_shared/StudySyncAccountData.swift の synchronize()(UserDefaults.synchronize() が false なら DataError.synchronizationFailed)を、失敗の条件にしないよう直す(Apple の文書で synchronize() の扱いを確かめ、呼び出しを残すか外すかを決めて報告)。書いた後に読み直して確かめる処理(writeVerificationFailed)は残す。同じ理由で失敗しうる他の Swift のコード(App Group・Keychain の書き込み後の確認)がないかも確かめる。直したら、実機で登録まで進めることをユーザーに確かめてもらう
+    完了条件: (1) synchronize() が false を返す作り物でも消去・書き込みが成功し、読み直しの確認で本当に書けなかったときだけ失敗するテスト(test:swift) (2) 既存の test:swift・npm test・typecheck・lint (3) Xcode で実機に入れて「OK、登録する」が課金画面まで進むことのユーザー報告
+
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)
     内容: 決めた投稿文に合わせて、サーバーの投稿文の組み立て(functions の xPosting)とテストを直す。docs/review/(審査用メモの投稿文の例)と、W12 の手順の投稿文の記述も合わせる

@@ -3117,7 +3117,7 @@
 
 ## P-217: 実機(本番の設定)で Google でログインして「OK、登録する」を押すと「登録できませんでした。時間をおいてもう一度お試しください」になり登録できない
 - 記録日: 2026-12-14
-- 状態: 調査中(W12 の実機テストでユーザーが発見)
+- 状態: 原因特定・修正待ち(原因1は 8-9 で修正・本番へ再デプロイ済み。原因2は 8-10 で修正)
 - 発生環境: ユーザーの iPhone(実機)。8-8 の手順で APP_ENV=production の prebuild、Xcode の Run(Release・StoreKit Configuration None)で入れたアプリ。本番の Firebase(syuchyuchyu)
 - 再現手順: はじめる → オンボーディング(試験日 2027-04-14・目標 100 時間・最低 10 分・努力 30 分)→ ペース確認で「OK、登録する」→ Google で kuritahajime.business@gmail.com にログイン → ペース確認に「登録できませんでした。時間をおいてもう一度お試しください」と「再試行」が出て先へ進めない
 - 根拠: ユーザーのスクショ(2026-12-14 13:44)
@@ -3185,3 +3185,9 @@
 1. `ensureAdminApp()` の判定を「defaultApp が存在するか」に直す(例: `getApps().some(a => a.name === '[DEFAULT]')` にする、または `try { getApp(); } catch { initializeApp(); }` に変える)。全 authenticated callable に影響する共通修正であり、影響範囲の大きさから単独タスクとして切り出す
 2. 画面に出た REGISTER_OTHER_ERROR の直接原因(purge 2関数のどちらか)の特定には実機での再現時に Xcode コンソールログを取得する調査が別途必要(このタスクの範囲外)
 - 状態: 調査中(ensureAdminApp の欠陥は原因の1つとして確定。画面表示の直接原因は未確定のため「解決済み」にしない)
+- 原因2の特定(2026-12-14): 一時的な診断(コミットせず、確認後にバックアップから元に戻した)を入れて実機で再現。画面に「stage=purgeNative code=ERR_UNEXPECTED … [P217-DIAG] stage=appGroup underlying=synchronizationFailed」。登録の最初の「他のアカウントの記録を端末から消す」処理のうち、App Group(UserDefaults(suiteName:))の消去で失敗していた
+  - targets/_shared/StudySyncAccountData.swift 316-318行目: `private func synchronize() throws { guard preferences.synchronize() else { throw DataError.synchronizationFailed } }`。UserDefaults.synchronize() が false を返すと失敗にする。この synchronize() は消去・書き込みの前後で何度も呼ばれる(83・148・164・166・188・196・234・248・256・260・287・293 行目付近)
+  - 実機では synchronize() が false を返した(シミュレータ・macOS の swift test では true を返すため、これまでのテストでは見つからなかった)。Apple の文書では synchronize() は「不要で使うべきでない」とされ、戻り値で書き込みの成否を判断する前提になっていない(出典の正確な文言は 8-10 で確認する)
+  - 書き込みが本当に反映されたかは、各所で書いた後に読み直して確かめる処理(writeVerificationFailed)が既にあるので、synchronize() の戻り値を失敗の条件にしなくても安全は保てる見込み
+  - 同じ synchronize() はログアウト・アカウント削除・ログイン時の消去など App Group を触る処理全体で使われているので、実機ではそれらも同じ理由で失敗しうる
+- 対応: 8-10 で synchronize() の戻り値を失敗の条件から外す(呼ぶかどうかも含めて決める)。読み直しによる確認は残す。直したあと、実機で登録まで進めることを確かめる
