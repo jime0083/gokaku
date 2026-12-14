@@ -1335,16 +1335,17 @@ Phase 8: リリース準備
     内容: 本番の設定(APP_ENV=production の prebuild、Release の構成で本番の Functions を使う)のアプリを、Xcode の Run でユーザーの iPhone に入れるまでの手順書(docs/deploy/device-test.md)を用意する。Run の構成を Release にする方法、署名(ユーザーの Apple アカウント・自動署名・iPhone の開発者モード)、App Group・Sign in with Apple・プッシュ通知の Capability で詰まりやすい点、終わったら開発用(Emulator)に戻す手順、Sandbox の購入をする場合のテスト用アカウントの設定。Release のビルドで開発用の画面に届かないことを確かめる
     完了条件: (1) 手順書(docs/deploy/device-test.md) (2) Release のビルドが通り、開発用の画面に届かないことの確認 (3) ユーザーの iPhone に入り起動したことのユーザー報告(その後 W12)
 
-[ ] 8-9 本番で Functions の Firebase の初期化が飛ばされる問題の修正(problem P-217 の原因1)  【セキュリティ確認】
+[x] 8-9 本番で Functions の Firebase の初期化が飛ばされる問題の修正(problem P-217 の原因1)  【セキュリティ確認】
     ※開始前確認: なし(本番への再デプロイはユーザーの承認を得てから)
     内容: functions/src/firebaseAdmin.ts の ensureAdminApp は getApps().length===0 のときだけ initializeApp する。本番では firebase-functions が callable の認証の検証で名前付きのアプリ(__FIREBASE_FUNCTIONS_SDK__)を先に作るため、既定のアプリが作られず getFirestore が app/no-app で落ちる(issueDeviceToken で発生。他の認証付きの callable も同じ)。既定のアプリがあるかで判断するよう直す(例: getApp() を試して無ければ initializeApp())。Emulator では検証が省かれるため再現しないので、名前付きのアプリが先にある状態を作るテストで直ったことを確かめる。直したら本番へ Functions を再デプロイする(ユーザー承認のうえ)
     完了条件: (1) 名前付きのアプリが先にあるときも既定のアプリが作られ getFirestore が使えるテスト(直す前に戻すと落ちる) (2) 全関数が同じ ensureAdminApp を通ることの確認 (3) npm run test:functions・typecheck・lint (4) ユーザー承認のうえ本番へ再デプロイし、issueDeviceToken のログに app/no-app が出なくなること(読み取りで確認)
-    ※進行中(2026-12-14): review・security PASS(ensureAdminApp を getApp() の有無で判断に、firebaseAdmin.test.ts で RED 再現、test:functions 60/1918)。コードはコミット済み。(4) 2026-12-14 ユーザー承認のうえ本番へ再デプロイ(14関数 update 成功)。残り: issueDeviceToken のログに app/no-app が出なくなることの確認(実機で次に登録を試したあと読み取りで確認)
+    ※進行中(2026-12-14): review・security PASS(ensureAdminApp を getApp() の有無で判断に、firebaseAdmin.test.ts で RED 再現、test:functions 60/1918)。コードはコミット済み。(4) 2026-12-14 ユーザー承認のうえ本番へ再デプロイ(14関数 update 成功)。再デプロイ(05:21Z)の後、ensureUserAccount(getFirestore を使う)が 05:48Z に成功し登録が通った。再デプロイ後の app/no-app のログなし。完了(2026-12-14)
 
-[ ] 8-10 実機で App Group の synchronize() が false を返して記録の消去が失敗する問題の修正(problem P-217 の原因2)
+[x] 8-10 実機で App Group の synchronize() が false を返して記録の消去が失敗する問題の修正(problem P-217 の原因2)
     ※開始前確認: なし(W12 を止めている不具合)
     内容: targets/_shared/StudySyncAccountData.swift の synchronize()(UserDefaults.synchronize() が false なら DataError.synchronizationFailed)を、失敗の条件にしないよう直す(Apple の文書で synchronize() の扱いを確かめ、呼び出しを残すか外すかを決めて報告)。書いた後に読み直して確かめる処理(writeVerificationFailed)は残す。同じ理由で失敗しうる他の Swift のコード(App Group・Keychain の書き込み後の確認)がないかも確かめる。直したら、実機で登録まで進めることをユーザーに確かめてもらう
     完了条件: (1) synchronize() が false を返す作り物でも消去・書き込みが成功し、読み直しの確認で本当に書けなかったときだけ失敗するテスト(test:swift) (2) 既存の test:swift・npm test・typecheck・lint (3) Xcode で実機に入れて「OK、登録する」が課金画面まで進むことのユーザー報告
+    ※完了(2026-12-14): 2回目の再レビューで PASS(差し戻し1回: StudySyncQueue に同じ判定が残っていた)。StudySyncAccountData と StudySyncQueue で CFPreferencesAppSynchronize の戻り値を失敗の条件にせず、書いた後の読み直しで判断(呼び出しは残す)。test:swift 93件。実機: ユーザーが Xcode の Run で入れたアプリで「OK、登録する」が課金画面まで進むことを確認(2026-12-14)。ロック画面の送信待ちのキューは W12 で確かめる
 
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)

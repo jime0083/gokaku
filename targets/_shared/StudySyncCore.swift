@@ -384,19 +384,22 @@ enum StudySyncQueue {
     static var maxItems: Int { StudySyncConstants.queueMaxItems }
 
     /// 末尾に積む。上限(maxItems)を超えたら、最も古いものから捨てる(古い順に並んでいる前提。5-3c-6)
+    /// `write` はテスト専用の注入口(8-10): 「実際には書き込みが反映されない」状態を作り、
+    /// synchronize の戻り値(Bool)に頼らず読み直しの一致で成否を判断していることを確かめるため
     @discardableResult
     static func enqueue(
         _ item: StudySyncQueueItem,
-        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize,
+        write: (CFString, CFPropertyList?, CFString) -> Void = CFPreferencesSetAppValue
     ) -> Bool {
-        guard let data = try? JSONEncoder().encode(item),
-            var items = synchronizedRawItems(preferencesID: preferencesID)
-        else { return false }
+        guard let data = try? JSONEncoder().encode(item) else { return false }
+        var items = synchronizedRawItems(preferencesID: preferencesID, synchronize: synchronize)
         items.append(data)
         if items.count > maxItems {
             items.removeFirst(items.count - maxItems)
         }
-        return writeAndVerify(items, preferencesID: preferencesID)
+        return writeAndVerify(items, preferencesID: preferencesID, synchronize: synchronize, write: write)
     }
 
     /// キューの内容を全て読み出す(空にはしない。読み込めない項目は捨てる。既存の動き)。
@@ -406,8 +409,11 @@ enum StudySyncQueue {
     /// 対象ですらない項目までキューから消えてしまう(実機の確認で再現した)。
     /// そのため読み出し(peekAll)と置き換え(replaceAll)を分離し、StudySyncAPI.flush が
     /// 計算を終えた最後に1回だけ replaceAll で書き戻す形にする(book 木に途中経過を書かない)
-    static func peekAll(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> [StudySyncQueueItem] {
-        decodedItems(preferencesID: preferencesID)
+    static func peekAll(
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize
+    ) -> [StudySyncQueueItem] {
+        decodedItems(preferencesID: preferencesID, synchronize: synchronize)
     }
 
     /// キューの内容を丸ごと置き換える(1回の書き込み)。上限(maxItems)を超えたら、
@@ -415,58 +421,82 @@ enum StudySyncQueue {
     @discardableResult
     static func replaceAll(
         _ items: [StudySyncQueueItem],
-        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize,
+        write: (CFString, CFPropertyList?, CFString) -> Void = CFPreferencesSetAppValue
     ) -> Bool {
         var trimmed = items
         if trimmed.count > maxItems {
             trimmed.removeFirst(trimmed.count - maxItems)
         }
         let encoded = trimmed.compactMap { try? JSONEncoder().encode($0) }
-        return writeAndVerify(encoded, preferencesID: preferencesID)
+        return writeAndVerify(encoded, preferencesID: preferencesID, synchronize: synchronize, write: write)
     }
 
-    static func count(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> Int {
-        rawItems(preferencesID: preferencesID).count
+    static func count(
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize
+    ) -> Int {
+        rawItems(preferencesID: preferencesID, synchronize: synchronize).count
     }
 
     /// 「トークンを待つ」印が付いている件数(キューを空にせずに数えるだけ。確認画面での表示用。5-3c-6)
-    static func waitingForTokenCount(preferencesID: CFString = StudySyncQueue.defaultPreferencesID) -> Int {
-        decodedItems(preferencesID: preferencesID).filter(\.waitingForToken).count
+    static func waitingForTokenCount(
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize
+    ) -> Int {
+        decodedItems(preferencesID: preferencesID, synchronize: synchronize).filter(\.waitingForToken).count
     }
 
-    private static func decodedItems(preferencesID: CFString) -> [StudySyncQueueItem] {
-        rawItems(preferencesID: preferencesID).compactMap {
+    private static func decodedItems(
+        preferencesID: CFString, synchronize: (CFString) -> Bool
+    ) -> [StudySyncQueueItem] {
+        rawItems(preferencesID: preferencesID, synchronize: synchronize).compactMap {
             try? JSONDecoder().decode(StudySyncQueueItem.self, from: $0)
         }
     }
 
-    private static func rawItems(preferencesID: CFString) -> [Data] {
-        synchronizedRawItems(preferencesID: preferencesID) ?? []
+    private static func rawItems(preferencesID: CFString, synchronize: (CFString) -> Bool) -> [Data] {
+        synchronizedRawItems(preferencesID: preferencesID, synchronize: synchronize)
     }
 
     /// 呼び出し元の操作lease内で、別プロセスの最後の書き込みを読み直す。
-    /// 同期失敗を空キューとして書き戻さないため、flushにはnilを伝える。
+    /// 8-10(problem P-217 原因2の派生): 以前は同期(synchronize)が false を返すと nil を返し、
+    /// flush側はそれを「空キューとして書き戻さない」安全策として扱っていた。だが実機では
+    /// 書き込みが実際には成功していても synchronize が false を返すことがあり、その場合に
+    /// nil を返してしまうと読み出しそのものが常に失敗したことになり、送信待ちキューが
+    /// 丸ごと機能しなくなる。そのため synchronize の戻り値に関わらず読み出す(常に配列を返す)
     static func peekAllSynchronizedUnlocked(
-        preferencesID: CFString = StudySyncQueue.defaultPreferencesID
-    ) -> [StudySyncQueueItem]? {
-        synchronizedRawItems(preferencesID: preferencesID)?.compactMap {
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize
+    ) -> [StudySyncQueueItem] {
+        synchronizedRawItems(preferencesID: preferencesID, synchronize: synchronize).compactMap {
             try? JSONDecoder().decode(StudySyncQueueItem.self, from: $0)
         }
     }
 
-    private static func synchronizedRawItems(preferencesID: CFString) -> [Data]? {
-        guard CFPreferencesAppSynchronize(preferencesID) else { return nil }
+    /// CFPreferencesAppSynchronize を呼び、保留中の書き込みを永続化・最新値の読み直しを促す。
+    /// 戻り値(Bool)は失敗の条件にしない(StudySyncAccountData.synchronize と同じ考え方。8-10):
+    /// 実機では書き込みが実際には成功していても false を返すことがある(problem P-217 原因2)。
+    private static func synchronizedRawItems(
+        preferencesID: CFString, synchronize: (CFString) -> Bool
+    ) -> [Data] {
+        _ = synchronize(preferencesID)
         return (CFPreferencesCopyAppValue(
             StudySyncConstants.pendingQueueKey as CFString, preferencesID
         ) as? [Data]) ?? []
     }
 
-    private static func writeAndVerify(_ items: [Data], preferencesID: CFString) -> Bool {
-        guard CFPreferencesAppSynchronize(preferencesID) else { return false }
-        CFPreferencesSetAppValue(
-            StudySyncConstants.pendingQueueKey as CFString, items as CFArray, preferencesID
-        )
-        guard let stored = synchronizedRawItems(preferencesID: preferencesID) else { return false }
+    /// 書き込み後、synchronize の戻り値ではなく読み直した内容が一致するかどうかで成否を判断する
+    /// (StudySyncAccountData の writeVerificationFailed と同じ考え方。8-10)
+    private static func writeAndVerify(
+        _ items: [Data], preferencesID: CFString,
+        synchronize: (CFString) -> Bool,
+        write: (CFString, CFPropertyList?, CFString) -> Void
+    ) -> Bool {
+        _ = synchronize(preferencesID)
+        write(StudySyncConstants.pendingQueueKey as CFString, items as CFArray, preferencesID)
+        let stored = synchronizedRawItems(preferencesID: preferencesID, synchronize: synchronize)
         return stored == items
     }
 }
@@ -568,10 +598,7 @@ enum StudySyncAPI {
         retainDiscarded: Bool = false,
         matching shouldSend: (StudySyncQueueItem) -> Bool
     ) async -> Int {
-        guard let pending = StudySyncQueue.peekAllSynchronizedUnlocked() else {
-            StudySyncLastSyncError.set("nativeキューを同期できませんでした。再試行してください")
-            return 0
-        }
+        let pending = StudySyncQueue.peekAllSynchronizedUnlocked()
         var sentCount = 0
         var newQueue: [StudySyncQueueItem] = []
         var stopped = false

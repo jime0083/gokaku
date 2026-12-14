@@ -22,7 +22,6 @@ struct StudySyncAccountData {
     /// `XCTAssertEqual` で比較できるようにするための最小の変更。全ケースが連想値を持たないため、
     /// 挙動は変えない
     enum DataError: Error, Equatable {
-        case synchronizationFailed
         case unknownOwnership
         case measuring
         case invalidIdentity
@@ -80,7 +79,7 @@ struct StudySyncAccountData {
     /// sanitize loaderを介さず、rawの破損・UIDなしをエラーとして保持する。
     /// 検査は読み取りのみ。他UIDの項目も除外・変更しない。
     func inspectUnlocked() throws -> Inspection {
-        try synchronize()
+        synchronize()
         var queueOwners: [String] = []
         if let raw = preferences.read(StudySyncConstants.pendingQueueKey) {
             guard let entries = raw as? [Data] else {
@@ -145,7 +144,7 @@ struct StudySyncAccountData {
         for field in Field.allCases where before.scalarOwners[field] == .owned(uid) {
             preferences.write(field.rawValue, nil)
             preferences.write(field.receiptKey, nil)
-            try synchronize()
+            synchronize()
             guard preferences.read(field.rawValue) == nil,
                 preferences.read(field.receiptKey) == nil
             else { throw DataError.writeVerificationFailed }
@@ -161,9 +160,9 @@ struct StudySyncAccountData {
 
     /// 通常の新規書込の直前に既存receiptを無効化する。raw値は触らない。
     func invalidateReceipt(field: Field) throws {
-        try synchronize()
+        synchronize()
         preferences.write(field.receiptKey, nil)
-        try synchronize()
+        synchronize()
         guard preferences.read(field.receiptKey) == nil else {
             throw DataError.writeVerificationFailed
         }
@@ -185,7 +184,7 @@ struct StudySyncAccountData {
 
     private func recordReceiptValue(field: Field, uid: String, value: Any) throws {
         guard Self.validIdentity(uid) else { throw DataError.invalidIdentity }
-        try synchronize()
+        synchronize()
         guard let raw = preferences.read(field.rawValue),
             Self.validScalar(raw, field: field),
             Self.equalScalar(raw, value, field: field)
@@ -193,7 +192,7 @@ struct StudySyncAccountData {
         preferences.write(field.receiptKey, [
             "version": Self.receiptVersion, "uid": uid, "value": value,
         ])
-        try synchronize()
+        synchronize()
         guard ownership(field: field) == .owned(uid),
             let written = preferences.read(field.rawValue),
             Self.equalScalar(written, value, field: field)
@@ -206,8 +205,8 @@ struct StudySyncAccountData {
     /// ActivityKit・Keychain・通知はここでは扱わない(呼び出し側・3-7e の役目)。
     /// 呼び出し側が排他(StudySyncAccountGate)を保持すること。
     /// 各対象(activeSession・queue・scalarの各field)を独立して検査・消去・書込検証するため、
-    /// 途中で synchronize 等が失敗して throw しても、それより前に消したものは消えたままになる
-    /// (再実行すれば、まだ残っている分だけを続けて消せる。冪等)
+    /// 途中で書込検証(writeVerificationFailed)等が失敗して throw しても、それより前に消したものは
+    /// 消えたままになる(再実行すれば、まだ残っている分だけを続けて消せる。冪等)
     func purgeForeignUnlocked(uid: String) throws {
         guard Self.validIdentity(uid) else { throw DataError.invalidIdentity }
         try purgeActiveSessionUnlocked(keeping: uid)
@@ -231,7 +230,7 @@ struct StudySyncAccountData {
 
     /// activeSession が uid 以外(他uid・壊れた形式=legacy相当)なら消す。uid 自身のものは残す
     private func purgeActiveSessionUnlocked(keeping uid: String) throws {
-        try synchronize()
+        synchronize()
         guard let raw = preferences.read(Self.activeSessionKey) else { return }
         let ownUid: String?
         if let data = raw as? Data,
@@ -245,7 +244,7 @@ struct StudySyncAccountData {
         }
         guard ownUid != uid else { return }
         preferences.write(Self.activeSessionKey, nil)
-        try synchronize()
+        synchronize()
         guard preferences.read(Self.activeSessionKey) == nil else {
             throw DataError.writeVerificationFailed
         }
@@ -253,11 +252,11 @@ struct StudySyncAccountData {
 
     /// 送信待ちキューのうち uid 以外(他uid・壊れた形式=legacy相当)の項目を消す。uid 自身の項目は残す
     private func purgeQueueUnlocked(keeping uid: String) throws {
-        try synchronize()
+        synchronize()
         guard let raw = preferences.read(StudySyncConstants.pendingQueueKey) else { return }
         guard let entries = raw as? [Data] else {
             preferences.write(StudySyncConstants.pendingQueueKey, nil)
-            try synchronize()
+            synchronize()
             guard preferences.read(StudySyncConstants.pendingQueueKey) == nil else {
                 throw DataError.writeVerificationFailed
             }
@@ -276,7 +275,7 @@ struct StudySyncAccountData {
         }
         guard kept.count != entries.count else { return }
         preferences.write(StudySyncConstants.pendingQueueKey, kept.isEmpty ? nil : kept)
-        try synchronize()
+        synchronize()
         let after = (preferences.read(StudySyncConstants.pendingQueueKey) as? [Data]) ?? []
         guard after == kept else { throw DataError.writeVerificationFailed }
     }
@@ -284,13 +283,13 @@ struct StudySyncAccountData {
     /// scalar(currentGoalId 等)のうち uid 以外の所有(他uid所有・unknown=legacy相当)を消す。
     /// uid 自身の所有・未設定(absent)は変更しない(既存の eraseScalarsForAccountUnlocked と同じ形)
     private func purgeScalarsUnlocked(keeping uid: String) throws {
-        try synchronize()
+        synchronize()
         for field in Field.allCases {
             let current = ownership(field: field)
             guard current != .owned(uid), current != .absent else { continue }
             preferences.write(field.rawValue, nil)
             preferences.write(field.receiptKey, nil)
-            try synchronize()
+            synchronize()
             guard preferences.read(field.rawValue) == nil,
                 preferences.read(field.receiptKey) == nil
             else { throw DataError.writeVerificationFailed }
@@ -313,8 +312,14 @@ struct StudySyncAccountData {
         return .owned(uid)
     }
 
-    private func synchronize() throws {
-        guard preferences.synchronize() else { throw DataError.synchronizationFailed }
+    /// CFPreferencesAppSynchronize を呼び、保留中の書き込みを永続化・最新値の読み直しを促す
+    /// (Apple の文書: 複数回の CFPreferencesSetAppValue の後に呼ぶことが前提とされている)。
+    /// 戻り値(Bool)は失敗の条件にしない: 実機では書き込みが実際には成功していても false を
+    /// 返すことがある(problem P-217 原因2。シミュレータ・macOS では再現しない)。
+    /// 本当に書けたかどうかは、呼び出し側が書き込み直後に read() で読み直して確かめる
+    /// (writeVerificationFailed)。
+    private func synchronize() {
+        _ = preferences.synchronize()
     }
 
     private static func validIdentity(_ value: String) -> Bool {

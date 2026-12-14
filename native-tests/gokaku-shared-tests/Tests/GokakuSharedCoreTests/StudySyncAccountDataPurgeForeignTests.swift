@@ -27,22 +27,64 @@ final class StudySyncAccountDataPurgeForeignTests: XCTestCase {
         }
     }
 
-    /// synchronize() の呼び出し回数を数え、指定した呼び出し回数だけ失敗(false)を返す
-    /// (完了条件3: 途中で失敗したときに安全に止まり、再実行できることを確かめるための注入)
+    /// synchronize() の呼び出し回数を数える(8-10: 戻り値(Bool)を失敗条件にしなくなった後も
+    /// synchronize() 自体は呼ばれ続けることを確かめるための注入)。常に false を返す設定もできる。
     private final class CountingSynchronizer {
         private(set) var callCount = 0
-        var failOnCall: Int?
+        var alwaysReturnFalse = false
 
         func synchronize() -> Bool {
             callCount += 1
-            if let failOnCall, callCount == failOnCall {
-                return false
-            }
-            return true
+            return !alwaysReturnFalse
+        }
+    }
+
+    /// 8-10(problem P-217 原因2): 実機では CFPreferencesAppSynchronize が、書き込みが実際には
+    /// 成功していても false を返すことがある。このテストでは synchronize が常に false を返す中でも
+    /// write/read 自体は正しく反映される(実機で確認された状態を模す)ため、purge が成功することを
+    /// 確かめる。合わせて synchronize() が(戻り値を無視しつつも)呼ばれ続けていることも確かめる。
+    private final class LyingSynchronizerStore {
+        var storage: [String: Any] = [:]
+        let synchronizer = CountingSynchronizer()
+
+        init() {
+            synchronizer.alwaysReturnFalse = true
         }
 
-        func reset() {
-            callCount = 0
+        var preferences: StudySyncAccountData.Preferences {
+            StudySyncAccountData.Preferences(
+                synchronize: { [weak self] in self?.synchronizer.synchronize() ?? false },
+                read: { [weak self] key in self?.storage[key] },
+                write: { [weak self] key, value in
+                    if let value {
+                        self?.storage[key] = value
+                    } else {
+                        self?.storage.removeValue(forKey: key)
+                    }
+                }
+            )
+        }
+    }
+
+    /// 8-10: 実際には書き込みが反映されない(disk への書き込みそのものが本当に失敗した)状態を
+    /// 作れる注入口。`failWriteForKey` に指定したキーへの write 呼び出しは無視される。
+    private final class FailingWriteStore {
+        var storage: [String: Any] = [:]
+        var failWriteForKey: String?
+
+        var preferences: StudySyncAccountData.Preferences {
+            StudySyncAccountData.Preferences(
+                synchronize: { true },
+                read: { [weak self] key in self?.storage[key] },
+                write: { [weak self] key, value in
+                    guard self?.failWriteForKey != key else { return }
+                    if let value {
+                        self?.storage[key] = value
+                    } else {
+                        self?.storage.removeValue(forKey: key)
+                    }
+                }
+            )
         }
     }
 
@@ -261,52 +303,73 @@ final class StudySyncAccountDataPurgeForeignTests: XCTestCase {
 
     // MARK: - 完了条件3: 途中で失敗したときに安全に止まり、再実行できる
 
-    func test_purge_同期に途中で失敗したら安全に止まり再実行すれば続きから消せる() throws {
-        let store = InMemoryStore()
-        let synchronizer = CountingSynchronizer()
-        let preferences = StudySyncAccountData.Preferences(
-            synchronize: { synchronizer.synchronize() },
-            read: { [weak store] key in store?.storage[key] },
-            write: { [weak store] key, value in
-                if let value {
-                    store?.storage[key] = value
-                } else {
-                    store?.storage.removeValue(forKey: key)
-                }
-            }
-        )
-        let data = StudySyncAccountData(preferences: preferences)
+    func test_purge_実際に書き込みが反映されない場合は安全に止まり再実行すれば続きから消せる() throws {
+        let store = FailingWriteStore()
         store.storage[StudySyncAccountData.activeSessionKey] = activeSessionData(uid: "uid-other")
         store.storage[StudySyncConstants.pendingQueueKey] = [queueItemData(uid: "uid-other")]
-        store.storage[StudySyncAccountData.Field.currentGoalId.rawValue] = "goal-other"
-        try data.recordReceipt(field: .currentGoalId, uid: "uid-other", value: "goal-other")
+        let data = StudySyncAccountData(preferences: store.preferences)
 
-        // activeSession の消去(呼び出し1・2回目のsynchronize)までは成功させ、
-        // queue の消去に入る直前(3回目のsynchronize)で失敗させる
-        synchronizer.reset()
-        synchronizer.failOnCall = 3
+        // activeSession の消去は成功させ、queue の消去だけ実際には書き込みが反映されない状態にする
+        store.failWriteForKey = StudySyncConstants.pendingQueueKey
 
         XCTAssertThrowsError(try data.purgeForeignUnlocked(uid: "uid-self")) { error in
             guard let dataError = error as? StudySyncAccountData.DataError else {
                 XCTFail("DataError ではない: \(error)")
                 return
             }
-            XCTAssertEqual(dataError, .synchronizationFailed)
+            XCTAssertEqual(dataError, .writeVerificationFailed)
         }
 
-        // 安全に止まる: activeSession は既に消えているが、queue・scalar はまだ残っている
+        // 安全に止まる: activeSession は既に消えているが、queue はまだ残っている
         XCTAssertNil(store.storage[StudySyncAccountData.activeSessionKey])
         XCTAssertNotNil(store.storage[StudySyncConstants.pendingQueueKey])
-        XCTAssertNotNil(store.storage[StudySyncAccountData.Field.currentGoalId.rawValue])
 
-        // 同期が復旧すれば、再実行だけで残りが消える
-        synchronizer.failOnCall = nil
+        // 実際に書き込みが反映されるようになれば、再実行だけで残りが消える
+        store.failWriteForKey = nil
         try data.purgeForeignUnlocked(uid: "uid-self")
 
         let after = try data.inspectUnlocked()
         XCTAssertNil(after.activeOwner)
         XCTAssertTrue(after.queueOwners.isEmpty)
+    }
+
+    // MARK: - 8-10(problem P-217 原因2): synchronize() の戻り値(Bool)を失敗の条件にしない
+
+    /// synchronize() が常に false を返しても(実機で確認された状態)、write/read 自体が正しく
+    /// 反映されていれば消去は成功する。合わせて synchronize() 自体(呼び出し)は維持されている
+    /// ことも確かめる(戻り値を無視するだけで、呼ぶこと自体はやめない)。
+    func test_purge_synchronizeが常にfalseを返しても書込と読直しが一致していれば消去は成功する() throws {
+        let store = LyingSynchronizerStore()
+        let data = StudySyncAccountData(preferences: store.preferences)
+        store.storage[StudySyncAccountData.activeSessionKey] = activeSessionData(uid: "uid-other")
+        store.storage[StudySyncConstants.pendingQueueKey] = [queueItemData(uid: "uid-other")]
+        store.storage[StudySyncAccountData.Field.currentGoalId.rawValue] = "goal-other"
+        try data.recordReceipt(field: .currentGoalId, uid: "uid-other", value: "goal-other")
+
+        try data.purgeForeignUnlocked(uid: "uid-self")
+
+        XCTAssertNil(store.storage[StudySyncAccountData.activeSessionKey])
+        XCTAssertNil(store.storage[StudySyncConstants.pendingQueueKey])
+        let after = try data.inspectUnlocked()
         XCTAssertEqual(after.scalarOwners[.currentGoalId], .absent)
+        XCTAssertGreaterThan(store.synchronizer.callCount, 0)
+    }
+
+    /// 実際に書き込みが反映されなかった場合は、synchronize() の戻り値に関係なく読み直しの検証
+    /// (writeVerificationFailed)で失敗することを確かめる(戻り値を無視しても安全が保てることの確認)。
+    func test_purge_synchronizeがtrueでも実際に書けていなければwriteVerificationFailedになる() throws {
+        let store = FailingWriteStore()
+        store.storage[StudySyncAccountData.activeSessionKey] = activeSessionData(uid: "uid-other")
+        store.failWriteForKey = StudySyncAccountData.activeSessionKey
+        let data = StudySyncAccountData(preferences: store.preferences)
+
+        XCTAssertThrowsError(try data.purgeForeignUnlocked(uid: "uid-self")) { error in
+            guard let dataError = error as? StudySyncAccountData.DataError else {
+                XCTFail("DataError ではない: \(error)")
+                return
+            }
+            XCTAssertEqual(dataError, .writeVerificationFailed)
+        }
     }
 
     func test_purge_失敗の後に続けて呼んでも既に消えたものを壊さない() throws {

@@ -127,7 +127,66 @@ final class StudySyncQueueTests: XCTestCase {
 
         let items = StudySyncQueue.peekAllSynchronizedUnlocked(preferencesID: preferencesID)
 
-        XCTAssertEqual(items?.map(\.event.sessionId), ["s1"])
+        XCTAssertEqual(items.map(\.event.sessionId), ["s1"])
+    }
+
+    // MARK: - 8-10(problem P-217 原因2の派生): CFPreferencesAppSynchronize の戻り値(Bool)を
+    // 失敗の条件にしない。実機では書き込みが実際には成功していても false を返すことがある
+
+    /// synchronize が常に false を返しても、実際の書き込み・読み出し(本物の CFPreferences)が
+    /// 正しく反映されていれば enqueue・replaceAll・各読み出しは成功する
+    func test_synchronizeが常にfalseでもenqueue_replaceAll_読み出しは実際に書けていれば成功する() {
+        let alwaysFalse: (CFString) -> Bool = { _ in false }
+
+        XCTAssertTrue(
+            StudySyncQueue.enqueue(
+                makeItem(sessionId: "s1"), preferencesID: preferencesID, synchronize: alwaysFalse
+            )
+        )
+        XCTAssertEqual(
+            StudySyncQueue.peekAll(preferencesID: preferencesID, synchronize: alwaysFalse)
+                .map(\.event.sessionId),
+            ["s1"]
+        )
+        XCTAssertEqual(StudySyncQueue.count(preferencesID: preferencesID, synchronize: alwaysFalse), 1)
+        XCTAssertEqual(
+            StudySyncQueue.peekAllSynchronizedUnlocked(preferencesID: preferencesID, synchronize: alwaysFalse)
+                .map(\.event.sessionId),
+            ["s1"]
+        )
+
+        XCTAssertTrue(
+            StudySyncQueue.replaceAll(
+                [], preferencesID: preferencesID, synchronize: alwaysFalse
+            )
+        )
+        XCTAssertEqual(StudySyncQueue.count(preferencesID: preferencesID, synchronize: alwaysFalse), 0)
+    }
+
+    /// synchronize の戻り値に関わらず、実際には書き込みが反映されなかった場合(write が無視される
+    /// 作り物)は、読み直した内容が一致しないため enqueue・replaceAll は失敗(false)を返す
+    func test_実際に書き込みが反映されない場合はenqueue_replaceAllが失敗する() {
+        let ignoreWrite: (CFString, CFPropertyList?, CFString) -> Void = { _, _, _ in }
+
+        XCTAssertFalse(
+            StudySyncQueue.enqueue(
+                makeItem(sessionId: "s1"), preferencesID: preferencesID, write: ignoreWrite
+            )
+        )
+        XCTAssertEqual(StudySyncQueue.count(preferencesID: preferencesID), 0)
+
+        XCTAssertTrue(
+            StudySyncQueue.enqueue(makeItem(sessionId: "s2"), preferencesID: preferencesID)
+        )
+        XCTAssertFalse(
+            StudySyncQueue.replaceAll(
+                [], preferencesID: preferencesID, write: ignoreWrite
+            )
+        )
+        // 書き込みが反映されなかったので、元の内容(s2)が残ったまま
+        XCTAssertEqual(
+            StudySyncQueue.peekAll(preferencesID: preferencesID).map(\.event.sessionId), ["s2"]
+        )
     }
 
     // MARK: - 既定値(本番の保管場所)が本番の識別子と一致すること
