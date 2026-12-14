@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { AppState } from 'react-native';
+import type { ReactTestRendererNode } from 'react-test-renderer';
 
 import { STUDY_CHECK_INTERVAL_MS, STUDY_CHECK_RESPONSE_WINDOW_MS } from '@shared/index';
 
@@ -50,12 +52,24 @@ jest.mock('@/config/firebase', () => ({
 
 const mockIsAccountOperationBlocked = jest.fn<boolean, []>(() => false);
 const mockGetStudyCheckDevOverride = jest.fn();
+const mockOpenNotificationSettings = jest.fn<Promise<boolean>, []>(() => Promise.resolve(true));
 jest.mock('../../../../modules/study-sync/src/StudySyncModule', () => ({
   __esModule: true,
   default: {
     getStudyCheckDevOverride: mockGetStudyCheckDevOverride,
     isAccountOperationBlocked: mockIsAccountOperationBlocked,
+    openNotificationSettings: mockOpenNotificationSettings,
   },
+}));
+
+/**
+ * 8-15b: 設定アプリの「このアプリの通知」の画面を直接開けなかったときのフォールバック先(openSettings)
+ * だけをモックにする。expo-linking の他の関数(addEventListener 等)は expo-router の画面遷移が
+ * 内部で使うため、jest.requireActual で実物を保ったまま openSettings だけ差し替える
+ */
+jest.mock('expo-linking', () => ({
+  ...jest.requireActual<typeof import('expo-linking')>('expo-linking'),
+  openSettings: jest.fn(() => Promise.resolve()),
 }));
 
 const mockFetchActiveGoalDailyTargets = jest.fn();
@@ -149,6 +163,23 @@ function getLatestNotificationResponseHandler(): (response: Notifications.Notifi
     throw new Error('addNotificationResponseReceivedListener が呼ばれていない');
   }
   return call[0];
+}
+
+/**
+ * 描画された木を先頭から辿り、testID を持つ要素の出現順を配列で返す(8-15b:
+ * 「努力目標勉強時間のバーの後」という場所の確認に使う。要素の描画順そのものを見るため、
+ * スタイルや getByTestId の有無ではなく実際の木構造を辿る)
+ */
+function collectTestIdOrder(node: ReactTestRendererNode | ReactTestRendererNode[] | null): string[] {
+  if (node === null || typeof node === 'string') {
+    return [];
+  }
+  if (Array.isArray(node)) {
+    return node.flatMap((child) => collectTestIdOrder(child));
+  }
+  const ownId = typeof node.props.testID === 'string' ? [node.props.testID as string] : [];
+  const childIds = node.children ? collectTestIdOrder(node.children) : [];
+  return [...ownId, ...childIds];
 }
 
 /** 通知のアクション「勉強中」が押された/起動時の最後の応答として扱う NotificationResponse */
@@ -733,15 +764,22 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       );
     });
 
-    it('確認が ON で通知が許可されていないとき、タイマー画面に案内を出す', async () => {
+    it('確認が ON で通知が許可されていないとき、努力目標勉強時間のバーの後ろに案内を出す(requirements 4-6, 2026-12-15 決定)', async () => {
       (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'denied', granted: false });
       jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
       await renderTimerRouter();
 
       await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
-      expect(screen.getByTestId('timer-notification-permission-notice').props.children).toBe(
-        '通知がオフのため、アプリを閉じていると計測開始から120分で計測が止まります。設定アプリで通知を許可してください',
+      expect(screen.getByTestId('timer-notification-permission-notice-text').props.children).toBe(
+        'アプリを閉じていると計測開始から120分で計測が止まります。設定から通知を許可してください',
       );
+      expect(screen.getByTestId('timer-notification-permission-notice').props.accessibilityRole).toBe('button');
+
+      const order = collectTestIdOrder(screen.toJSON());
+      const goalBarIndex = order.indexOf('timer-goal-progress-bar');
+      const noticeIndex = order.indexOf('timer-notification-permission-notice');
+      expect(goalBarIndex).toBeGreaterThanOrEqual(0);
+      expect(noticeIndex).toBeGreaterThan(goalBarIndex);
     });
 
     it('通知が許可されているときは案内を出さない', async () => {
@@ -760,6 +798,58 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
       await waitFor(() => screen.getByTestId('timer-toggle-button'));
       expect(screen.queryByTestId('timer-notification-permission-notice')).toBeNull();
+    });
+
+    describe('案内を押したとき(8-15a/8-15b。設定アプリの「このアプリの通知」の画面を開く)', () => {
+      beforeEach(() => {
+        (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'denied', granted: false });
+        jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
+      });
+
+      it('StudySync.openNotificationSettings が開けたら(true) expo-linking の openSettings は呼ばない', async () => {
+        mockOpenNotificationSettings.mockResolvedValueOnce(true);
+        await renderTimerRouter();
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+
+        await fireEvent.press(screen.getByTestId('timer-notification-permission-notice'));
+
+        await waitFor(() => expect(mockOpenNotificationSettings).toHaveBeenCalledTimes(1));
+        expect(Linking.openSettings).not.toHaveBeenCalled();
+      });
+
+      it('StudySync.openNotificationSettings が開けなかったら(false) expo-linking の openSettings を開く', async () => {
+        mockOpenNotificationSettings.mockResolvedValueOnce(false);
+        await renderTimerRouter();
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+
+        await fireEvent.press(screen.getByTestId('timer-notification-permission-notice'));
+
+        await waitFor(() => expect(mockOpenNotificationSettings).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(Linking.openSettings).toHaveBeenCalledTimes(1));
+      });
+
+      it('StudySync.openNotificationSettings が例外を投げても、openSettings へ切り替わり落ちない', async () => {
+        mockOpenNotificationSettings.mockRejectedValueOnce(new Error('native error'));
+        await renderTimerRouter();
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+
+        await fireEvent.press(screen.getByTestId('timer-notification-permission-notice'));
+
+        await waitFor(() => expect(Linking.openSettings).toHaveBeenCalledTimes(1));
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+      });
+
+      it('openSettings も失敗しても落ちない(画面は表示されたまま)', async () => {
+        mockOpenNotificationSettings.mockResolvedValueOnce(false);
+        (Linking.openSettings as jest.Mock).mockRejectedValueOnce(new Error('settings error'));
+        await renderTimerRouter();
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+
+        await fireEvent.press(screen.getByTestId('timer-notification-permission-notice'));
+
+        await waitFor(() => expect(Linking.openSettings).toHaveBeenCalledTimes(1));
+        await waitFor(() => screen.getByTestId('timer-notification-permission-notice'));
+      });
     });
   });
 

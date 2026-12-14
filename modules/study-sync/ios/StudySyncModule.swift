@@ -1,5 +1,6 @@
 import ActivityKit
 import ExpoModulesCore
+import UIKit
 import UserNotifications
 
 /// JS(アプリ内タイマー画面。src/features/timer)から、ライブアクティビティ・ロック画面コントロール・
@@ -324,6 +325,25 @@ public class StudySyncModule: Module {
             (try? await UNUserNotificationCenter.current().requestAuthorization(
                 options: [.alert, .sound]
             )) ?? false
+        }
+
+        /// 設定アプリの「このアプリの通知」の画面を直接開く(8-15a で確認した方法。requirements 4-6
+        /// 2026-12-15 ユーザー決定)。UIApplication.openNotificationSettingsURLString(iOS 16+)から
+        /// 作った URL を、メインスレッドで UIApplication.shared.open に渡す。
+        /// 戻り値: 開けたか(URL が作れない・開けなかった場合は false)。
+        /// JS 側(studyCheckNotifications.ts の openNotificationPermissionSettings)は false のとき
+        /// expo-linking の openSettings()(このアプリの設定の画面)にフォールバックする
+        AsyncFunction("openNotificationSettings") { () -> Bool in
+            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else {
+                return false
+            }
+            return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                DispatchQueue.main.async {
+                    UIApplication.shared.open(url, options: [:]) { success in
+                        continuation.resume(returning: success)
+                    }
+                }
+            }
         }
 
         #if DEBUG

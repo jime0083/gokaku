@@ -1381,11 +1381,12 @@ Phase 8: リリース準備
     完了条件: (1) 方法と根拠(Apple の文書の URL) (2) シミュレータで試した結果(スクショ) (3) 結果をユーザーに報告
     ※完了(2026-12-15): 通知の画面を開くのは UIApplication.openNotificationSettingsURLString(iOS 16+。https://developer.apple.com/documentation/uikit/uiapplication/opennotificationsettingsurlstring)。値の文字列は文書になく、React Native・expo-linking に通知の画面を開く関数はない。JS だけでは「このアプリの設定」の画面(Linking.openSettings)しか開けない。直接開くには Swift でこの定数を読んで open する1関数が要る。simctl openurl からの設定の URL は -10814 で拒否される(アプリ内から開く場合の証拠にはならない)
 
-[ ] 8-15b タイマーの通知の案内の文言・場所・押したときの動きを変える
+[x] 8-15b タイマーの通知の案内の文言・場所・押したときの動きを変える
     ※開始前確認: 8-15a の結果をユーザーに報告済み
     ※2026-12-15 ユーザー決定(8-15a の報告後): 今ある modules/study-sync の Swift に、UIApplication.openNotificationSettingsURLString を開く関数を1つ足して、通知の画面を直接開く。開けなかったときは Linking.openSettings()(このアプリの設定の画面)を開く。ネイティブを変えるので、シミュレータ・実機のアプリは作り直す
     内容: src/app/(tabs)/timer.tsx の案内を「アプリを閉じていると計測開始から120分で計測が止まります。設定から通知を許可してください」に変え、努力目標勉強時間のバーの下に置く。出す条件は今のまま(確認 ON かつ通知が許可されていない)。案内の領域を押すと 8-15a で決めた方法で設定アプリを開く
     完了条件: (1) 文言・場所(努力目標のバーの後)のテスト (2) 出す条件(確認 ON かつ未許可のときだけ)のテスト (3) 押すと設定を開く関数が呼ばれ、開けなかったときも落ちないテスト (4) iPhone SE のシミュレータで案内が出た状態のスクショ (5) npm test・typecheck・lint
+    ※完了(2026-12-15): review PASS(npm test 123/2349、test:swift 93、typecheck・lint)。StudySyncModule.swift に openNotificationSettings(#if DEBUG の外)、失敗時は expo-linking の openSettings。SE のシミュレータで案内の表示と、押すと設定アプリの「合格ウォッチ > 通知」が直接開くことをスクショで確認
 
 [ ] 8-16a react-native-svg の制約の確認(30分以内。新しいネイティブ部品の事前の検証)
     内容: react-native-svg を npx expo install で入れ、prebuild のあとシミュレータでビルドが通るか、SVG の形(バーの上の縁のへこみ)を描いて Animated で動かせるか、カスタムのタブバー(expo-router の Tabs の tabBar)のボタンを Maestro から testID で押せるか、iPhone SE でタブバーの高さ・ホームインジケーターとの重なりが問題ないかを確かめる。画面の横スライドは Tabs の sceneStyleInterpolator で画面幅ぶん動かせるかを確かめる。分かった制約をユーザーに報告する

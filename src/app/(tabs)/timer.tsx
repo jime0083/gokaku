@@ -11,7 +11,10 @@ import {
 } from '@/features/goals/activeGoalRepository';
 import { formatElapsedClock, formatJstHourMinute } from '@/features/timer/format';
 import { calcProgressRatio } from '@/features/timer/progress';
-import { useStudyCheckNotificationNotice } from '@/features/timer/studyCheckNotifications';
+import {
+  openNotificationPermissionSettings,
+  useStudyCheckNotificationNotice,
+} from '@/features/timer/studyCheckNotifications';
 import { useTimerSessionContext } from '@/features/timer/TimerSessionContext';
 import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
@@ -67,11 +70,6 @@ export default function TimerScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      {showNotificationPermissionNotice ? (
-        <Text testID="timer-notification-permission-notice" style={styles.permissionNoticeText}>
-          通知がオフのため、アプリを閉じていると計測開始から120分で計測が止まります。設定アプリで通知を許可してください
-        </Text>
-      ) : null}
       {autoStopNotice ? (
         <View testID="timer-auto-stop-notice" style={styles.notice}>
           <Text testID="timer-auto-stop-notice-text" style={styles.noticeText}>
@@ -134,6 +132,19 @@ export default function TimerScreen() {
             </View>
           </>
         )}
+
+        {showNotificationPermissionNotice ? (
+          <Pressable
+            accessibilityRole="button"
+            testID="timer-notification-permission-notice"
+            onPress={() => void openNotificationPermissionSettings()}
+            style={styles.permissionNotice}
+          >
+            <Text testID="timer-notification-permission-notice-text" style={styles.permissionNoticeText}>
+              アプリを閉じていると計測開始から120分で計測が止まります。設定から通知を許可してください
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -148,8 +159,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     justifyContent: 'space-between',
   },
-  permissionNoticeText: {
+  permissionNotice: {
     marginTop: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  permissionNoticeText: {
     fontSize: typography.caption.fontSize,
     color: colors.textSecondary,
   },

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { openSettings } from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -83,6 +84,49 @@ export async function requestNotificationPermissionOnce(): Promise<void> {
 export async function isNotificationPermissionGranted(): Promise<boolean> {
   const status = await Notifications.getPermissionsAsync();
   return status.granted;
+}
+
+/**
+ * modules/study-sync/src/StudySyncModule は import すると requireNativeModule が即座に実行され、
+ * Jest(ネイティブモジュール未登録)環境では例外になる(lockscreenSync.ts と同じ理由)ため、
+ * 実際に呼ぶ関数の中でだけ require する。require に失敗した場合は null を返す
+ */
+function getStudySyncForNotificationSettings(): { openNotificationSettings(): Promise<boolean> } | null {
+  try {
+    return (
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../../../modules/study-sync/src/StudySyncModule') as {
+        default: { openNotificationSettings(): Promise<boolean> };
+      }
+    ).default;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * タイマー画面の通知の案内(requirements 4-6, 2026-12-15 ユーザー決定)を押したときに呼ぶ。
+ * 設定アプリの「このアプリの通知」の画面を直接開く(StudySync.openNotificationSettings。8-15a/8-15b)。
+ * 開けなかった場合(関数が false を返す・例外・ネイティブモジュール未登録)は
+ * expo-linking の openSettings()(このアプリの設定の画面)にフォールバックする。
+ * どちらも失敗しても落ちない(例外を外に出さない)
+ */
+export async function openNotificationPermissionSettings(): Promise<void> {
+  let opened = false;
+  try {
+    const studySync = getStudySyncForNotificationSettings();
+    opened = studySync ? await studySync.openNotificationSettings() : false;
+  } catch {
+    opened = false;
+  }
+  if (opened) {
+    return;
+  }
+  try {
+    await openSettings();
+  } catch {
+    // 両方失敗しても落ちない
+  }
 }
 
 /** 確認の時刻(checkAtMs)にローカル通知を1件予約する(既存の予約があれば置き換える) */

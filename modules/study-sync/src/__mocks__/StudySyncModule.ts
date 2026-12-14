@@ -69,6 +69,7 @@ const studySyncModuleMock = {
     ]
   >(() => Promise.resolve(true)),
   requestNotificationPermission: jest.fn<Promise<boolean>, []>(() => Promise.resolve(true)),
+  openNotificationSettings: jest.fn<Promise<boolean>, []>(() => Promise.resolve(true)),
   getActiveSession: jest.fn<ActiveStudySession | null, []>(() => null),
   setActiveSession: jest.fn<boolean, [session: ActiveStudySession]>(() => true),
   clearActiveSession: jest.fn<void, []>(),

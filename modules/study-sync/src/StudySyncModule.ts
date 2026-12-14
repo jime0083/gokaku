@@ -103,6 +103,15 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
     checkEnabled: boolean | null,
   ): Promise<boolean>;
   requestNotificationPermission(): Promise<boolean>;
+  /**
+   * 設定アプリの「このアプリの通知」の画面を直接開く(8-15a/8-15b。requirements 4-6
+   * 2026-12-15 ユーザー決定)。UIApplication.openNotificationSettingsURLString(iOS 16+)から
+   * 作った URL を、メインスレッドで UIApplication.shared.open に渡す。
+   * 戻り値: 開けたか(URL が作れない・開けなかった場合は false)。呼び出し側(studyCheckNotifications.ts の
+   * openNotificationPermissionSettings)は false のとき expo-linking の openSettings()
+   * (このアプリの設定の画面)にフォールバックする
+   */
+  openNotificationSettings(): Promise<boolean>;
   /** 直前の送信(startMeasurement/stopMeasurement/flushQueue)が失敗した理由。無ければ null */
   getLastSyncErrorReason(): string | null;
 

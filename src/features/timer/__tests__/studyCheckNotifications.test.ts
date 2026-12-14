@@ -5,6 +5,7 @@
  * (許可を1回だけ求める・識別子で予約・取り消し・アクションの絞り込み・起動時の応答の二重処理防止)を確認する
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 
 import {
@@ -13,12 +14,26 @@ import {
   configureStudyCheckNotifications,
   consumeLastStudyCheckConfirmOnLaunch,
   isNotificationPermissionGranted,
+  openNotificationPermissionSettings,
   requestNotificationPermissionOnce,
   resetStudyCheckNotificationsConfiguredForTest,
   scheduleStudyCheckNotification,
   STUDY_CHECK_ACTION_IDENTIFIER,
   STUDY_CHECK_NOTIFICATION_IDENTIFIER,
 } from '@/features/timer/studyCheckNotifications';
+
+/**
+ * openNotificationPermissionSettings(8-15b)が呼ぶ StudySync.openNotificationSettings のモック。
+ * このファイルの他のテストはこの関数を呼ばないため、ファイル全体へのモック追加は影響しない
+ * (「モジュールが無い」場合の確認は openNotificationPermissionSettingsMissingModule.test.ts に分ける。
+ * 同じファイルで jest.mock の有無を切り替えることはできない。jest.mock はファイル先頭へ hoist されるため)
+ */
+const mockOpenNotificationSettings = jest.fn<Promise<boolean>, []>();
+jest.mock('expo-linking', () => ({ openSettings: jest.fn() }));
+jest.mock('../../../../modules/study-sync/src/StudySyncModule', () => ({
+  __esModule: true,
+  default: { openNotificationSettings: mockOpenNotificationSettings },
+}));
 
 function makeResponse(actionIdentifier: string) {
   return {
@@ -177,5 +192,47 @@ describe('通知のアクションへの応答', () => {
       makeResponse('expo.modules.notifications.actions.DEFAULT'),
     );
     expect(consumeLastStudyCheckConfirmOnLaunch()).toBeNull();
+  });
+});
+
+describe('openNotificationPermissionSettings(8-15b。requirements 4-6, 2026-12-15 ユーザー決定)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockOpenNotificationSettings.mockReset();
+  });
+
+  it('StudySync.openNotificationSettings が true を返したら、expo-linking の openSettings は呼ばない', async () => {
+    mockOpenNotificationSettings.mockResolvedValueOnce(true);
+
+    await openNotificationPermissionSettings();
+
+    expect(mockOpenNotificationSettings).toHaveBeenCalledTimes(1);
+    expect(Linking.openSettings).not.toHaveBeenCalled();
+  });
+
+  it('StudySync.openNotificationSettings が false を返したら、expo-linking の openSettings(このアプリの設定の画面)を開く', async () => {
+    mockOpenNotificationSettings.mockResolvedValueOnce(false);
+
+    await openNotificationPermissionSettings();
+
+    expect(mockOpenNotificationSettings).toHaveBeenCalledTimes(1);
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('StudySync.openNotificationSettings が例外を投げても、openSettings にフォールバックして落ちない', async () => {
+    mockOpenNotificationSettings.mockRejectedValueOnce(new Error('native error'));
+
+    await expect(openNotificationPermissionSettings()).resolves.toBeUndefined();
+
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('openSettings も失敗しても落ちない', async () => {
+    mockOpenNotificationSettings.mockResolvedValueOnce(false);
+    (Linking.openSettings as jest.Mock).mockRejectedValueOnce(new Error('settings error'));
+
+    await expect(openNotificationPermissionSettings()).resolves.toBeUndefined();
+
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
   });
 });
