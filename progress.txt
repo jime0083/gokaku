@@ -1335,6 +1335,11 @@ Phase 8: リリース準備
     内容: 本番の設定(APP_ENV=production の prebuild、Release の構成で本番の Functions を使う)のアプリを、Xcode の Run でユーザーの iPhone に入れるまでの手順書(docs/deploy/device-test.md)を用意する。Run の構成を Release にする方法、署名(ユーザーの Apple アカウント・自動署名・iPhone の開発者モード)、App Group・Sign in with Apple・プッシュ通知の Capability で詰まりやすい点、終わったら開発用(Emulator)に戻す手順、Sandbox の購入をする場合のテスト用アカウントの設定。Release のビルドで開発用の画面に届かないことを確かめる
     完了条件: (1) 手順書(docs/deploy/device-test.md) (2) Release のビルドが通り、開発用の画面に届かないことの確認 (3) ユーザーの iPhone に入り起動したことのユーザー報告(その後 W12)
 
+[ ] 8-9 本番で Functions の Firebase の初期化が飛ばされる問題の修正(problem P-217 の原因1)  【セキュリティ確認】
+    ※開始前確認: なし(本番への再デプロイはユーザーの承認を得てから)
+    内容: functions/src/firebaseAdmin.ts の ensureAdminApp は getApps().length===0 のときだけ initializeApp する。本番では firebase-functions が callable の認証の検証で名前付きのアプリ(__FIREBASE_FUNCTIONS_SDK__)を先に作るため、既定のアプリが作られず getFirestore が app/no-app で落ちる(issueDeviceToken で発生。他の認証付きの callable も同じ)。既定のアプリがあるかで判断するよう直す(例: getApp() を試して無ければ initializeApp())。Emulator では検証が省かれるため再現しないので、名前付きのアプリが先にある状態を作るテストで直ったことを確かめる。直したら本番へ Functions を再デプロイする(ユーザー承認のうえ)
+    完了条件: (1) 名前付きのアプリが先にあるときも既定のアプリが作られ getFirestore が使えるテスト(直す前に戻すと落ちる) (2) 全関数が同じ ensureAdminApp を通ることの確認 (3) npm run test:functions・typecheck・lint (4) ユーザー承認のうえ本番へ再デプロイし、issueDeviceToken のログに app/no-app が出なくなること(読み取りで確認)
+
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)
     内容: 決めた投稿文に合わせて、サーバーの投稿文の組み立て(functions の xPosting)とテストを直す。docs/review/(審査用メモの投稿文の例)と、W12 の手順の投稿文の記述も合わせる

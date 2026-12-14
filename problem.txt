@@ -3121,3 +3121,67 @@
 - 発生環境: ユーザーの iPhone(実機)。8-8 の手順で APP_ENV=production の prebuild、Xcode の Run(Release・StoreKit Configuration None)で入れたアプリ。本番の Firebase(syuchyuchyu)
 - 再現手順: はじめる → オンボーディング(試験日 2027-04-14・目標 100 時間・最低 10 分・努力 30 分)→ ペース確認で「OK、登録する」→ Google で kuritahajime.business@gmail.com にログイン → ペース確認に「登録できませんでした。時間をおいてもう一度お試しください」と「再試行」が出て先へ進めない
 - 根拠: ユーザーのスクショ(2026-12-14 13:44)
+
+### 調査(2026-12-14。読み取りのみ。本番への書き込み・デプロイ・関数呼び出し・ログインはしていない)
+
+**調査で確定した事実**
+1. `npx firebase functions:log --project syuchyuchyu --only ensureUserAccount --lines 500` を取り直しても、2026-12-14 のログは1件もない(2026-12-12 のデプロイ時の監査ログのみ)。Cloud Functions(Gen2/Cloud Run)はコールドスタート時に "Starting new instance" 等のインフラログを必ず残す(issueDeviceToken で実際に出ている。下記)ため、ensureUserAccount はこの事象中一度も呼ばれていないと判断できる
+2. `npx firebase functions:log --project syuchyuchyu --only issueDeviceToken --lines 200` では 2026-12-14T04:47:29〜31Z(13:47 JST、スクショの3分後。再試行後と見られる)に次の失敗が記録されている:
+   ```
+   2026-12-14T04:47:29.093534Z I issuedevicetoken: Starting new instance. Reason: AUTOSCALING
+   2026-12-14T04:47:31.252434Z I issuedevicetoken: Default STARTUP TCP probe succeeded
+   2026-12-14T04:47:31.425391Z D issuedevicetoken: {"message":"Callable request verification passed","verifications":{"app":"MISSING","auth":"VALID"}}
+   2026-12-14T04:47:31.426815Z E issuedevicetoken: Unhandled error FirebaseAppError: The default Firebase app does not exist. ...
+       at AppStore.getApp (/workspace/node_modules/firebase-admin/lib/app/lifecycle.js:85:19)
+       at getApp (/workspace/node_modules/firebase-admin/lib/app/lifecycle.js:243:36)
+       at getFirestore (/workspace/node_modules/firebase-admin/lib/firestore/index.js:51:90)
+       at issueDeviceTokenForUid (/workspace/lib/functions/src/deviceToken/issueDeviceToken.js:35:45)
+       at handleIssueDeviceTokenRequest (/workspace/lib/functions/src/deviceToken/issueDeviceTokenCallable.js:23:58)
+   { code: 'app/no-app', codePrefix: 'app' }
+   ```
+   これは1つのコールドスタートに対する唯一のリクエスト(直前の呼び出し履歴なし)で、同一プロセス内の並行呼び出しではない
+
+**原因1(確定・再現性のある別バグ): `ensureAdminApp()` が firebase-functions 自身の内部初期化に騙されて defaultApp を作り損ねる**
+- `functions/src/firebaseAdmin.ts` の `ensureAdminApp()`:
+  ```ts
+  export function ensureAdminApp(): void {
+    if (getApps().length === 0) { initializeApp(); }
+  }
+  ```
+  「どれか1つでもアプリが登録されていれば何もしない」という判定になっている
+- `functions/node_modules/firebase-functions/lib/common/app.js`(firebase-functions v7 本体。ensureAdminApp とは無関係の、SDK 自身のコード):
+  ```js
+  function getApp() {
+    if (typeof cache === "undefined") {
+      try { cache = firebase_admin_app.getApp(); }
+      catch { cache = firebase_admin_app.initializeApp({...}, "__FIREBASE_FUNCTIONS_SDK__"); } // ← DEFAULT ではなく名前付きアプリ
+    }
+    return cache;
+  }
+  ```
+  これは callable(onCall)の認証トークン検証(`functions/node_modules/firebase-functions/lib/common/providers/https.js` の `checkAuthToken`。ログの "Callable request verification passed" はここ)で、`Authorization: Bearer <IDトークン>` が付いたリクエストに対し毎回呼ばれる。実機の実リクエストはこれが実行され、defaultApp が無いコールドスタート直後だと `firebase_admin_app.getApp()` が `app/no-app` を投げて catch に落ち、`"__FIREBASE_FUNCTIONS_SDK__"` という**名前付き**アプリを作ってしまう
+- この結果、我々のハンドラ(`issueDeviceTokenForUid`)が実行される時点で `getApps().length` は既に 1(名前付きアプリの分)になっており、`ensureAdminApp()` の `if (getApps().length === 0)` が false になって `initializeApp()`(= defaultApp の作成)がスキップされる。その直後の `getFirestore()`(引数なし→defaultApp を要求)が `app/no-app` で失敗する。local で `npm --prefix functions run build` した `lib/functions/src/deviceToken/issueDeviceToken.js` も `ensureAdminApp()` が29行目、`getFirestore()` が35行目で、本番のスタックトレース(35行目)と完全に一致。デプロイされているコードは手元の最新ソースと同一と確認できた
+- Emulator で通る理由: Functions Emulator は `FIREBASE_DEBUG_MODE=true` と `FIREBASE_DEBUG_FEATURES` に `skipTokenVerification` 相当を設定して起動するため、`checkAuthToken` は `firebase_admin_app.getApp()` を一切呼ばずに済む(`functions/node_modules/firebase-functions/lib/common/debug.js` の `isDebugFeatureEnabled`)。そのため Emulator では `ensureAdminApp()` が最初に defaultApp を作ることになり、問題が再現しない
+- 重複パッケージ説は否定: `functions/node_modules` に firebase-admin は1つだけ(`find node_modules -type d -iname firebase-admin` で確認)。本番スタックトレースも `getApp`・`getFirestore` とも同じ `/workspace/node_modules/firebase-admin/...` を指しており、別インスタンス化はしていない
+- **この `ensureAdminApp()` パターンは issueDeviceToken 以外の authenticated callable 全部(ensureUserAccount・revokeDeviceToken・nativeSync・verifyApplePurchase・recordStudySessionEvent・authorizationCallable・ackXNoticeCallable・accountWriteGuard・accountAction・checkAccountDeletionStatusCallable・revokeXTokens・rateLimit・dailyJudgementSchedule・initializeHistoryCallable 等)で使われており、Bearer トークン付きの呼び出しを受けるコールドスタート直後は同じ理由で `app/no-app` になりうる潜在バグ**
+
+**issueDeviceToken の失敗と、画面に出た「登録できませんでした」の関係(切り分け)**
+- `issueDeviceToken` を呼ぶのは `ensureDeviceToken()`(`src/features/deviceToken/ensureDeviceToken.ts`)で、これは `registerGoal` の最後(`saveGoal` 成功後)からも呼ばれるが、**`src/features/deviceToken/useDeviceTokenSync.ts` が `_layout.tsx` から呼ばれ、アプリ起動時・AppState が 'active' に戻るたびに独立して呼ぶ**。Google サインイン(`@react-native-google-signin/google-signin`)はネイティブのブラウザ/オーバーレイを介するため、サインイン完了時にアプリが一度バックグラウンド→アクティブに遷移し、この AppState リスナーが独立して `ensureDeviceToken()` を起動しうる
+- `ensureDeviceToken()` 自身は失敗を全て握りつぶす(`ensureDeviceToken.ts` 81-85行目の `catch {}`)ため、issueDeviceToken が失敗しても画面には一切表示されない。ログの時刻(13:47 JST)はスクショ(13:44 JST)より後であり、時系列からも「画面に出たエラーの原因が issueDeviceToken の失敗」ではあり得ない(両者は無関係な独立呼び出し)
+- よって issueDeviceToken の `app/no-app` は**確定した実在のバグ**だが、今回ユーザーが見た「登録できませんでした」の直接原因ではない。別経路(デバイストークンの発行・更新が静かに失敗し続ける不具合)として扱う必要がある
+
+**画面に出た REGISTER_OTHER_ERROR 自体の原因(未確定)**
+- `src/features/goals/registerGoalFlow.ts` の `continueRegistrationAfterSignIn`:
+  ログイン(performSignIn) → `purgeForeignLocalAccountData` → `purgeForeignNativeAccountData`(どちらかの失敗は無条件に `REGISTER_OTHER_ERROR` に変換。137-149行目) → `ensureUserDocument`(= `ensureUserAccount` Callable。失敗時は通信エラー系コードのみ `REGISTER_COMMUNICATION_ERROR`、それ以外は `REGISTER_OTHER_ERROR`) → `saveGoal` → `ensureDeviceToken`
+- `ensureUserAccount` のサーバーログが2026-12-14に全く無いことから、**失敗はサーバーに届く前、クライアント側(purge 2関数のどちらか、または `ensureUserDocumentDeps.ts` の `callEnsureUserAccount` がリクエストを送る前の処理)で起きている**と判断できる。表示文言(「登録できませんでした」)も Google ログイン自体の失敗文言(`GoogleSignInFailedError`="ログインできませんでした…"、`GoogleSignInNetworkError`="通信できませんでした…")とは異なり、ログイン後のどこかで止まっていることと整合する
+- 候補1(実機固有になりやすい): `purgeForeignNativeAccountData`(`src/features/account/nativeAccountPurge.ts`)は `modules/study-sync` 経由で `targets/_shared/StudySyncAccountOperations.swift` のネイティブ処理(App Group・Keychain・通知・ライブアクティビティの消去)を呼ぶ。Keychain アクセスグループ・App Group はプロビジョニング・エンタイトルメント(`ios/gokaku/gokaku.entitlements`: `group.com.jime0083.gokakuwatch`)に依存し、実機とシミュレータで失敗の挙動が異なりうる。この関数は失敗の種類を区別せず全て例外として投げるため、原因の特定には実機の Xcode コンソールログ(OSStatus 等)が必要だが、今回の調査では読み取り対象外(本番 Functions ログのみ)のため確認できていない
+- 候補2(可能性は候補1より低いと判断): `purgeForeignLocalAccountData` は `getCurrentUid() !== signedInUid` を都度確認する guard(`registerGoalFlow.ts` 143行目)を複数回呼ぶ。Google サインイン直後に `@react-native-firebase/auth` の `currentUser` 反映にごく短い遅延があれば `uid-changed` で失敗しうるが、signIn の Promise 解決時点で SDK 内部状態は同期的に更新されるのが通常の挙動のため、確度は低い
+- **未確認**: 上記のどちらが実際の原因か、またはそれ以外か。実機の Xcode コンソール/Console.app ログ(再現時にリアルタイムで取得する必要がある。本番 Firebase の読み取りログだけでは分からない)がないと切り分けられない
+
+**本番が正しい Firebase を向いていることの確認**
+- `src/config/firebase-emulator.ts` の `getFirebaseEmulatorConfig` は `__DEV__` が false(Release ビルド)なら null を返し、`connectFirebaseEmulatorsIfNeeded` は何もしない。かつ issueDeviceToken の実呼び出しが実際に `asia-northeast1-syuchyuchyu`(本番)のログに記録されていること自体が、Release ビルドが本番 Functions を正しく呼べていることの直接証拠になる(`ensureUserDocumentDeps.ts`・`deviceTokenApi.ts` とも同じ `getApp()`/`FUNCTIONS_REGION`('asia-northeast1') のパターンで Callable を呼んでおり、issueDeviceToken が本番に届いている以上、同じ経路の ensureUserAccount 呼び出しも本番に届くはず)
+
+**修正タスク案(未着手。このタスクはコード変更をしていない)**
+1. `ensureAdminApp()` の判定を「defaultApp が存在するか」に直す(例: `getApps().some(a => a.name === '[DEFAULT]')` にする、または `try { getApp(); } catch { initializeApp(); }` に変える)。全 authenticated callable に影響する共通修正であり、影響範囲の大きさから単独タスクとして切り出す
+2. 画面に出た REGISTER_OTHER_ERROR の直接原因(purge 2関数のどちらか)の特定には実機での再現時に Xcode コンソールログを取得する調査が別途必要(このタスクの範囲外)
+- 状態: 調査中(ensureAdminApp の欠陥は原因の1つとして確定。画面表示の直接原因は未確定のため「解決済み」にしない)
