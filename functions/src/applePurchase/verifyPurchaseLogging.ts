@@ -75,10 +75,16 @@ export function logVerifyPurchaseFailure(
   }
 }
 
-/** Production で 404 TRANSACTION_ID_NOT_FOUND となり Sandbox へ進むときに1行だけ記録する(失敗ではない) */
-export function logVerifyPurchaseSandboxFallback(): void {
+/** 本番が Sandbox フォールバックを許す理由(problem P-218 の 401 を含む) */
+export type VerifyPurchaseSandboxFallbackReason = 'not-found' | 'unauthorized';
+
+/**
+ * Production で 404 TRANSACTION_ID_NOT_FOUND、または 401(未公開のアプリ。problem P-218)となり
+ * Sandbox へ進むときに1行だけ記録する(失敗ではない)
+ */
+export function logVerifyPurchaseSandboxFallback(reason: VerifyPurchaseSandboxFallbackReason, httpStatusCode: number): void {
   try {
-    logInfo({ event: 'apple_verify_sandbox_fallback', stage: 'sandbox-get-transaction' });
+    logInfo({ event: 'apple_verify_sandbox_fallback', stage: 'sandbox-get-transaction', reason, httpStatusCode });
   } catch {
     // noop
   }

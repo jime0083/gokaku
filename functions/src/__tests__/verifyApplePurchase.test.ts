@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 
-import { AppStoreServerAPIClient, Environment, SignedDataVerifier } from '@apple/app-store-server-library';
+import { APIException, AppStoreServerAPIClient, Environment, SignedDataVerifier } from '@apple/app-store-server-library';
 
 import { markAccountDeletionStarted } from '../account/accountWriteGuard';
 import { deriveAppAccountToken, MONTHLY_PRODUCT_ID } from '../domain';
@@ -258,6 +258,111 @@ describe('verifyApplePurchaseCore', () => {
 
     const userDoc = await getFirestoreDoc(`users/${uid}`);
     expect(userDoc?.subscription).toMatchObject({ environment: 'SANDBOX', originalTransactionId });
+  });
+
+  it('Production が401(未公開のアプリ。problem P-218)を返しても、Sandbox で見つかる', async () => {
+    const uid = uniqueId('uid-sandbox-401');
+    await seedUser(uid);
+    const originalTransactionId = uniqueId('otxn-sandbox-401');
+    const transactionId = uniqueTransactionId();
+    const futureExpiresDate = Date.now() + 1000 * 60 * 60 * 24 * 30;
+    const signed = signTestTransaction({
+      bundleId: BUNDLE_ID,
+      environment: Environment.SANDBOX,
+      transactionId,
+      originalTransactionId,
+      productId: MONTHLY_PRODUCT_ID,
+      appAccountToken: deriveAppAccountToken(uid),
+      purchaseDate: Date.now(),
+      signedDate: Date.now(),
+      expiresDate: futureExpiresDate,
+    });
+
+    const deps = buildDeps({
+      // 401 はアプリが App Store にまだ公開されていないときに Apple が返す(errorCode を伴わない)
+      production: { transactionInfo: { ok: false, status: 401 } },
+      sandbox: {
+        transactionInfo: { ok: true, body: { signedTransactionInfo: signed } },
+        subscriptionStatuses: { ok: true, body: { data: [{ lastTransactions: [{ originalTransactionId, signedTransactionInfo: signed }] }] } },
+      },
+    });
+
+    const result = await verifyApplePurchaseCore(uid, transactionId, deps);
+    expect(result.status).toBe('active');
+
+    const userDoc = await getFirestoreDoc(`users/${uid}`);
+    expect(userDoc?.subscription).toMatchObject({ environment: 'SANDBOX', originalTransactionId });
+  });
+
+  it('Production が401、Sandbox も401だと verification-unavailable になり Sandbox より先には進まない', async () => {
+    const uid = uniqueId('uid-sandbox-401-both');
+    await seedUser(uid);
+    const transactionId = uniqueTransactionId();
+
+    const deps = buildDeps({
+      production: { transactionInfo: { ok: false, status: 401 } },
+      sandbox: { transactionInfo: { ok: false, status: 401 } },
+    });
+
+    const error = await verifyApplePurchaseCore(uid, transactionId, deps).catch((e) => e);
+    expect(error).toBeInstanceOf(VerifyApplePurchaseError);
+    expect((error as VerifyApplePurchaseError).reason).toBe('verification-unavailable');
+  });
+
+  it('Production が500(通信・サーバーのエラー)だと、Sandbox には問い合わせずに verification-unavailable', async () => {
+    const uid = uniqueId('uid-no-fallback-500');
+    await seedUser(uid);
+    const transactionId = uniqueTransactionId();
+    const createApiClient = jest.fn((environment: AppleEnvironmentName): AppleApiClientLike => {
+      if (environment !== 'PRODUCTION') {
+        throw new Error('Sandbox には問い合わせないはず');
+      }
+      return {
+        getTransactionInfo: jest.fn(async () => {
+          throw new APIException(500, 5000000, 'mock-error');
+        }),
+        getAllSubscriptionStatuses: jest.fn(),
+      };
+    });
+
+    const error = await verifyApplePurchaseCore(uid, transactionId, {
+      createApiClient,
+      createVerifier: createTestVerifier,
+      now: () => Date.now(),
+    }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(VerifyApplePurchaseError);
+    expect((error as VerifyApplePurchaseError).reason).toBe('verification-unavailable');
+    expect(createApiClient).toHaveBeenCalledTimes(1);
+    expect(createApiClient).toHaveBeenCalledWith('PRODUCTION');
+  });
+
+  it('Production への通信が失敗(ネットワーク到達不可)すると、Sandbox には問い合わせずに verification-unavailable', async () => {
+    const uid = uniqueId('uid-no-fallback-network');
+    await seedUser(uid);
+    const transactionId = uniqueTransactionId();
+    const createApiClient = jest.fn((environment: AppleEnvironmentName): AppleApiClientLike => {
+      if (environment !== 'PRODUCTION') {
+        throw new Error('Sandbox には問い合わせないはず');
+      }
+      return {
+        getTransactionInfo: jest.fn(async () => {
+          throw new Error('network down');
+        }),
+        getAllSubscriptionStatuses: jest.fn(),
+      };
+    });
+
+    const error = await verifyApplePurchaseCore(uid, transactionId, {
+      createApiClient,
+      createVerifier: createTestVerifier,
+      now: () => Date.now(),
+    }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(VerifyApplePurchaseError);
+    expect((error as VerifyApplePurchaseError).reason).toBe('verification-unavailable');
+    expect(createApiClient).toHaveBeenCalledTimes(1);
+    expect(createApiClient).toHaveBeenCalledWith('PRODUCTION');
   });
 
   it('署名が不正(改ざん)だと invalid-transaction', async () => {

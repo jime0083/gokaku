@@ -256,6 +256,73 @@ describe('8-11 verifyApplePurchase の段階ごとの記録(problem P-218)', () 
     assertNoSecretsLogged([uid, transactionId]);
   });
 
+  it('Production が401(未公開のアプリ。problem P-218)を返すと、reason=unauthorized・httpStatusCode=401でSandboxフォールバックを記録する', async () => {
+    const uid = uniqueId('uid-log-prod-401');
+    await seedUser(uid);
+    const originalTransactionId = uniqueId('otxn-log-prod-401');
+    const transactionId = uniqueTransactionId();
+    const futureExpiresDate = Date.now() + 1000 * 60 * 60 * 24 * 30;
+    const signed = signTestTransaction({
+      bundleId: BUNDLE_ID,
+      environment: Environment.SANDBOX,
+      transactionId,
+      originalTransactionId,
+      productId: MONTHLY_PRODUCT_ID,
+      appAccountToken: deriveAppAccountToken(uid),
+      expiresDate: futureExpiresDate,
+    });
+    const deps = buildDeps({
+      production: { transactionInfo: { ok: false, status: 401 } },
+      sandbox: {
+        transactionInfo: { ok: true, body: { signedTransactionInfo: signed } },
+        subscriptionStatuses: { ok: true, body: { data: [{ lastTransactions: [{ originalTransactionId, signedTransactionInfo: signed }] }] } },
+      },
+    });
+
+    const result = await verifyApplePurchaseCore(uid, transactionId, deps);
+    expect(result.status).toBe('active');
+
+    expect(logInfo).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'apple_verify_sandbox_fallback',
+      stage: 'sandbox-get-transaction',
+      reason: 'unauthorized',
+      httpStatusCode: 401,
+    }));
+    // 401 の間は失敗として記録しない(Sandbox へ進むのは正常な分岐のため)
+    expect(logError).not.toHaveBeenCalledWith(expect.objectContaining({ stage: 'production-get-transaction' }));
+    assertNoSecretsLogged([uid, transactionId, originalTransactionId, signed]);
+  });
+
+  it('Production が401、Sandboxも401だと、Sandboxフォールバックと両方の段階の失敗が記録され verification-unavailable になる', async () => {
+    const uid = uniqueId('uid-log-401-both');
+    await seedUser(uid);
+    const transactionId = uniqueTransactionId();
+    const deps = buildDeps({
+      production: { transactionInfo: { ok: false, status: 401 } },
+      sandbox: { transactionInfo: { ok: false, status: 401 } },
+    });
+
+    await expect(verifyApplePurchaseCore(uid, transactionId, deps)).rejects.toMatchObject({ reason: 'verification-unavailable' });
+
+    // 本番の401で Sandbox に進んだことが記録される
+    expect(logInfo).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'apple_verify_sandbox_fallback',
+      stage: 'sandbox-get-transaction',
+      reason: 'unauthorized',
+      httpStatusCode: 401,
+    }));
+    // Sandbox も401で失敗したことが記録される(両方の段階が記録される)
+    expect(logError).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'apple_verify_failure',
+      stage: 'sandbox-get-transaction',
+      environment: 'SANDBOX',
+      httpStatusCode: 401,
+    }));
+    // 本番側は失敗としては記録されない(Sandbox フォールバックの情報のみ)
+    expect(logError).not.toHaveBeenCalledWith(expect.objectContaining({ stage: 'production-get-transaction' }));
+    assertNoSecretsLogged([uid, transactionId]);
+  });
+
   it('1回目の署名検証(first-verify)が改ざんで失敗すると VerificationException のクラス名・status を記録する', async () => {
     const uid = uniqueId('uid-log-first-verify');
     await seedUser(uid);

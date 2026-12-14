@@ -16,9 +16,10 @@ import { logVerifyPurchaseFailure, logVerifyPurchaseSandboxFallback, logVerifyPu
 /**
  * 4-2a: 購入の取引を Apple に確認し、users/{uid}.subscription を更新する(requirements 3-4)。
  *
- * 本番(Production)にまず問い合わせ、見つからない(404・TRANSACTION_ID_NOT_FOUND)場合だけ
- * テスト用(Sandbox)に問い合わせる。Apple との通信・署名検証(SignedDataVerifier)は環境ごとに固定する
- * (verifier は environment が一致しない取引を INVALID_ENVIRONMENT で拒否するため)。
+ * 本番(Production)にまず問い合わせ、見つからない(404・TRANSACTION_ID_NOT_FOUND)場合、
+ * または本番が 401(未公開のアプリに対する Apple の仕様。2026-12-14 決定・problem P-218)を
+ * 返した場合だけテスト用(Sandbox)に問い合わせる。Apple との通信・署名検証(SignedDataVerifier)は
+ * 環境ごとに固定する(verifier は environment が一致しない取引を INVALID_ENVIRONMENT で拒否するため)。
  */
 
 export type { AppleEnvironmentName } from './appleClients';
@@ -99,7 +100,29 @@ async function claimOrVerifyOwnership(originalTransactionId: string, uid: string
   });
 }
 
-/** Production → (見つからない場合のみ)Sandbox の順に getTransactionInfo を呼ぶ */
+/**
+ * 本番の getTransactionInfo の失敗のうち、Sandbox へ進んでよいものを判定する。
+ * - 404・TRANSACTION_ID_NOT_FOUND: 取引が本番に存在しない(通常のテスト用購入)
+ * - 401(apiError の有無を問わない): App Store にまだ公開していないアプリは、鍵が正しくても本番が
+ *   401 を返す(2026-12-14 決定・problem P-218)。公開後に鍵の誤りで 401 が出る場合は Sandbox も
+ *   401 になるため、誤って確認を通すことはない
+ */
+function resolveSandboxFallbackReason(
+  error: unknown,
+): { reason: 'not-found' | 'unauthorized'; httpStatusCode: number } | null {
+  if (!(error instanceof APIException)) {
+    return null;
+  }
+  if (error.httpStatusCode === 404 && error.apiError === APIError.TRANSACTION_ID_NOT_FOUND) {
+    return { reason: 'not-found', httpStatusCode: 404 };
+  }
+  if (error.httpStatusCode === 401) {
+    return { reason: 'unauthorized', httpStatusCode: 401 };
+  }
+  return null;
+}
+
+/** Production → (見つからない・本番未公開で401の場合のみ)Sandbox の順に getTransactionInfo を呼ぶ */
 async function fetchTransactionInfo(
   transactionId: string,
   deps: VerifyApplePurchaseDeps,
@@ -114,14 +137,15 @@ async function fetchTransactionInfo(
     }
     return { environment: 'PRODUCTION', client: productionClient, signedTransactionInfo: response.signedTransactionInfo };
   } catch (error) {
-    if (!(error instanceof APIException && error.httpStatusCode === 404 && error.apiError === APIError.TRANSACTION_ID_NOT_FOUND)) {
-      if (error instanceof VerifyApplePurchaseError) {
-        throw error;
-      }
+    if (error instanceof VerifyApplePurchaseError) {
+      throw error;
+    }
+    const fallback = resolveSandboxFallbackReason(error);
+    if (!fallback) {
       logVerifyPurchaseFailure('production-get-transaction', error, 'PRODUCTION');
       throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
     }
-    logVerifyPurchaseSandboxFallback();
+    logVerifyPurchaseSandboxFallback(fallback.reason, fallback.httpStatusCode);
   }
 
   const sandboxClient = deps.createApiClient('SANDBOX');
