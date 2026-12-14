@@ -3114,3 +3114,10 @@
 - 状態: 解決済み(2026-12-11。8-6f-4 で修正し review PASS)
 - 内容: src/app/__tests__/timerHomeIntegration.test.tsx は homeDataRepository と studyEventSender を丸ごと作り物にし、停止後にホームへ渡す値を手で決めている。そのため 8-6f-3 の修正がなくても通る。CLAUDE.md の「画面テストは本物のつなぎ方で」に合っていない
 - 原因: 3-E2E-6b で書いたときはホームがサーバーの記録だけを読んでいたため、作り物で足りていた
+
+## P-217: 実機(本番の設定)で Google でログインして「OK、登録する」を押すと「登録できませんでした。時間をおいてもう一度お試しください」になり登録できない
+- 記録日: 2026-12-14
+- 状態: 調査中(W12 の実機テストでユーザーが発見)
+- 発生環境: ユーザーの iPhone(実機)。8-8 の手順で APP_ENV=production の prebuild、Xcode の Run(Release・StoreKit Configuration None)で入れたアプリ。本番の Firebase(syuchyuchyu)
+- 再現手順: はじめる → オンボーディング(試験日 2027-04-14・目標 100 時間・最低 10 分・努力 30 分)→ ペース確認で「OK、登録する」→ Google で kuritahajime.business@gmail.com にログイン → ペース確認に「登録できませんでした。時間をおいてもう一度お試しください」と「再試行」が出て先へ進めない
+- 根拠: ユーザーのスクショ(2026-12-14 13:44)
