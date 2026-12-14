@@ -3306,3 +3306,10 @@
 - 本番の記録: 15:10:23Z〜15:10:28Z の xauthorization が 200 だけになり、x_auth_failure の記録なし。ユーザーの実機で X 連携が完了しホーム画面に進んだ
 - 原因: Functions に登録した Client Secret が X の Client Secret と一致していなかった(どう食い違ったかは、値を見ないため特定していない)
 
+
+## P-220: 手で Emulator にデータを入れて dev-e2e-login でログインすると、アプリの Firestore の読み取りが unavailable になる(道具側)
+- 記録日: 2026-12-15
+- 状態: 記録のみ(道具側の問題。作業は止めない。CLAUDE.md「テストの道具側の問題」)
+- 発生: 8-14 の iPhone SE のスクショを撮るため、実装担当が `firebase emulators:start --only auth,firestore --project demo-gokaku` を起動し、管理者トークンの REST で users/{uid}・goals を書き込んで dev-e2e-login でログインした。アプリ(React Native Firebase)の users/{uid} の読み取り(getDocFromServer・getDoc とも)が毎回 `[firestore/unavailable]` で失敗し、課金画面で止まった。Node の Firebase JS SDK からは同じデータを読めた。Emulator のログには `Detected HTTP/2 connection` が出ている
+- 動作実績のある仕組み(scripts/e2e.js・e2e-env.js。`npm run e2e -- register_and_timer`)とは、Emulator の起動の仕方(functions を含むか・起動のオプション)とデータの入れ方が違う。原因は調べていない
+- 対応: スクショは動作実績のある `npm run e2e -- register_and_timer`(登録からホームまで本物の流れで進む)で撮る
