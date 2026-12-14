@@ -3235,3 +3235,5 @@
 - functions: `verifyApplePurchase`(必要なら `appleServerNotification` も)の Apple API 直接呼び出し(getTransactionInfo・getAllSubscriptionStatuses)に明示的なタイムアウトを設定し、タイムアウト/各ステップの失敗を `logger` で記録する(観測性の不足の解消)。あわせて `onCall` の `timeoutSeconds` を妥当な値(Apple 側の遅延・Sandbox フォールバック・2回の署名検証を見込んだ秒数)に明示設定することを検討する
 - アプリ側: `verifyApplePurchase` の httpsCallable 呼び出しに明示的な `timeout`(functions 側のタイムアウトより短いが数十秒程度)を設定し、タイムアウト時にも「確認できませんでした」の文言で確実に「処理中...」を解除できるようにする
 - 上記はいずれも原因が現時点では「見立て」段階のため、まず functions にタイムアウト到達時のログ出力だけを追加した上で、もう一度実機で再現させて Cloud Functions の実行時間・終了ステータスを確認してから、タイムアウト値の変更に着手するのが安全(推測だけで値を決めない)
+- 追加の再現(2026-12-14 19:50 JST、ユーザー): Xcode で作り直したアプリで「購入する」→ Apple のアプリ内購入のシート(Sandbox のアカウント 0083dijps@gmail.com、「テスト用に限ります」)で Touch ID で登録 → 課金画面に「購入の確認ができませんでした。通信状況を確認して「購入の復元」をお試しください」。「購入を復元する」を押しても先へ進めない。Xcode のログには FirebaseFirestore の「WatchStream … Unavailable: Network connectivity changed」が2回、エラーの行はほかになし
+- 本番のログ(読み取りのみ): 10:50Z(19:50 JST)前後に verifyApplePurchase の呼び出しの記録がない(最新は 05:53Z)。appleServerNotification の記録もない。→ 今回はアプリからサーバーの購入の確認まで届く前に失敗している見込み(アプリ側の verifyPurchase が全ての失敗を verification-unavailable にまとめるため、画面の文言からは区別できない)
