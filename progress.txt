@@ -1360,10 +1360,11 @@ Phase 8: リリース準備
     完了条件: (1) 本番が 401 → Sandbox で確認でき active を返すテスト(直す前は落ちる) (2) 本番 401 → Sandbox も 401 のとき verification-unavailable になり、両方の段階が記録されるテスト (3) 本番の 500・通信の失敗では Sandbox に進まないテストが通る (4) npm run test:functions・typecheck・lint (5) 本番へ verifyApplePurchase のみ再デプロイ(メインが行う)
     ※完了(2026-12-14): review・security PASS(直す前は3件 RED、404 で apiError が違う場合・403 でも Sandbox に進まないことを確認、test:functions 61/1938)。コミット 2d36602。本番へ verifyApplePurchase のみ再デプロイ(成功)。実機での確認は P-218 の再現で行う
 
-[ ] 8-13 X 連携(xAuthorization の complete)の失敗した段階をサーバーの記録に残す(problem P-219)  【セキュリティ確認】
+[x] 8-13 X 連携(xAuthorization の complete)の失敗した段階をサーバーの記録に残す(problem P-219)  【セキュリティ確認】
     ※開始前確認: なし(W12 を止めている不具合の原因特定)。本番への再デプロイは 2026-12-14 ユーザー承認済み
     内容: functions/src/xAuth/authorizationCallable.ts の complete(と begin)が HttpsError('internal') にまとめている失敗について、どの段階で失敗したかを firebase-functions の logger で記録する。段階の例: 設定の読み込み・state の消費(stateStore.consume)・PKCE・X のトークンの交換(tokenTransport の結果の種類、X の HTTP の status、OAuth の error の値(invalid_client 等の決まった語のみ))・応答の形の確認(scope 不足等)・トークンの保存(tokenStore.stage)。記録してはいけないもの: Client ID・Client Secret・暗号鍵・アクセス/リフレッシュトークン・code・state・PKCE の値・uid・X のユーザー名や ID・X の error_description(自由文)。動き・返す値・HttpsError は変えない
     完了条件: (1) 各失敗の段階で、決めた項目が記録されるテスト (2) 記録に秘密・トークン・code・state・uid が入らないことのテスト (3) 既存のテストの結果が変わらない (4) npm run test:functions・typecheck・lint (5) 本番へ xAuthorization のみ再デプロイ(メインが行う)
+    ※完了(2026-12-14): review 差し戻し1回(200 で応答の形が違う場合の理由が分からなかった → tokenTransport に固定の理由名 shapeReason を追加)の後 review・security PASS(test:functions 62/1963)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。コミット ab27c88。本番へ xAuthorization のみ再デプロイ(成功)。原因の特定は実機の再現で行う(P-219)
 
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)
