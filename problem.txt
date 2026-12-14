@@ -3287,3 +3287,15 @@
   2. X の応答の形がコードの想定と違う(必要な scope が足りない等)
   3. トークンの保存(暗号化・Firestore への書き込み。tokenStore.stage)の失敗(暗号鍵の形の誤り等)
 - P-218 と同じく、サーバーで「どの段階で・X が何を返したか」を記録しないと原因を特定できない(秘密・トークン・code・uid は記録しない)
+
+### 原因の特定(2026-12-14 23:55 JST の再現。8-13 のサーバーの記録で確認)
+- ユーザーが X の認可の画面(@yagyo8888888888、「gokakuwatch があなたのアカウントの権限へのアクセスを求めています」)で承認 → アプリに戻ると「通信できませんでした」(IMG_4015・IMG_4016)。再試行しても同じ
+- 本番の記録(読み取りのみ。3回とも同じ):
+  - 14:55:01Z `{"event":"x_auth_failure","stage":"token-exchange","resultKind":"oauth_error","oauthError":"unauthorized_client","httpStatusCode":401}`
+  - 14:55:29Z・14:56:37Z 同じ
+- → **X のトークンの交換(https://api.x.com/2/oauth2/token)で、X がアプリの認証(Client ID と Client Secret の Basic 認証。functions/src/xAuth/tokenTransport.ts basicAuthorizationHeader)を 401 unauthorized_client で拒否している**。state・PKCE・保存の段階には進んでいない
+- 絞り込み:
+  - Client ID は正しいと見られる。begin が作った認可の URL(Client ID は Functions のシークレット X_OAUTH_CLIENT_ID から読む)で、X が gokakuwatch の承認の画面を出したため
+  - アプリの種類は「ウェブアプリ・自動化アプリまたはボット(機密クライアント)」でユーザーが設定済み(manual-work W7 手順4、2026-11-17)。Basic 認証を使う設定と合っている
+  - 残る候補は、Functions のシークレット X_OAUTH_CLIENT_SECRET の値が X の今の Client Secret と一致しないこと(貼り付けの誤り・前後の空白や改行の混入・登録後に X 側で作り直された等)。値は秘密のため Claude は見ない(確認できない)
+- 対応の方針(ユーザー確認待ち): X の開発者画面で Client Secret を作り直し、改行・空白を除いて X_OAUTH_CLIENT_SECRET に登録し直す(manual-work W19)→ xAuthorization を本番へ入れ直す(シークレットはデプロイ時に読み込まれるため)→ 実機で再確認。作り直しても失敗する場合は、X のアプリの種類の設定を確かめる

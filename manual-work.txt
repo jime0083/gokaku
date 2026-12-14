@@ -289,3 +289,16 @@ Work 18: 利用規約・プライバシーポリシー・問い合わせのペ�
   3. 今の別のアプリでもこの共通版を見ることになるので、そのアプリの中身と合っているかをあなたが確かめる
   4. 「W18完了」と Claude に伝える
 最終ライン: 8-1b 開始前
+
+=====================================
+Work 19: X の Client Secret を作り直して登録し直す(problem P-219)
+=====================================
+[ ] 状態: 未着手(2026-12-15 追加)
+最終ライン: W12(実機の確認)の X 連携の確認の前
+内容:
+  1. https://console.x.com で gokakuwatch のアプリを開き、「Keys and tokens」の OAuth 2.0 の Client Secret を作り直す(Regenerate)。表示された値をコピーする(チャットには貼らない)
+  2. コピーしたまま、ユーザーのターミナルで次を実行する(クリップボードの値から改行・空白を除いて登録する):
+     pbpaste | tr -d ' \r\n' | npx firebase functions:secrets:set X_OAUTH_CLIENT_SECRET --project syuchyuchyu --data-file=-
+  3. 新しい Client Secret をパスワード管理ツールに保存し直す
+  4. 終わったら Claude に伝える(Claude が xAuthorization を本番へ入れ直し、実機で X 連携を試す)
+
