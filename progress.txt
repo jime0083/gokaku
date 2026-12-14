@@ -1388,9 +1388,12 @@ Phase 8: リリース準備
     完了条件: (1) 文言・場所(努力目標のバーの後)のテスト (2) 出す条件(確認 ON かつ未許可のときだけ)のテスト (3) 押すと設定を開く関数が呼ばれ、開けなかったときも落ちないテスト (4) iPhone SE のシミュレータで案内が出た状態のスクショ (5) npm test・typecheck・lint
     ※完了(2026-12-15): review PASS(npm test 123/2349、test:swift 93、typecheck・lint)。StudySyncModule.swift に openNotificationSettings(#if DEBUG の外)、失敗時は expo-linking の openSettings。SE のシミュレータで案内の表示と、押すと設定アプリの「合格ウォッチ > 通知」が直接開くことをスクショで確認
 
-[ ] 8-16a react-native-svg の制約の確認(30分以内。新しいネイティブ部品の事前の検証)
+[x] 8-16a react-native-svg の制約の確認(30分以内。新しいネイティブ部品の事前の検証)
     内容: react-native-svg を npx expo install で入れ、prebuild のあとシミュレータでビルドが通るか、SVG の形(バーの上の縁のへこみ)を描いて Animated で動かせるか、カスタムのタブバー(expo-router の Tabs の tabBar)のボタンを Maestro から testID で押せるか、iPhone SE でタブバーの高さ・ホームインジケーターとの重なりが問題ないかを確かめる。画面の横スライドは Tabs の sceneStyleInterpolator で画面幅ぶん動かせるかを確かめる。分かった制約をユーザーに報告する
     完了条件: (1) 入れた版と Expo SDK との対応の根拠 (2) 上の4点の結果(スクショ) (3) ユーザーに制約を報告して OK をもらう
+    ※完了(2026-12-15): react-native-svg 15.15.4(npx expo install。Expo SDK 57 の対応表で選ばれた版)。npm audit は moderate が3件増え(css-select・css-what)、high・critical は増えず。ios/ を開発用で prebuild し直し、SE・Pro Max に入れ直した。一時的な dev-* ルートで確認(確認後に削除):
+      (a) 三次ベジェ2本でなめらかなへこみを描ける (b) 丸は Animated の translateX(useNativeDriver: true)、へこみの Path の d は addListener + setNativeProps で毎フレーム書き換え(JS ドライバ)。同じ duration・easing でそろえる (c) Tabs の tabBar に自作のバーを渡し、testID で Maestro から押せる (d) SE・Pro Max ともタブバー・丸・ホームインジケーターの重なりなし(insets.bottom を paddingBottom に) (e) sceneStyleInterpolator で current.progress を画面幅ぶんの translateX にして横に滑らせられる
+      仕様どおりに作れない制約は見つからなかった。(3) 2026-12-15 ユーザー指示「8-16c まで止めずに進める(仕様どおりに作れない場合だけ相談)」により、報告は 8-16c の後にまとめて行う
 
 [ ] 8-16b 下部タブを作り直す(へこみに浮かぶブルーの丸・選んだタブの文字は隠す・押すと滑って移る)
     ※開始前確認: 8-16a でユーザーの OK
