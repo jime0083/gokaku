@@ -3253,3 +3253,14 @@
   4. 2回目の署名検証の失敗(L177-181)、または期限・商品IDがない(L186-188)
 - 1・2 はどちらも、鍵の設定に誤りがあれば毎回起きる。14:48 の「処理中...」のまま止まった件(タイムアウトの見立て)とは、別の失敗のしかたの可能性がある
 - 原因の特定には、サーバーで「どの段階で・Apple が何を返したか」を記録する必要がある(秘密情報は残さない)。→ 修正タスク 8-11(サーバーに段階ごとの記録を追加してデプロイ → 再現で特定)
+
+### 原因の特定(2026-12-14 20:43 JST の再現。8-11 のサーバーの記録で確認)
+- ユーザーが「購入を復元する」を押した(画面の診断は 20:07 と同じ。サーバーが verification-unavailable を返した)
+- 本番のログ(`npx firebase functions:log --project syuchyuchyu --only verifyApplePurchase`。-n を付けないと最新が出る):
+  - 11:42:58.636Z `{"event":"apple_verify_failure","stage":"production-get-transaction","environment":"PRODUCTION","httpStatusCode":401}`(apiError なし)
+  - 11:42:59.042Z 同じ内容(2回目の呼び出し)
+- → **Apple の本番(Production)の App Store Server API が 401 を返し、コードは 404・TRANSACTION_ID_NOT_FOUND のときだけ Sandbox に問い合わせるため、Sandbox に一度も問い合わせずに verification-unavailable を返している**(functions/src/applePurchase/verifyApplePurchase.ts fetchTransactionInfo)
+- 401 の理由: Apple の技術者の回答(https://developer.apple.com/forums/thread/742923)「If your app does not have a production release, you will receive 401 from production endpoints. Once your app has been released, you will be able to use the production environment.」。合格ウォッチは App Store にまだ出していないため、鍵が正しくても本番は 401 を返す
+- 鍵・Key ID・Issuer ID が正しいかは、Sandbox に問い合わせるまで確定しない(鍵が誤っていれば Sandbox も 401 になる。8-11 の記録で sandbox-get-transaction の 401 として見分けられる)
+- 20:07・19:50 の「購入の確認ができませんでした」も同じ原因と見られる(同じ文言・同じ code)。14:48 の「処理中...」のまま止まった件は、この記録が入る前で、別の原因(タイムアウト)の可能性が残る
+- 修正の方針(ユーザー確認待ち): requirements 3-4「まず本番に問い合わせ、見つからなければテスト用に問い合わせる」の「見つからなければ」に、本番の 401(未公開のアプリ)を含める。審査中・公開前もテスト用の購入を確認できるようにする。公開後に本番が 401 を返す場合(鍵の誤り)は Sandbox も 401 になるので、確認できないままになる(状態は変わらない)
