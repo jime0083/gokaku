@@ -1368,6 +1368,7 @@ Phase 8: リリース準備
     ※完了(2026-12-14): review 差し戻し1回(200 で応答の形が違う場合の理由が分からなかった → tokenTransport に固定の理由名 shapeReason を追加)の後 review・security PASS(test:functions 62/1963)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。コミット ab27c88。本番へ xAuthorization のみ再デプロイ(成功)。原因の特定は実機の再現で行う(P-219)
 
 ※2026-12-15 ユーザー指示: 実機で見つかった UI の修正(8-14〜8-16c)を最優先で行う。仕様は requirements 4-6(2026-12-15 ユーザー決定)
+※2026-12-15 ユーザー承認: UI の修正の間は ios/ を開発用(Emulator)の設定に切り替えた(npx expo prebuild --platform ios --clean)。8-16c まで終わったら、ユーザーが Xcode で実機に入れ直す前に、メインが APP_ENV=production の prebuild で本番の設定に戻す(docs/deploy/device-test.md)。それまでユーザーは Xcode で実機に入れ直さない
 
 [ ] 8-14 ホームの配置を変える(「○○まであと○日」を上部へ・残り必要時間を積み上げ時間の下へ・達成日数を横長のカード2つに)
     ※開始前確認: なし。requirements 4-6「画面構成(2026-12-15 変更)」
