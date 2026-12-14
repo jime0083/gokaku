@@ -3237,3 +3237,19 @@
 - 上記はいずれも原因が現時点では「見立て」段階のため、まず functions にタイムアウト到達時のログ出力だけを追加した上で、もう一度実機で再現させて Cloud Functions の実行時間・終了ステータスを確認してから、タイムアウト値の変更に着手するのが安全(推測だけで値を決めない)
 - 追加の再現(2026-12-14 19:50 JST、ユーザー): Xcode で作り直したアプリで「購入する」→ Apple のアプリ内購入のシート(Sandbox のアカウント 0083dijps@gmail.com、「テスト用に限ります」)で Touch ID で登録 → 課金画面に「購入の確認ができませんでした。通信状況を確認して「購入の復元」をお試しください」。「購入を復元する」を押しても先へ進めない。Xcode のログには FirebaseFirestore の「WatchStream … Unavailable: Network connectivity changed」が2回、エラーの行はほかになし
 - 本番のログ(読み取りのみ): 10:50Z(19:50 JST)前後に verifyApplePurchase の呼び出しの記録がない(最新は 05:53Z)。appleServerNotification の記録もない。→ 今回はアプリからサーバーの購入の確認まで届く前に失敗している見込み(アプリ側の verifyPurchase が全ての失敗を verification-unavailable にまとめるため、画面の文言からは区別できない)
+
+### 一時的な診断での3回目の再現(2026-12-14 20:07 JST)
+- 方法: 課金画面にコミットしない一時的な診断の1行(`[診断]`)を出すアプリを Xcode で入れ、「購入を復元する」を押した(この Sandbox のアカウントは、App Store Connect の Sandbox の一覧で「前回の購入 2026年12月14日」= Apple 側の購入は成功済み)
+- 画面の診断(ユーザーのスクショ IMG_4012):
+  `[restore-available-purchases] count=1 relevantCount=1 / [prepare-before-verify] hasTransactionId=true hasPurchaseToken(JWS)=true / [verify-prepare] transactionIdLen=16 transactionIdIsNumeric=true / [verify-calling] region=asia-northeast1 / [verify-error] name=Error code=unavailable message=購入の確認ができませんでした。通信状況を確認して「購入の復元」をお試しください`
+- 分かったこと:
+  - アプリ側は正しく動いている。端末から購入の記録(取引番号・JWS)を取り出し、サーバーの verifyApplePurchase を呼んでいる
+  - 返ってきたエラーの文言は、サーバーの `COMMUNICATION_ERROR_MESSAGE`(functions/src/applePurchase/verifyApplePurchase.ts L59)と一字一句同じで、code も L284 の `unavailable` と一致する。通信の段階の失敗ならこの文言にはならない。→ **サーバーまで届いており、サーバーが `VerifyApplePurchaseError('verification-unavailable')` を投げている**
+  - 前回(19:50)の「サーバーに届いていない」という見立ては誤り。`npx firebase functions:log` は新しい記録を返さないことがある(20:10 の時点でも最新が 05:53〜06:04Z で、取得のたびに範囲が変わり、全関数を指定するとエラーになる)。このため、ログに記録がないことを、呼ばれていない根拠にはできない
+- サーバーで `verification-unavailable` になる箇所(どれかはログが無いので区別できない):
+  1. `fetchTransactionInfo` の Production への問い合わせが、404・TRANSACTION_ID_NOT_FOUND 以外で失敗する(L112-116)。例: 鍵・Key ID・Issuer ID の誤りによる 401、署名鍵(.p8)の改行が崩れていて JWT を作れない、通信の失敗
+  2. Sandbox への問い合わせの失敗(L127-131。原因の例は 1 と同じ)
+  3. `getAllSubscriptionStatuses` の失敗、または最新の取引が見つからない(L165-175)
+  4. 2回目の署名検証の失敗(L177-181)、または期限・商品IDがない(L186-188)
+- 1・2 はどちらも、鍵の設定に誤りがあれば毎回起きる。14:48 の「処理中...」のまま止まった件(タイムアウトの見立て)とは、別の失敗のしかたの可能性がある
+- 原因の特定には、サーバーで「どの段階で・Apple が何を返したか」を記録する必要がある(秘密情報は残さない)。→ 修正タスク 8-11(サーバーに段階ごとの記録を追加してデプロイ → 再現で特定)

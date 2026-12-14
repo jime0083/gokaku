@@ -1347,6 +1347,12 @@ Phase 8: リリース準備
     完了条件: (1) synchronize() が false を返す作り物でも消去・書き込みが成功し、読み直しの確認で本当に書けなかったときだけ失敗するテスト(test:swift) (2) 既存の test:swift・npm test・typecheck・lint (3) Xcode で実機に入れて「OK、登録する」が課金画面まで進むことのユーザー報告
     ※完了(2026-12-14): 2回目の再レビューで PASS(差し戻し1回: StudySyncQueue に同じ判定が残っていた)。StudySyncAccountData と StudySyncQueue で CFPreferencesAppSynchronize の戻り値を失敗の条件にせず、書いた後の読み直しで判断(呼び出しは残す)。test:swift 93件。実機: ユーザーが Xcode の Run で入れたアプリで「OK、登録する」が課金画面まで進むことを確認(2026-12-14)。ロック画面の送信待ちのキューは W12 で確かめる
 
+[ ] 8-11 購入の確認(verifyApplePurchase)の失敗した段階をサーバーの記録に残す(problem P-218)  【セキュリティ確認】
+    ※開始前確認: なし(W12 を止めている不具合の原因特定)。本番への再デプロイは 2026-12-14 ユーザー承認済み
+    ※2026-12-14: 一時的な診断で、アプリはサーバーを呼べており、サーバーが verification-unavailable を返していると分かった。どの段階で失敗したかがサーバーに記録されないため、原因(鍵の設定の誤り・通信・Apple の答えの中身)を区別できない
+    内容: functions/src/applePurchase/verifyApplePurchase.ts で VerifyApplePurchaseError(すべての理由)・internal を投げる箇所ごとに、firebase-functions の logger で「段階・環境(PRODUCTION/SANDBOX)・Apple の httpStatusCode と apiError(APIException のとき)・エラーの種類(クラス名・code)」を記録する。成功したときも段階と結果(active/expired)を1行記録する。秘密情報(鍵・JWS・トークン)・取引番号・uid・メールは記録しない(エラーの message も Apple 以外の由来では記録しない)。動きと返す値・エラーは変えない
+    完了条件: (1) 各失敗の段階(Production への問い合わせ・Sandbox への問い合わせ・1回目の署名検証・持ち主の確認・最新の状態の取得・2回目の署名検証・期限/商品の確認)で、決めた項目が記録されるテスト (2) 記録に秘密情報・取引番号・uid が入らないことのテスト (3) 既存のテストの結果が変わらない(返す値・HttpsError) (4) npm run test:functions・typecheck・lint (5) ユーザー承認済みの本番への再デプロイ(verifyApplePurchase のみ)
+
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)
     内容: 決めた投稿文に合わせて、サーバーの投稿文の組み立て(functions の xPosting)とテストを直す。docs/review/(審査用メモの投稿文の例)と、W12 の手順の投稿文の記述も合わせる

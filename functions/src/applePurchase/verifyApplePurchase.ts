@@ -11,6 +11,7 @@ import { ensureAdminApp } from '../firebaseAdmin';
 import { enforceRateLimit, RateLimitExceededError } from '../rateLimit';
 import { createAppleApiClient, createAppleSignedDataVerifier, type AppleEnvironmentName } from './appleClients';
 import { APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_SIGNING_KEY } from './config';
+import { logVerifyPurchaseFailure, logVerifyPurchaseSandboxFallback, logVerifyPurchaseSuccess } from './verifyPurchaseLogging';
 
 /**
  * 4-2a: 購入の取引を Apple に確認し、users/{uid}.subscription を更新する(requirements 3-4)。
@@ -91,7 +92,9 @@ async function claimOrVerifyOwnership(originalTransactionId: string, uid: string
       return;
     }
     if (snap.get('uid') !== uid) {
-      throw new VerifyApplePurchaseError('owned-by-other-account', OWNED_BY_OTHER_ACCOUNT_MESSAGE);
+      const err = new VerifyApplePurchaseError('owned-by-other-account', OWNED_BY_OTHER_ACCOUNT_MESSAGE);
+      logVerifyPurchaseFailure('ownership', err, environment);
+      throw err;
     }
   });
 }
@@ -105,7 +108,9 @@ async function fetchTransactionInfo(
   try {
     const response = await productionClient.getTransactionInfo(transactionId);
     if (!response.signedTransactionInfo) {
-      throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+      const err = new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+      logVerifyPurchaseFailure('production-get-transaction', err, 'PRODUCTION');
+      throw err;
     }
     return { environment: 'PRODUCTION', client: productionClient, signedTransactionInfo: response.signedTransactionInfo };
   } catch (error) {
@@ -113,21 +118,26 @@ async function fetchTransactionInfo(
       if (error instanceof VerifyApplePurchaseError) {
         throw error;
       }
+      logVerifyPurchaseFailure('production-get-transaction', error, 'PRODUCTION');
       throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
     }
+    logVerifyPurchaseSandboxFallback();
   }
 
   const sandboxClient = deps.createApiClient('SANDBOX');
   try {
     const response = await sandboxClient.getTransactionInfo(transactionId);
     if (!response.signedTransactionInfo) {
-      throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+      const err = new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+      logVerifyPurchaseFailure('sandbox-get-transaction', err, 'SANDBOX');
+      throw err;
     }
     return { environment: 'SANDBOX', client: sandboxClient, signedTransactionInfo: response.signedTransactionInfo };
   } catch (error) {
     if (error instanceof VerifyApplePurchaseError) {
       throw error;
     }
+    logVerifyPurchaseFailure('sandbox-get-transaction', error, 'SANDBOX');
     throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
   }
 }
@@ -164,19 +174,23 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
   let statusResponse: AppleStatusResponseLike;
   try {
     statusResponse = await client.getAllSubscriptionStatuses(originalTransactionId);
-  } catch {
+  } catch (error) {
+    logVerifyPurchaseFailure('get-subscription-statuses', error, environment);
     throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
   }
 
   const latestSignedTransaction = findLatestSignedTransaction(statusResponse, originalTransactionId);
   if (!latestSignedTransaction) {
     // 最新の状態が取れない場合は確認できないとして扱う(fail-closed。requirements 3-4, P-025)
-    throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
+    const err = new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
+    logVerifyPurchaseFailure('latest-transaction-missing', err, environment);
+    throw err;
   }
   let latestDecoded: JWSTransactionDecodedPayload;
   try {
     latestDecoded = await verifier.verifyAndDecodeTransaction(latestSignedTransaction);
-  } catch {
+  } catch (error) {
+    logVerifyPurchaseFailure('second-verify', error, environment);
     throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
   }
 
@@ -184,7 +198,9 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
   const expiresAt = latestDecoded.revocationDate ?? latestDecoded.expiresDate ?? null;
   const productId = latestDecoded.productId ?? fallbackProductId;
   if (expiresAt === null || typeof productId !== 'string' || !isKnownAppleIapProductId(productId)) {
-    throw new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
+    const err = new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
+    logVerifyPurchaseFailure('expiry-or-product', err, environment);
+    throw err;
   }
 
   const status: 'active' | 'expired' = now() < expiresAt ? 'active' : 'expired';
@@ -204,6 +220,7 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
     }
   });
 
+  logVerifyPurchaseSuccess(status, environment);
   return { status, expiresAt };
 }
 
@@ -218,18 +235,25 @@ export async function verifyApplePurchaseCore(uid: string, transactionId: string
   let decoded: JWSTransactionDecodedPayload;
   try {
     decoded = await verifier.verifyAndDecodeTransaction(signedTransactionInfo);
-  } catch {
+  } catch (error) {
+    logVerifyPurchaseFailure('first-verify', error, environment);
     throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
   }
 
   if (!decoded.productId || !isKnownAppleIapProductId(decoded.productId)) {
-    throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    const err = new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    logVerifyPurchaseFailure('first-verify-product', err, environment);
+    throw err;
   }
   if (decoded.appAccountToken !== deriveAppAccountToken(uid)) {
-    throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    const err = new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    logVerifyPurchaseFailure('first-verify-account-token', err, environment);
+    throw err;
   }
   if (!decoded.originalTransactionId) {
-    throw new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    const err = new VerifyApplePurchaseError('invalid-transaction', INVALID_TRANSACTION_MESSAGE);
+    logVerifyPurchaseFailure('first-verify-original-transaction-id', err, environment);
+    throw err;
   }
   const originalTransactionId = decoded.originalTransactionId;
 
@@ -268,6 +292,7 @@ export async function handleVerifyApplePurchaseRequest(
     if (error instanceof RateLimitExceededError) {
       throw new HttpsError('resource-exhausted', error.message, { reason: 'rate-limited' });
     }
+    logVerifyPurchaseFailure('rate-limit', error);
     throw new HttpsError('internal', '購入の確認中にエラーが発生しました');
   }
 
@@ -284,6 +309,7 @@ export async function handleVerifyApplePurchaseRequest(
       const code = error.reason === 'verification-unavailable' ? 'unavailable' : 'failed-precondition';
       throw new HttpsError(code, error.message, { reason: error.reason });
     }
+    logVerifyPurchaseFailure('unexpected', error);
     throw new HttpsError('internal', '購入の確認中にエラーが発生しました');
   }
 }
