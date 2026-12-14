@@ -293,7 +293,7 @@ Work 18: 利用規約・プライバシーポリシー・問い合わせのペ�
 =====================================
 Work 19: X の Client Secret を作り直して登録し直す(problem P-219)
 =====================================
-[ ] 状態: 未着手(2026-12-15 追加)
+[x] 状態: 完了(2026-12-15。ユーザーが作り直して登録。1回目の値はスクショでチャットに写ったため、もう一度作り直して登録し直した(値はリポジトリ・記録に残していない)。ユーザー承認のうえ X_OAUTH_CLIENT_SECRET を使う3関数 xAuthorization・scheduledStudyPosting・authAccountAction を本番へ入れ直した)
 最終ライン: W12(実機の確認)の X 連携の確認の前
 内容:
   1. https://console.x.com で gokakuwatch のアプリを開き、「Keys and tokens」の OAuth 2.0 の Client Secret を作り直す(Regenerate)。表示された値をコピーする(チャットには貼らない)
