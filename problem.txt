@@ -3199,3 +3199,39 @@
 - 再現手順: 課金画面で月額を選ぶ →「購入する」→ 購入のシートの操作(詳細はユーザーに確認)→ 画面が「処理中...」のまま、購入するボタンが押せない状態で止まる
 - Xcode のログ: アプリが背面→前面になった記録(appEntersBackground・appBecomesActive)はあるが、エラーの行はない
 - 根拠: ユーザーのスクショ(2026-12-14 14:51)
+
+### 調査(2026-12-14。本番は読み取りのみ・コード変更なし)
+
+**ログで確認した事実(`npx firebase functions:log --only <関数名> --project syuchyuchyu --lines 400`)**
+- verifyApplePurchase は `timeoutSeconds: 60`(既定値。デプロイログの `serviceConfig.timeoutSeconds` で確認。onCall のオプションで上書きしていない。functions/src/applePurchase/verifyApplePurchase.ts L291-297)
+- 05:48:54.690192Z E(空)→ 05:48:54.716205Z インスタンス起動 → 05:48:57.465761Z D「Callable request verification passed」(1回目の呼び出し)
+- 05:49:21.881845Z E(空)→ 05:49:21.889708Z D「Callable request verification passed」(2回目の呼び出し。1回目から24.4秒後)
+- 05:53:28.702085Z E(空)(これ以降ログなし。4分7秒後)
+- **比較**: 同じ「空のログ行→Starting new instance→Callable request verification passed」という並びは、今回の騒ぎと無関係で成功が確定している `ensureUserAccount`(05:48:16Z、登録~課金画面まで進めた呼び出し)でも全く同じ形で出ている。しかもその後に成功を示すログは何も続かない。つまりこの空行は起動時のコールドスタートに伴う基盤側のノイズであり、エラーの合図ではない。また `handleVerifyApplePurchaseRequest`・`verifyApplePurchaseCore`・`fetchAndApplyLatestSubscriptionStatus`・`claimOrVerifyOwnership`・`fetchTransactionInfo` のどこにも成功時・HttpsError 送出時のログ出力(logger.info/console.error 等)が1つもない(functions/src/applePurchase/verifyApplePurchase.ts 全体を確認)。そのため **ログからは「成功した」「HttpsErrorを返した」「タイムアウトで強制終了された」の3つを区別できない**。これは今回の原因そのものではないが、原因調査を妨げている実在の観測性の不足
+- appleServerNotification 側にも同じパターンの空行(05:48:51Z、05:53:06Z。約4分15秒差)があり、こちらは Apple からの外部リクエスト(Sandboxの通知)なので、verifyApplePurchase の2回目(05:49:21Z)から3回目相当の空行(05:53:28Z)までの約4分7秒という間隔が両関数でほぼ同じであることも、クライアント起因ではなく基盤側(コールドスタート/インスタンス終了)に伴うノイズである可能性を補強する
+
+**コードで見つけたハングし得る経路(根拠付き)**
+
+1. **functions 側: Apple への直接API呼び出し(getTransactionInfo・getAllSubscriptionStatuses)にタイムアウト設定が無い**
+   - `functions/src/applePurchase/verifyApplePurchase.ts` の `fetchTransactionInfo`(L100-133)は Production → (404なら)Sandbox の順で `client.getTransactionInfo` を呼ぶ。さらに `fetchAndApplyLatestSubscriptionStatus`(L153-208)で `client.getAllSubscriptionStatuses` を呼ぶ
+   - これらは `functions/node_modules/@apple/app-store-server-library/dist/index.js` の `makeFetchRequest`(L207-212付近)が `node-fetch` を呼ぶだけで、**timeout オプションを渡していない**(比較: 同じライブラリの OCSP チェックは `jws_verification.js` L291-298 で明示的に `timeout: 30000` を渡している)。ネットワークが詰まった場合、これらの呼び出しは Node 側に時間制限がなく、Cloud Functions の `timeoutSeconds: 60` に強制終了されるまで応答を待ち続ける
+2. **functions 側: 署名検証(OCSPのオンライン失効チェック)が2往復あり、1回あたり最大30秒**
+   - `functions/src/applePurchase/appleClients.ts` の `createAppleSignedDataVerifier` は `enableOnlineChecks: true` で作っている
+   - `verifyApplePurchaseCore`(L214-247)で1回、`fetchAndApplyLatestSubscriptionStatus`(L178)でもう1回、合計2回 `verifier.verifyAndDecodeTransaction` を呼ぶ
+   - 1回あたり `jws_verification.js` の `checkOCSPStatus` を2件並列(`Promise.all`、L278)で呼び、各々 `timeout: 30000`(L295付近)。並列なので1回の検証で最大30秒、2回の検証(直列)で最大60秒。これだけで `timeoutSeconds: 60` に達し得る
+   - 1と2を合わせると、Sandbox フォールバックが発生する取引(今回のテスト購入はまさにこれ。商品が Sandbox から取得されている)では、Production への問い合わせ失敗(1回・時間制限なし)+ Sandbox への問い合わせ(1回・時間制限なし)+ 署名検証2回(各最大30秒)+ getAllSubscriptionStatuses(時間制限なし)+ Firestore の読み書き、という直列の処理になり、途中のどこか1箇所が多少遅れるだけで60秒を超える構造になっている
+3. **アプリ側: 「処理中...」は `purchaseBillingProduct`→`confirmAndFinish`(`verifyApplePurchase` 呼び出し含む)の Promise が解決/拒否されるまで消えない**
+   - `src/app/paywall.tsx` の `handlePurchase`(L151-175)は `finally` で `setProcessing(false)` するが、これは await チェーン全体が決着したときだけ実行される
+   - `src/features/billing/verifyPurchase.ts` の `verifyApplePurchase`(L40-65)は Cloud Functions 呼び出しの失敗を **全て** `catch` して `{status:'verification-unavailable'}` に丸めて返す(例外を外に投げない)。つまり functions 側が HttpsError を返してくれば、画面は「処理中...」を消してエラー文言を出すはず(確認済み。コードはこの経路を正しく実装している)
+   - したがって「処理中...」が消えないまま止まるのは、**functions の応答が返る前に何らかの理由でクライアント側の await 自体が決着していない**場合に限られる。上記1・2で挙げた「Cloud Functions の60秒ハードタイムアウトでプロセスごと強制終了される」経路は、クライアントに正常な HttpsError が返らない(接続が切れるだけ)ケースであり得て、この条件に合致する
+   - `verifyApplePurchase` の httpsCallable 呼び出し(`verifyPurchase.ts` L48)はタイムアウトを指定していない(`HttpsCallableOptions.timeout` 未指定)。`@react-native-firebase/functions` の JS 側(`node_modules/@react-native-firebase/functions/lib/index.ts` L82-93)はオプションが無指定なら何もしない(デフォルト値を補わない)。iOS ネイティブ側(Google Firebase iOS SDK)が独自の既定タイムアウトを持つかどうかは **未確認**(ソースを読む時間の制約で確認できず)。もし既定タイムアウトが無い、または非常に長い場合、クライアント側も「応答が来ない限りいつまでも待つ」状態になり得る
+
+**未確認・ユーザーに確認したいこと**
+- 購入のシート(Face ID/Touch ID の確認、Appleからの「ご購入ありがとうございます」表示)が最後まで出て完了したか、それとも途中で消えた/固まったか
+- 「処理中...」のまま何分くらい待ったか(数十秒程度か、数分以上か)。60秒前後で何か変化(エラー表示等)があったか
+- 「購入する」を押したのは1回だけか、押し直した・アプリを一度バックグラウンドにした等の操作をしたか(ログ上は24秒間隔で2回 verifyApplePurchase への呼び出しが来ており、同じ購入フローから2回呼ばれた理由はログだけでは特定できていない)
+
+**修正タスクの案(このタスクでは実施しない。タスクの大きさの基準内に収まる見込み)**
+- functions: `verifyApplePurchase`(必要なら `appleServerNotification` も)の Apple API 直接呼び出し(getTransactionInfo・getAllSubscriptionStatuses)に明示的なタイムアウトを設定し、タイムアウト/各ステップの失敗を `logger` で記録する(観測性の不足の解消)。あわせて `onCall` の `timeoutSeconds` を妥当な値(Apple 側の遅延・Sandbox フォールバック・2回の署名検証を見込んだ秒数)に明示設定することを検討する
+- アプリ側: `verifyApplePurchase` の httpsCallable 呼び出しに明示的な `timeout`(functions 側のタイムアウトより短いが数十秒程度)を設定し、タイムアウト時にも「確認できませんでした」の文言で確実に「処理中...」を解除できるようにする
+- 上記はいずれも原因が現時点では「見立て」段階のため、まず functions にタイムアウト到達時のログ出力だけを追加した上で、もう一度実機で再現させて Cloud Functions の実行時間・終了ステータスを確認してから、タイムアウト値の変更に着手するのが安全(推測だけで値を決めない)
