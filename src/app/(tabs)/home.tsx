@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getCurrentUid } from '@/config/firebase';
 import { useAccountActions } from '@/features/account/AccountActionBoundary';
+import type { GoalDisplayName } from '@/features/goals/goalDisplayName';
 import { assertReplacementStopped, beginGoalReplacement, ReplacementMeasuringError, REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
 import { resolveOnboardingResumeRoute } from '@/features/onboarding/navigation';
 
@@ -43,16 +44,19 @@ function summarizeHomeData(data: HomeData, now: number): LoadState {
 }
 
 /**
- * ホーム画面(6-1。requirements 4-6、2026-10-12 決定の画面構成。2026-12-09 に編集ボタンを
- * 下部タブの「設定」(src/app/(tabs)/settings.tsx)へ移した。3-15)。
- * 上から: お知らせ(あるときだけ) → 大きな達成率とグリーンの進捗スライダー・
- * 積み上げ時間 → 「あと○日」「残り必要時間」カード(左右) → 最低/努力目標の達成日数カード(左右)。
+ * ホーム画面(6-1。requirements 4-6、2026-12-15 決定の画面構成。2026-12-09 に編集ボタンを
+ * 下部タブの「設定」(src/app/(tabs)/settings.tsx)へ移した。3-15。配置は 8-14 で変更)。
+ * 上から: 「○○まであと○日」(○○は資格名または「受験」) → お知らせ(あるときだけ) →
+ * 大きな達成率とグリーンの進捗スライダー・積み上げ時間・残り必要時間 →
+ * 最低/努力目標の達成日数カード(横長を上下に重ねる)。
  * 通知の操作やエラーで高さが増える場合は、iPhone SEでもスクロールで操作できるようにする。
  *
  * データの読み込みは画面から切り離した層(homeDataRepository)が行い、計算は
  * shared/homeSummary.ts の calculateHomeSummary を使う(重複実装しない)。
+ * 資格名(「その他」の自由入力を含む)・受験ルートかどうかは goalDisplayName.ts が
+ * goals ドキュメントの生データ(type・certId・certOtherName)から求める。
  *
- * 試験日当日以降は日数カードを「お疲れさまでした」に切り替え、既存の目標変更確認への
+ * 試験日当日以降は「○○まであと○日」を「お疲れさまでした」に切り替え、既存の目標変更確認への
  * ボタンを表示する(6-3b。他の数値は通常どおり表示する)。
  * X通知は最新未読1件を表示し、閉じる操作は既読API成功後にだけ反映する。
  * 再連携の既読化はサーバーの確定transactionに任せ、ホーム復帰時に再取得する。
@@ -246,6 +250,7 @@ export default function HomeScreen() {
         <ScrollView style={styles.contentScroll} contentContainerStyle={styles.contentContainer}>
           <HomeContent
             summary={state.summary}
+            goalName={state.data.goalName}
             notice={state.data.notice}
             noticeBusy={noticeBusy}
             noticeError={noticeError?.id === state.data.notice?.id ? noticeError?.message ?? null : null}
@@ -275,6 +280,7 @@ export default function HomeScreen() {
 
 type HomeContentProps = {
   summary: HomeSummary;
+  goalName: GoalDisplayName;
   notice: HomeNotice;
   noticeBusy: boolean;
   noticeError: string | null;
@@ -287,6 +293,7 @@ type HomeContentProps = {
 
 function HomeContent({
   summary,
+  goalName,
   notice,
   noticeBusy,
   noticeError,
@@ -296,8 +303,18 @@ function HomeContent({
   replacementBusy,
   replacementError,
 }: HomeContentProps) {
+  const examCountdownLabel = goalName.type === 'exam' ? '受験' : goalName.name;
+
   return (
     <>
+      <View style={styles.countdownArea}>
+        <Text testID="home-days-until-exam-text" style={styles.countdownText}>
+          {summary.exam.status === 'before_exam'
+            ? `${examCountdownLabel}まであと${summary.exam.daysUntilExam}日`
+            : 'お疲れさまでした'}
+        </Text>
+      </View>
+
       {notice ? (
         <View testID="home-notice-banner" style={styles.notice}>
           <Text testID="home-notice-date" style={styles.noticeText}>{notice.date}</Text>
@@ -336,33 +353,21 @@ function HomeContent({
         <Text testID="home-accumulated-text" style={styles.accumulated}>
           {formatHoursMinutesDisplay(summary.accumulatedMinutes)}
         </Text>
+        <Text testID="home-remaining-minutes-text" style={styles.remaining}>
+          {summary.targetReached
+            ? '達成済み'
+            : `残り必要時間 ${formatHoursMinutesDisplay(summary.remainingMinutes)}`}
+        </Text>
       </View>
 
-      <View style={styles.cardRow}>
-        <Card style={styles.cardHalf}>
-          <Text testID="home-days-until-exam-text" style={styles.cardValue}>
-            {summary.exam.status === 'before_exam'
-              ? `あと${summary.exam.daysUntilExam}日`
-              : 'お疲れさまでした'}
-          </Text>
-        </Card>
-        <Card style={styles.cardHalf}>
-          <Text testID="home-remaining-minutes-text" style={styles.cardValue}>
-            {summary.targetReached
-              ? '達成済み'
-              : `残り必要時間 ${formatHoursMinutesDisplay(summary.remainingMinutes)}`}
-          </Text>
-        </Card>
-      </View>
-
-      <View style={styles.cardRow}>
-        <Card style={styles.cardHalf}>
+      <View style={styles.cardStack}>
+        <Card style={styles.cardFull}>
           <Text style={styles.cardLabel}>最低勉強時間の達成日数</Text>
           <Text testID="home-met-min-days-text" style={styles.cardValue}>
             {`${summary.metMinDays}日 / 経過${summary.elapsedDays}日`}
           </Text>
         </Card>
-        <Card style={styles.cardHalf}>
+        <Card style={styles.cardFull}>
           <Text style={styles.cardLabel}>努力目標勉強時間の達成日数</Text>
           <Text testID="home-met-goal-days-text" style={styles.cardValue}>
             {`${summary.metGoalDays}日 / 経過${summary.elapsedDays}日`}
@@ -408,6 +413,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 120,
   },
+  countdownArea: {
+    marginTop: spacing.sm,
+  },
+  countdownText: {
+    fontSize: typography.heading.fontSize,
+    fontWeight: 'bold',
+    color: colors.text,
+  },
   centerArea: {
     flex: 1,
     alignItems: 'center',
@@ -446,16 +459,21 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: colors.textSecondary,
   },
-  cardRow: {
-    flexDirection: 'row',
+  remaining: {
+    marginTop: spacing.xs,
+    fontSize: typography.body.fontSize,
+    fontWeight: 'bold',
+    color: colors.textSecondary,
+  },
+  cardStack: {
     marginBottom: spacing.lg,
+    gap: spacing.sm,
   },
   nextGoalArea: {
     marginBottom: spacing.lg,
   },
-  cardHalf: {
-    flex: 1,
-    marginHorizontal: spacing.xs,
+  cardFull: {
+    alignSelf: 'stretch',
   },
   cardLabel: {
     fontSize: typography.label.fontSize,

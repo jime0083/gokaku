@@ -175,7 +175,7 @@ beforeEach(() => {
   mockFetchCheckEnabled.mockResolvedValue(false);
 
   userDoc = { activeGoalId: GOAL_ID };
-  goalDoc = { startDate: '2026-11-01', examDate: '2099-01-01', targetHours: 10 };
+  goalDoc = { type: 'exam', startDate: '2026-11-01', examDate: '2099-01-01', targetHours: 10 };
   serverSessionDocs = [];
   mockFsGetDoc.mockImplementation(async (ref: string) => {
     if (ref === `users/${UID}`) return { exists: () => true, data: () => userDoc };

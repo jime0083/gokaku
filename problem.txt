@@ -3313,3 +3313,10 @@
 - 発生: 8-14 の iPhone SE のスクショを撮るため、実装担当が `firebase emulators:start --only auth,firestore --project demo-gokaku` を起動し、管理者トークンの REST で users/{uid}・goals を書き込んで dev-e2e-login でログインした。アプリ(React Native Firebase)の users/{uid} の読み取り(getDocFromServer・getDoc とも)が毎回 `[firestore/unavailable]` で失敗し、課金画面で止まった。Node の Firebase JS SDK からは同じデータを読めた。Emulator のログには `Detected HTTP/2 connection` が出ている
 - 動作実績のある仕組み(scripts/e2e.js・e2e-env.js。`npm run e2e -- register_and_timer`)とは、Emulator の起動の仕方(functions を含むか・起動のオプション)とデータの入れ方が違う。原因は調べていない
 - 対応: スクショは動作実績のある `npm run e2e -- register_and_timer`(登録からホームまで本物の流れで進む)で撮る
+
+## P-221: サブエージェントが途中で止まると、起動した長く動くプロセス(npm run e2e・expo run:ios)が残り、後の担当がポートを使えない(道具側)
+- 記録日: 2026-12-15
+- 状態: 記録のみ(運用で対応)
+- 発生: 8-14 の1人目のレビュー担当が途中で止まり、npx expo run:ios(Metro 8181)が約5時間残っていた(メインが PID で止めた)。2人目のレビュー担当の開始時には、別の npm run e2e の子プロセス(Maestro・xcodebuild・Emulator・Metro)が残って動いており、終わるまで待った
+- 対応: 担当が止まったときは、メインが git status と ps・lsof で残ったプロセスを確かめ、その担当が起動したものを PID で止めてから次の担当を起動する(今回はそのとおりにした)
+

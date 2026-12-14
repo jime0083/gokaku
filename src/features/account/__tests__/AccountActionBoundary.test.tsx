@@ -140,7 +140,10 @@ beforeEach(() => {
   jest.mocked(openSettingsLink).mockReset().mockResolvedValue(undefined);
   jest.mocked(fetchHomeData).mockResolvedValue({
     status: 'ok',
-    data: { goalId: 'goal-a', goal, dailyResults: [], sessions: [], notice: null },
+    data: {
+      goalId: 'goal-a', goal, goalName: { type: 'cert', name: goal.certOtherName },
+      dailyResults: [], sessions: [], notice: null,
+    },
   });
   listeners.clear();
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {

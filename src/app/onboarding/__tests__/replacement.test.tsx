@@ -41,7 +41,10 @@ jest.mock('@/features/home/homeDataRepository', () => ({ fetchHomeData: jest.fn(
 jest.mock('@/features/timer/studyEventSender', () => ({ flushStudyEventQueue: jest.fn(), enqueueAndSendStudyEvent: jest.fn() }));
 const draft = { ...INITIAL_ONBOARDING_DRAFT, type: 'cert' as const, certId: 'other', certOtherName: '検定', targetHoursText: '100', examDate: '2099-01-01' as const, minDailyMinutes: 10, goalDailyMinutes: 20 };
 const goal = { type: 'cert' as const, certId: 'other', certOtherName: '旧検定', targetHours: 100, examDate: '2099-01-01' as const, minDailyMinutes: 10, goalDailyMinutes: 20, startDate: '2026-10-14' as const, status: 'active' as const, createdAt: 1, estimatedHours: null };
-const home = { goalId: 'old', goal, dailyResults: [], sessions: [], notice: null };
+const home = {
+  goalId: 'old', goal, goalName: { type: 'cert' as const, name: goal.certOtherName },
+  dailyResults: [], sessions: [], notice: null,
+};
 const record = { uid: 'router-user', expectedGoalId: 'old', draft };
 async function open(url: string) { await act(async () => { renderRouter('src/app', { initialUrl: url }); }); }
 beforeEach(() => {

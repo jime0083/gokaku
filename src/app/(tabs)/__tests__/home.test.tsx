@@ -9,6 +9,7 @@ import type { DateKey, HomeDailyResult, JudgementSession } from '@shared/index';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import type { HomeData, HomeDataResult } from '@/features/home/homeDataRepository';
+import type { GoalDisplayName } from '@/features/goals/goalDisplayName';
 import * as WebBrowser from 'expo-web-browser';
 import type { OpenSession } from '@/features/xLink/authBrowser';
 import { xLinkApi, type XLinkPending } from '@/features/xLink/xLinkApi';
@@ -118,6 +119,7 @@ function okResult(overrides: {
   dailyResults?: HomeDailyResult[];
   sessions?: JudgementSession[];
   notice?: HomeData['notice'];
+  goalName?: GoalDisplayName;
 }): HomeDataResult {
   return {
     status: 'ok',
@@ -128,6 +130,7 @@ function okResult(overrides: {
         examDate: (overrides.examDate ?? '2026-10-20') as DateKey,
         targetHours: overrides.targetHours,
       },
+      goalName: overrides.goalName ?? { type: 'exam' },
       dailyResults: overrides.dailyResults ?? [],
       sessions: overrides.sessions ?? [],
       notice: overrides.notice ?? null,
@@ -172,7 +175,7 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
 
     await waitFor(() => expect(screen.getByTestId('home-percent-text').props.children).toBe('0.0%'));
     expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間0分');
-    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと10日');
+    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと10日');
     expect(screen.getByTestId('home-remaining-minutes-text').props.children).toBe(
       '残り必要時間 10時間0分',
     );
@@ -356,7 +359,7 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     await renderHomeRouter();
 
     await waitFor(() =>
-      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと1日'),
+      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと1日'),
     );
     expect(screen.queryByText('お疲れさまでした')).toBeNull();
     expect(screen.queryByTestId('home-next-goal-button')).toBeNull();
@@ -412,7 +415,7 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     jest.setSystemTime(new Date('2026-10-11T00:01:00+09:00'));
     await act(async () => { triggerAppStateChange('active'); });
     await waitFor(() => expect(screen.getByTestId('home-accumulated-text').props.children).toBe('2時間0分'));
-    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと9日');
+    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと9日');
     expect(screen.getByTestId('home-met-min-days-text').props.children).toBe('1日 / 経過1日');
     expect(mockFetchHomeData).toHaveBeenCalledTimes(2);
   });
@@ -430,7 +433,7 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
       dailyResults: [dailyResult('2026-10-10', 90, true, true)],
     }));
     await act(async () => { jest.advanceTimersByTime(1_000); });
-    await waitFor(() => expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと9日'));
+    await waitFor(() => expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと9日'));
     expect(screen.getByTestId('home-accumulated-text').props.children).toBe('1時間30分');
     expect(screen.getByTestId('home-met-goal-days-text').props.children).toBe('1日 / 経過1日');
     await act(async () => { jest.advanceTimersByTime(60_000); });
@@ -453,10 +456,10 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     jest.setSystemTime(new Date('2026-10-12T00:00:00+09:00'));
     await act(async () => { jest.advanceTimersByTime(1_000); });
     expect(mockFetchHomeData).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('home-days-until-exam-text', { includeHiddenElements: true }).props.children).toBe('あと9日');
+    expect(screen.getByTestId('home-days-until-exam-text', { includeHiddenElements: true }).props.children).toBe('受験まであと9日');
     await act(async () => { triggerAppStateChange('active'); });
     await waitFor(() => expect(mockFetchHomeData).toHaveBeenCalledTimes(3));
-    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('あと8日');
+    expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと8日');
   });
 
   it('前面復帰後の取得結果を、復帰前の遅い取得で上書きしない(P-040)', async () => {
@@ -479,6 +482,65 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
 
 });
 
+describe('8-14 画面の上部「○○まであと○日」(requirements 4-6、2026-12-15 決定)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
+  });
+
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('受験ルートは大学名を出さず「受験まであと○日」と表示する', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10, goalName: { type: 'exam' } }));
+    await renderHomeRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('受験まであと10日'));
+  });
+
+  it('一覧の資格は資格名で「○○まであと○日」と表示する', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10, goalName: { type: 'cert', name: '宅地建物取引士' },
+    }));
+    await renderHomeRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('宅地建物取引士まであと10日'));
+  });
+
+  it('「その他」で入力した資格名で「○○まであと○日」と表示する', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10, goalName: { type: 'cert', name: '独自の資格' },
+    }));
+    await renderHomeRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe('独自の資格まであと10日'));
+  });
+
+  it('長い資格名は省略せず折り返して全部表示する(numberOfLinesを付けない)', async () => {
+    const longName = '非常に長い資格名の例ですこれは画面の幅を超える長さの資格名です';
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10, goalName: { type: 'cert', name: longName },
+    }));
+    await renderHomeRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-days-until-exam-text').props.children).toBe(`${longName}まであと10日`));
+    expect(screen.getByTestId('home-days-until-exam-text').props.numberOfLines).toBeUndefined();
+  });
+
+  it('試験日以降は資格名・受験によらず同じ場所に「お疲れさまでした」と表示する', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10, examDate: '2026-10-05', goalName: { type: 'cert', name: '宅地建物取引士' },
+    }));
+    await renderHomeRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent('お疲れさまでした'));
+    expect(screen.getByTestId('home-next-goal-button')).toHaveTextContent('次の目標を設定');
+  });
+});
 
 describe('ホーム画面(6-3b。試験日以降)', () => {
   const uid = 'home-next-goal-user';
@@ -509,7 +571,7 @@ describe('ホーム画面(6-3b。試験日以降)', () => {
     jest.setSystemTime(new Date('2026-10-09T14:59:59Z'));
     await renderHomeRouter();
     await waitFor(() =>
-      expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent('あと1日'),
+      expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent('受験まであと1日'),
     );
     expect(screen.queryByTestId('home-next-goal-button')).toBeNull();
 

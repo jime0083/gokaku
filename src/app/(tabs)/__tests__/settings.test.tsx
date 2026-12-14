@@ -122,6 +122,7 @@ function okResult(overrides: {
         examDate: (overrides.examDate ?? '2026-10-20') as DateKey,
         targetHours: overrides.targetHours,
       },
+      goalName: { type: 'exam' },
       dailyResults: overrides.dailyResults ?? [],
       sessions: overrides.sessions ?? [],
       notice: overrides.notice ?? null,
@@ -277,7 +278,7 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
 
     await fireEvent.press(screen.getByText('ホーム'));
     await waitFor(() => expect(screen.getByTestId('home-percent-text')).toHaveTextContent('10.0%'));
-    expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent('あと20日');
+    expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent('受験まであと20日');
   });
 
   it('invalid input disables save, offline retains values and retries; deviation never auto changes hours', async () => {

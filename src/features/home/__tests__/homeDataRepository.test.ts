@@ -28,7 +28,8 @@ const notice: XNotice = {
   schemaVersion: 1, id: 'a'.repeat(64), date: '2026-10-26',
   linkRevision: 2, kind: 'post_failed', readAt: null,
 };
-const goal = { startDate: '2026-10-01', examDate: '2026-12-01', targetHours: 100 };
+const goal = { type: 'exam', startDate: '2026-10-01', examDate: '2026-12-01', targetHours: 100 };
+const parsedGoal = { startDate: goal.startDate, examDate: goal.examDate, targetHours: goal.targetHours };
 let user: Record<string, unknown>;
 let serverSessionDocs: { id: string; data: Record<string, unknown> }[];
 
@@ -63,9 +64,32 @@ it.each([
   expect(result.status).toBe('ok');
   if (result.status !== 'ok') throw new Error('Expected home data');
   expect(result.data.notice).toEqual({ ...stored, message });
-  expect(result.data.goal).toEqual(goal);
+  expect(result.data.goal).toEqual(parsedGoal);
+  expect(result.data.goalName).toEqual({ type: 'exam' });
   expect(mockGetDoc).toHaveBeenCalledTimes(2);
   expect(mockDoc).toHaveBeenCalledWith(expect.anything(), 'users', 'owner');
+});
+
+it('resolves the display name of a cert goal from the raw goal document (8-14)', async () => {
+  mockGetDoc.mockImplementation(async (ref: string) => ({
+    exists: () => true,
+    data: () => ref === 'users/owner'
+      ? user
+      : { type: 'cert', certId: 'other', certOtherName: '独自の資格', startDate: goal.startDate,
+        examDate: goal.examDate, targetHours: goal.targetHours },
+  }));
+  const result = await fetchHomeData();
+  expect(result.status).toBe('ok');
+  if (result.status !== 'ok') throw new Error('Expected home data');
+  expect(result.data.goalName).toEqual({ type: 'cert', name: '独自の資格' });
+});
+
+it('returns an error when the goal document has no resolvable display name (8-14)', async () => {
+  mockGetDoc.mockImplementation(async (ref: string) => ({
+    exists: () => true,
+    data: () => ref === 'users/owner' ? user : { ...goal, type: 'unsupported' },
+  }));
+  await expect(fetchHomeData()).resolves.toEqual({ status: 'error' });
 });
 
 it.each([undefined, 1793055600000])('returns no notice for a missing field or an acknowledged notice (%s)', async (readAt) => {

@@ -32,6 +32,7 @@ import type * as RNFBFirestore from '@react-native-firebase/firestore';
 import { readXNotice, type DateKey, type HomeDailyResult, type HomeGoal, type JudgementSession, type XNotice, type XNoticeKind } from '@shared/index';
 
 import { getCurrentUid } from '@/config/firebase';
+import { resolveGoalDisplayName, type GoalDisplayName } from '@/features/goals/goalDisplayName';
 import { loadLocalSessions, type LocalStudySession } from '@/features/timer/storage';
 import { loadPendingStopSessionIds } from '@/features/timer/studyEventQueue';
 
@@ -47,6 +48,8 @@ const NOTICE_MESSAGES: Record<XNoticeKind, string> = {
 export type HomeData = {
   goalId: string;
   goal: HomeGoal;
+  /** ホーム上部「○○まであと○日」の○○(requirements 4-6、2026-12-15 ユーザー決定。8-14) */
+  goalName: GoalDisplayName;
   dailyResults: readonly HomeDailyResult[];
   sessions: readonly JudgementSession[];
   notice: HomeNotice;
@@ -178,8 +181,13 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
     if (!goalSnapshot.exists()) {
       return { status: 'no_goal' };
     }
-    const goal = parseGoal(goalSnapshot.data());
+    const goalData = goalSnapshot.data();
+    const goal = parseGoal(goalData);
     if (!goal) {
+      return { status: 'error' };
+    }
+    const goalName = resolveGoalDisplayName(goalData);
+    if (!goalName) {
       return { status: 'error' };
     }
 
@@ -213,6 +221,7 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
       data: {
         goalId: activeGoalId,
         goal,
+        goalName,
         dailyResults,
         sessions,
         notice,
