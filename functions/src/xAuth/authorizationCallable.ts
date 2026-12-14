@@ -4,6 +4,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { FUNCTIONS_REGION } from '../config';
 import { ensureAdminApp } from '../firebaseAdmin';
 import { recordProfileResource, runXRequest } from '../xUsage';
+import { logXAuthFailure } from './authorizationLogging';
 import { createAuthorizationFlow, type AuthorizationFlow } from './authorizationFlow';
 import { createCandidateFlow, type CandidateFlow, type PublicPendingCandidate } from './candidateFlow';
 import { createCandidateStore } from './candidateStore';
@@ -194,6 +195,8 @@ export async function handleAuthorizationRequest(
   try {
     flow = await asyncFlowFactory();
   } catch (error) {
+    // 8-13: config の読み込み自体の失敗(AuthorizationConfigError も含む)を記録する(problem P-219)
+    logXAuthFailure('config', error);
     if (error instanceof AuthorizationConfigError) {
       throw new HttpsError('failed-precondition', 'X authorization is not configured');
     }

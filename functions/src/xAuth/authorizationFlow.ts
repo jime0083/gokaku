@@ -5,10 +5,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { logXAuthFailure, logXAuthTokenExchangeFailure } from './authorizationLogging';
 import { createPkce, createPkceChallenge, createState } from './crypto';
 import type { StateStore } from './stateStore';
 import {
-  requestTokens,
+  requestTokenOutcome,
   type TokenCredentials,
   type TokenFetch,
   type TokenResult,
@@ -129,13 +130,18 @@ export function createAuthorizationFlow(
         );
         const state = createState();
         const pkce = createPkce();
-        await stateStore.start({
-          uid,
-          state,
-          pkceVerifier: pkce.verifier,
-          redirectUri,
-          expiresAt,
-        });
+        try {
+          await stateStore.start({
+            uid,
+            state,
+            pkceVerifier: pkce.verifier,
+            redirectUri,
+            expiresAt,
+          });
+        } catch (error) {
+          logXAuthFailure('begin', error);
+          throw error;
+        }
         const url = new URL(AUTHORIZE_ENDPOINT);
         url.search = new URLSearchParams({
           response_type: 'code',
@@ -155,20 +161,41 @@ export function createAuthorizationFlow(
         requireText(input.code, MAX_CALLBACK_LENGTH);
         // Store must commit the UID/redirect-bound, single-use consumption
         // before any token HTTP is attempted.
-        const verifier = await stateStore.consume({
-          uid,
-          state: input.state,
-          expectedRedirectUri: redirectUri,
-        });
-        createPkceChallenge(verifier);
-        const tokens = await requestTokens(fetch, credentials, {
+        let verifier: string;
+        try {
+          verifier = await stateStore.consume({
+            uid,
+            state: input.state,
+            expectedRedirectUri: redirectUri,
+          });
+        } catch (error) {
+          logXAuthFailure('state-consume', error);
+          throw error;
+        }
+        try {
+          createPkceChallenge(verifier);
+        } catch (error) {
+          logXAuthFailure('pkce', error);
+          throw error;
+        }
+        const outcome = await requestTokenOutcome(fetch, credentials, {
           grantType: 'authorization_code',
           code: input.code,
           redirectUri,
           codeVerifier: verifier,
         });
+        if (outcome.kind !== 'tokens') {
+          logXAuthTokenExchangeFailure(outcome);
+          throw new Error(FAILURE);
+        }
+        const tokens = outcome.tokens;
         const candidateId = randomUUID();
-        await stage({ uid, candidateId, tokens });
+        try {
+          await stage({ uid, candidateId, tokens });
+        } catch (error) {
+          logXAuthFailure('token-stage', error);
+          throw error;
+        }
         return { candidateId };
       }),
     };

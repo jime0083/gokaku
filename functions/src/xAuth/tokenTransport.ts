@@ -73,6 +73,20 @@ export interface TokenResult {
 
 export type TokenOAuthError = typeof KNOWN_OAUTH_ERRORS[number];
 
+/**
+ * 8-13 (problem P-219): fixed, secret-free reasons a 200 response could not be
+ * used as tokens. Never derived from provider text; always one of this list.
+ */
+export type TokenResponseShapeReason =
+  | 'malformed_body'
+  | 'body_too_large'
+  | 'missing_access_token'
+  | 'wrong_token_type'
+  | 'invalid_expires_in'
+  | 'missing_refresh_token'
+  | 'invalid_scope_format'
+  | 'insufficient_scope';
+
 export type TokenOutcome =
   | { readonly kind: 'tokens'; readonly tokens: TokenResult }
   | {
@@ -88,29 +102,55 @@ export type TokenOutcome =
   | {
       readonly kind: 'unknown';
       readonly reason: 'network' | 'timeout' | 'invalid_response';
+      /** Only set when reason is 'invalid_response' and the body was a 200. */
+      readonly shapeReason?: TokenResponseShapeReason;
+      /** Only set when shapeReason is 'insufficient_scope'; fixed scope names only. */
+      readonly missingScopes?: readonly string[];
     };
 
 function requireValue(condition: boolean): asserts condition {
   if (!condition) throw new Error(FAILURE);
 }
 
-function requireText(value: unknown): asserts value is string {
-  requireValue(
+function isNonEmptyUtf8Text(value: unknown): value is string {
+  return (
     typeof value === 'string' &&
-      value.trim().length > 0 &&
-      Buffer.from(value, 'utf8').toString('utf8') === value,
+    value.trim().length > 0 &&
+    Buffer.from(value, 'utf8').toString('utf8') === value
+  );
+}
+
+function requireText(value: unknown): asserts value is string {
+  requireValue(isNonEmptyUtf8Text(value));
+}
+
+// RFC6749 scope-token: visible ASCII excluding quote and backslash,
+// separated by a single SP. Match entire tokens, never substrings.
+function isScopeTokenFormat(value: unknown): value is string {
+  return (
+    isNonEmptyUtf8Text(value) &&
+    /^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(value)
   );
 }
 
 function requireScope(value: unknown): asserts value is string {
-  requireText(value);
-  // RFC6749 scope-token: visible ASCII excluding quote and backslash,
-  // separated by a single SP. Match entire tokens, never substrings.
-  requireValue(
-    /^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(value),
-  );
+  requireValue(isScopeTokenFormat(value));
   const granted = new Set(value.split(' '));
   requireValue(REQUIRED_SCOPES.every((scope) => granted.has(scope)));
+}
+
+/**
+ * 8-13 (problem P-219): thrown only by validateResponse, carrying a fixed,
+ * secret-free reason the execute() catch can surface on the outcome.
+ */
+class TokenShapeError extends Error {
+  readonly shapeReason: TokenResponseShapeReason;
+  readonly missingScopes?: readonly string[];
+  constructor(shapeReason: TokenResponseShapeReason, missingScopes?: readonly string[]) {
+    super(FAILURE);
+    this.shapeReason = shapeReason;
+    this.missingScopes = missingScopes;
+  }
 }
 
 /** RFC6749 2.3.1: form-encode each credential before joining with colon. */
@@ -153,18 +193,26 @@ function createBody(grant: TokenGrant): URLSearchParams {
 }
 
 function validateResponse(value: unknown, grant: TokenGrant): TokenResult {
-  requireValue(value !== null && typeof value === 'object' && !Array.isArray(value));
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TokenShapeError('malformed_body');
+  }
   const data = value as Record<string, unknown>;
-  requireText(data.access_token);
-  requireValue(
+  if (!isNonEmptyUtf8Text(data.access_token)) {
+    throw new TokenShapeError('missing_access_token');
+  }
+  if (!(
     typeof data.token_type === 'string' &&
-      data.token_type.toLowerCase() === 'bearer',
-  );
-  requireValue(
+    data.token_type.toLowerCase() === 'bearer'
+  )) {
+    throw new TokenShapeError('wrong_token_type');
+  }
+  if (!(
     typeof data.expires_in === 'number' &&
-      Number.isSafeInteger(data.expires_in) &&
-      data.expires_in > 0,
-  );
+    Number.isSafeInteger(data.expires_in) &&
+    data.expires_in > 0
+  )) {
+    throw new TokenShapeError('invalid_expires_in');
+  }
 
   const hasRefresh = Object.prototype.hasOwnProperty.call(data, 'refresh_token');
   const hasScope = Object.prototype.hasOwnProperty.call(data, 'scope');
@@ -174,8 +222,17 @@ function validateResponse(value: unknown, grant: TokenGrant): TokenResult {
   const scope = !hasScope && grant.grantType === 'refresh_token'
     ? grant.grantedScope
     : data.scope;
-  requireText(refreshToken);
-  requireScope(scope);
+  if (!isNonEmptyUtf8Text(refreshToken)) {
+    throw new TokenShapeError('missing_refresh_token');
+  }
+  if (!isScopeTokenFormat(scope)) {
+    throw new TokenShapeError('invalid_scope_format');
+  }
+  const granted = new Set(scope.split(' '));
+  const missingScopes = REQUIRED_SCOPES.filter((required) => !granted.has(required));
+  if (missingScopes.length > 0) {
+    throw new TokenShapeError('insufficient_scope', missingScopes);
+  }
   return {
     accessToken: data.access_token,
     tokenType: 'Bearer',
@@ -251,14 +308,17 @@ async function execute(
       const status = response.status;
       reader = response.body?.getReader();
       requireValue(Number.isInteger(status) && status >= 100 && status <= 599);
-      const invalidBody: TokenOutcome = status === 200
-        ? { kind: 'unknown', reason: 'invalid_response' }
-        : { kind: 'http_error', status };
+      // 8-13 (problem P-219): status!==200 always maps to http_error (unchanged);
+      // the shape reason only ever surfaces for a 200 whose body is unusable.
+      const shapeOutcome = (reason: TokenResponseShapeReason): TokenOutcome =>
+        status === 200
+          ? { kind: 'unknown', reason: 'invalid_response', shapeReason: reason }
+          : { kind: 'http_error', status };
 
       // Legacy callers reject non-200 without reading the body.
       // Leave completed false so finally cancels and releases the reader.
-      if (status !== 200 && !parseNon200) return invalidBody;
-      if (reader === undefined) return invalidBody;
+      if (status !== 200 && !parseNon200) return shapeOutcome('malformed_body');
+      if (reader === undefined) return shapeOutcome('malformed_body');
 
       const chunks: Uint8Array[] = [];
       let size = 0;
@@ -270,9 +330,9 @@ async function execute(
         }
         failureReason = 'invalid_response';
         if (chunk.done) break;
-        if (!(chunk.value instanceof Uint8Array)) return invalidBody;
+        if (!(chunk.value instanceof Uint8Array)) return shapeOutcome('malformed_body');
         size += chunk.value.byteLength;
-        if (size > TOKEN_RESPONSE_MAX_BYTES) return invalidBody;
+        if (size > TOKEN_RESPONSE_MAX_BYTES) return shapeOutcome('body_too_large');
         chunks.push(chunk.value);
       }
 
@@ -284,7 +344,7 @@ async function execute(
         value = JSON.parse(text) as unknown;
       } catch {
         // A known non-200 status stays neutral when JSON is unavailable.
-        return invalidBody;
+        return shapeOutcome('malformed_body');
       }
       if (status !== 200) {
         const error = knownOAuthError(value);
@@ -299,8 +359,18 @@ async function execute(
     };
 
     return await Promise.race([operation(), deadline]);
-  } catch {
+  } catch (error) {
     // Never return the provider response, request, original error, or cause.
+    // 8-13 (problem P-219): a TokenShapeError carries only a fixed reason
+    // (and, for insufficient_scope, the fixed missing scope names).
+    if (error instanceof TokenShapeError) {
+      return {
+        kind: 'unknown',
+        reason: timedOut ? 'timeout' : failureReason,
+        shapeReason: error.shapeReason,
+        ...(error.missingScopes !== undefined ? { missingScopes: error.missingScopes } : {}),
+      };
+    }
     return { kind: 'unknown', reason: timedOut ? 'timeout' : failureReason };
   } finally {
     if (timer !== undefined) clearTimeout(timer);

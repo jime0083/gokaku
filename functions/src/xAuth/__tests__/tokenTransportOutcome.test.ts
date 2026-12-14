@@ -190,39 +190,48 @@ describe('safe X OAuth token outcomes (7-3b internal unit)', () => {
     }
   });
 
-  it('classifies invalid HTTP 200 JSON, shapes and scopes as invalid_response', async () => {
+  it('classifies invalid HTTP 200 JSON, shapes and scopes as invalid_response with a fixed shapeReason (8-13, P-219)', async () => {
     const missingRefresh = valid();
     delete missingRefresh.refresh_token;
     const missingScope = valid();
     delete missingScope.scope;
-    const fixtures: { value: unknown; grant: TokenGrant }[] = [
-      { value: null, grant: refresh },
-      { value: [valid()], grant: refresh },
-      { value: PRIVATE, grant: refresh },
-      { value: { ...valid(), access_token: '' }, grant: refresh },
-      { value: { ...valid(), token_type: 'MAC' }, grant: refresh },
-      { value: { ...valid(), expires_in: 0 }, grant: refresh },
-      { value: { ...valid(), expires_in: 0.5 }, grant: refresh },
-      { value: { ...valid(), refresh_token: null }, grant: refresh },
-      { value: { ...valid(), scope: null }, grant: refresh },
-      { value: { ...valid(), scope: 'tweet.read' }, grant: refresh },
-      { value: { ...valid(), scope: `${scope}\t` }, grant: refresh },
-      { value: missingRefresh, grant: exchange },
-      { value: missingScope, grant: exchange },
-      { value: { error: 'invalid_grant' }, grant: refresh },
+    const fixtures: {
+      value: unknown;
+      grant: TokenGrant;
+      shapeReason: string;
+      missingScopes?: string[];
+    }[] = [
+      { value: null, grant: refresh, shapeReason: 'malformed_body' },
+      { value: [valid()], grant: refresh, shapeReason: 'malformed_body' },
+      { value: PRIVATE, grant: refresh, shapeReason: 'malformed_body' },
+      { value: { ...valid(), access_token: '' }, grant: refresh, shapeReason: 'missing_access_token' },
+      { value: { ...valid(), token_type: 'MAC' }, grant: refresh, shapeReason: 'wrong_token_type' },
+      { value: { ...valid(), expires_in: 0 }, grant: refresh, shapeReason: 'invalid_expires_in' },
+      { value: { ...valid(), expires_in: 0.5 }, grant: refresh, shapeReason: 'invalid_expires_in' },
+      { value: { ...valid(), refresh_token: null }, grant: refresh, shapeReason: 'missing_refresh_token' },
+      { value: { ...valid(), scope: null }, grant: refresh, shapeReason: 'invalid_scope_format' },
+      {
+        value: { ...valid(), scope: 'tweet.read' }, grant: refresh, shapeReason: 'insufficient_scope',
+        missingScopes: ['tweet.write', 'users.read', 'offline.access'],
+      },
+      { value: { ...valid(), scope: `${scope}\t` }, grant: refresh, shapeReason: 'invalid_scope_format' },
+      { value: missingRefresh, grant: exchange, shapeReason: 'missing_refresh_token' },
+      { value: missingScope, grant: exchange, shapeReason: 'invalid_scope_format' },
+      { value: { error: 'invalid_grant' }, grant: refresh, shapeReason: 'missing_access_token' },
     ];
-    for (const { value, grant } of fixtures) {
+    for (const { value, grant, shapeReason, missingScopes } of fixtures) {
       await expectOutcome(mockFetch(response(value)), {
-        kind: 'unknown', reason: 'invalid_response',
+        kind: 'unknown', reason: 'invalid_response', shapeReason,
+        ...(missingScopes ? { missingScopes } : {}),
       }, grant);
     }
     for (const text of ['', '{', `<html>${PRIVATE}</html>`]) {
       await expectOutcome(mockFetch(new Response(text)), {
-        kind: 'unknown', reason: 'invalid_response',
+        kind: 'unknown', reason: 'invalid_response', shapeReason: 'malformed_body',
       });
     }
     await expectOutcome(mockFetch(new Response(null)), {
-      kind: 'unknown', reason: 'invalid_response',
+      kind: 'unknown', reason: 'invalid_response', shapeReason: 'malformed_body',
     });
   });
 
@@ -423,7 +432,7 @@ describe('safe X OAuth token outcomes (7-3b internal unit)', () => {
           cancel,
         });
         await expectOutcome(mockFetch(new Response(body, { status })), status === 200
-          ? { kind: 'unknown', reason: 'invalid_response' }
+          ? { kind: 'unknown', reason: 'invalid_response', shapeReason: 'body_too_large' }
           : { kind: 'http_error', status });
         expect(cancel).toHaveBeenCalledTimes(1);
         expect(body.locked).toBe(false);
@@ -438,7 +447,7 @@ describe('safe X OAuth token outcomes (7-3b internal unit)', () => {
       Buffer.from('\"}'),
     ]));
     await expectOutcome(mockFetch(new Response(body)), {
-      kind: 'unknown', reason: 'invalid_response',
+      kind: 'unknown', reason: 'invalid_response', shapeReason: 'malformed_body',
     });
     expect(body.locked).toBe(false);
   });
