@@ -1395,10 +1395,11 @@ Phase 8: リリース準備
       (a) 三次ベジェ2本でなめらかなへこみを描ける (b) 丸は Animated の translateX(useNativeDriver: true)、へこみの Path の d は addListener + setNativeProps で毎フレーム書き換え(JS ドライバ)。同じ duration・easing でそろえる (c) Tabs の tabBar に自作のバーを渡し、testID で Maestro から押せる (d) SE・Pro Max ともタブバー・丸・ホームインジケーターの重なりなし(insets.bottom を paddingBottom に) (e) sceneStyleInterpolator で current.progress を画面幅ぶんの translateX にして横に滑らせられる
       仕様どおりに作れない制約は見つからなかった。(3) 2026-12-15 ユーザー指示「8-16c まで止めずに進める(仕様どおりに作れない場合だけ相談)」により、報告は 8-16c の後にまとめて行う
 
-[ ] 8-16b 下部タブを作り直す(へこみに浮かぶブルーの丸・選んだタブの文字は隠す・押すと滑って移る)
+[x] 8-16b 下部タブを作り直す(へこみに浮かぶブルーの丸・選んだタブの文字は隠す・押すと滑って移る)
     ※開始前確認: 8-16a でユーザーの OK
     内容: src/app/(tabs)/_layout.tsx の Tabs に自作の tabBar を渡す。requirements 4-6「下部タブの見た目と動き(2026-12-15)」のとおり。計測中のタイマーの印は残す。今の各タブの testID・押したときの行き先は変えない
     完了条件: (1) 押したタブへ移る・選んだタブが丸になり文字が隠れることの画面テスト(renderRouter で実際の行き先を確かめる) (2) 計測中の印のテスト (3) 既存の画面テストが通る (4) iPhone SE・Pro Max のシミュレータのスクショと、滑る動きの画面録画 (5) npm test・typecheck・lint
+    ※完了(2026-12-15): 差し戻し2回(1回目: 白いバーと白い画面でへこみが見えない → 縁に colors.border の線とごく薄い影。2回目: へこみが浅く丸の下に尖り → SVG の円弧3本で「丸と同心・半径=丸の半径+すき間7px」と両端のフィレット)の後 review PASS(npm test 125/2362・test:tz、typecheck・lint、SE・Pro Max で GIF と並べた比較・録画・連打・既存の Maestro の押し方を確認)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。選んだタブの文字は押した時点で隠す(GIF の移動中に両方の文字が一瞬見える演出とは違う)
 
 [ ] 8-16c タブを切り替えたときに画面を横に滑らせる
     ※開始前確認: 8-16b 完了

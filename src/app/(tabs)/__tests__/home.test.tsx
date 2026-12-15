@@ -190,7 +190,8 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     await waitFor(() => screen.getByTestId('home-percent-text'));
     expect(screen.queryByTestId('home-edit-button')).toBeNull();
     expect(screen.queryByText('編集')).toBeNull();
-    expect(screen.getByText('ホーム')).toBeTruthy();
+    // 選んでいるホームの文字は隠す(requirements 4-6「下部タブの見た目と動き」2026-12-15 決定。8-16b)
+    expect(screen.queryByText('ホーム')).toBeNull();
     expect(screen.getByText('タイマー')).toBeTruthy();
     expect(screen.getByText('設定')).toBeTruthy();
   });

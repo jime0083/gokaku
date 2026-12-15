@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { StyleSheet, View, type ColorValue } from 'react-native';
 
+import { BottomTabBar } from '@/features/navigation/BottomTabBar';
 import { StudyCheckOverlay } from '@/features/timer/StudyCheckOverlay';
 import { TimerSessionProvider, useTimerSessionContext } from '@/features/timer/TimerSessionContext';
 import { colors } from '@/theme/colors';
@@ -19,7 +20,8 @@ function TimerTabIcon({ color, size }: { color: ColorValue; size: number }) {
 
 /**
  * 下部タブ(ホーム / タイマー / 設定。requirements 4-6。2026-12-09 に「設定」を追加。3-15)。
- * 選んだタブはブルー(theme の primary)にする。ホームは6-1で本実装するまで仮の画面(src/app/(tabs)/home.tsx)。
+ * 見た目と動き(へこみに浮かぶ丸・滑る動き)は自作の BottomTabBar(8-16b)。
+ * ホームは6-1で本実装するまで仮の画面(src/app/(tabs)/home.tsx)。
  * 「勉強中？」のアプリ内確認(5-2b)は、どのタブでも出すため Tabs と並べて重ねて表示する(requirements 3-2)
  */
 export default function TabsLayout() {
@@ -27,10 +29,9 @@ export default function TabsLayout() {
     <TimerSessionProvider>
       <View style={styles.root}>
         <Tabs
+          tabBar={(props) => <BottomTabBar {...props} />}
           screenOptions={{
             headerShown: false,
-            tabBarActiveTintColor: colors.primary,
-            tabBarInactiveTintColor: colors.textSecondary,
           }}
         >
           <Tabs.Screen
