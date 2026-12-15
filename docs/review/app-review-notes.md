@@ -19,7 +19,7 @@ Webページを取得する手段がなく、Apple公式のReview Guidelinesの�
 ## Notes に貼る英文(下書き)
 
 ```
-GOKAKU WATCH (合格ウォッチ) - App Review Notes
+GOKAKU TIMER (合格タイマー) - App Review Notes
 
 OVERVIEW
 This app lets a student set a study-time goal (university entrance exam or
@@ -106,7 +106,7 @@ required step during onboarding and cannot be skipped.
    confirmation screen says so and links to Apple's subscription management.
 
 6) LOCK SCREEN CONTROL (iOS 18+)
-   On iOS 18 or later, the user can add a "合格ウォッチ" (Gokaku Watch)
+   On iOS 18 or later, the user can add a "合格タイマー" (Gokaku Timer)
    control to the Lock Screen or Control Center (Settings > Control Center,
    or long-press the Lock Screen > Customize > Add a Control) to start the
    study timer without opening the app. While a session is running, a Live
@@ -127,7 +127,7 @@ help, please let us know.
 ## 日本語訳(社内確認用。Notesには貼らない)
 
 ```
-合格ウォッチ - 審査用メモ
+合格タイマー - 審査用メモ
 
 概要
 このアプリは、受験(志望大学)または資格試験の目標勉強時間を設定し、アプリ内タイマーで
@@ -193,7 +193,7 @@ help, please let us know.
 
 6) ロック画面コントロール(iOS18以降)
    iOS18以降では、設定アプリのコントロールセンターの編集、またはロック画面を長押しして
-   「カスタマイズ」から、「合格ウォッチ」のコントロールをロック画面・コントロールセンターに
+   「カスタマイズ」から、「合格タイマー」のコントロールをロック画面・コントロールセンターに
    追加できます。追加すると、アプリを開かずに計測を開始できます。計測中はロック画面に
    ライブアクティビティで「勉強中」の表示・経過時間・停止ボタンを表示します。この機能には
    iOS18以降の端末・シミュレータが必要です。iOS17ではこのコントロールなしでアプリは動作します。

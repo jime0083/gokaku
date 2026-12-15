@@ -59,7 +59,7 @@ export default function DevDesignTokensScreen() {
         value={sampleText}
         onChangeText={setSampleText}
         error={error}
-        placeholder="例: 合格ウォッチ"
+        placeholder="例: 合格タイマー"
         testID="sample-textfield"
         labelTestID="sample-textfield-label"
         errorTestID="sample-textfield-error"

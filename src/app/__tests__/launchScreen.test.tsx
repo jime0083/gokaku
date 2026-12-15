@@ -80,7 +80,7 @@ describe('初回起動画面(3-10。problem P-202)', () => {
     const { result } = await renderApp('/');
 
     await waitFor(() => screen.getByTestId('onboarding-start-button'));
-    expect(screen.getByText('合格ウォッチ')).toBeTruthy();
+    expect(screen.getByText('合格タイマー')).toBeTruthy();
     expect(screen.getByText(
       '勉強時間をフォロワーがチェックし、勉強をサボれなくするアプリ',
     )).toBeTruthy();

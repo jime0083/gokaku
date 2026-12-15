@@ -80,7 +80,7 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "合格ウォッチ プレミアム(月額)",
+              "description" : "合格タイマー プレミアム(月額)",
               "displayName" : "プレミアム(月額)",
               "locale" : "ja_JP"
             }
@@ -105,7 +105,7 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "合格ウォッチ プレミアム(年額)",
+              "description" : "合格タイマー プレミアム(年額)",
               "displayName" : "プレミアム(年額)",
               "locale" : "ja_JP"
             }

@@ -104,10 +104,10 @@ xcrun simctl openurl <UDID> "gokaku://expo-development-client/?url=http%3A%2F%2F
 ```
    - 「"gokaku"で開きますか?」が出たら「開く」
    - disableAutoLaunch=1 は、開発メニューが自動で開いて画面をふさぐのを止める(problem P-191)
-   - 初回起動画面(「合格ウォッチ」「はじめる」)が出れば準備完了
+   - 初回起動画面(「合格タイマー」「はじめる」)が出れば準備完了
 
 ### 1-6. アプリを起動し直す(チェック表で「起動し直す」と書いたところ)
-1. シミュレータで上にスワイプしてアプリの一覧を出し、合格ウォッチを上にスワイプして終了する
+1. シミュレータで上にスワイプしてアプリの一覧を出し、合格タイマーを上にスワイプして終了する
 2. ターミナル C で 1-5 の 4 の URL を開く(`xcrun simctl openurl <UDID> "gokaku://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8181&disableAutoLaunch=1"`)
 
 ### 1-7. 終わったときの止め方(名前での一括終了はしない)

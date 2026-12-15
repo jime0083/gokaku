@@ -165,6 +165,13 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
     await AsyncStorage.clear();
   });
 
+  it('見出し「合格タイマー プレミアム」を表示する(8-20)', async () => {
+    await renderPaywall();
+
+    await waitFor(() => screen.getByTestId('paywall-heading'));
+    expect(screen.getByTestId('paywall-heading').props.children).toBe('合格タイマー プレミアム');
+  });
+
   it('商品を表示する(価格・年額の「16%お得」・初めはどちらも未選択で購入ボタンが押せない)', async () => {
     await renderPaywall();
 

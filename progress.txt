@@ -1435,10 +1435,11 @@ Phase 8: リリース準備
     完了条件: (1) 新しい投稿文の組み立てのテスト(受験・資格、回数の数え方は今のまま) (2) docs/review/ の記述が新しい投稿文と合う (3) npm run test:functions・typecheck・lint
     ※完了(2026-12-16): review PASS(npm test 126/2377・test:tz、test:functions 62/1963、typecheck・lint)。X の加重文字数(docs.x.com の counting-characters で日本語は2と確認)で、回数 100,000 でも 173/280。docs/review の日本語・英語の例も合わせた
 
-[ ] 8-20 アプリ名を「合格ウォッチ」から「合格タイマー」に変える(利用者の目に触れるところ。2026-12-16 ユーザー決定)
+[x] 8-20 アプリ名を「合格ウォッチ」から「合格タイマー」に変える(利用者の目に触れるところ。2026-12-16 ユーザー決定)
     ※開始前確認: 8-7 完了(投稿文のハッシュタグは 8-7 で変える)。requirements 1 更新済み
     内容: リポジトリ内の利用者に見える「合格ウォッチ」をすべて「合格タイマー」にする: app.json の CFBundleDisplayName(端末に出るアプリ名)、初回起動画面の題名(src/app/index.tsx)、課金画面の見出し(src/app/paywall.tsx)、ロック画面のコントロールの名前(targets/widget/StudyControlWidget.swift)、StoreKit のテスト設定の説明(config/gokaku.storekit)、Hosting のページの題名(hosting/public/index.html)、審査用の文面(docs/review/)、開発用の画面(dev-design-tokens)、Maestro のフロー、関係するテスト。ネイティブのほかの文言(Info.plist の許可の説明・通知の文言・ライブアクティビティ)にも名前がないか git grep で確かめる。Bundle ID・App Group などの識別子は変えない。作業の後、git grep で利用者に見える「合格ウォッチ」が残っていないことを一覧で報告(残してよいのは開発用の文書・過去の記録・テストの入力値などで、それぞれ理由を書く)
     完了条件: (1) 上の各所が「合格タイマー」になり、利用者に見える「合格ウォッチ」が残っていないことの一覧 (2) 初回起動画面・課金画面の画面テストが新しい名前で通る (3) npm test・typecheck・lint・test:functions(投稿文を使うテストがあるため)・test:swift (4) prebuild の後、端末に出るアプリ名が「合格タイマー」になることをユーザーが実機で確かめる
+    ※完了(2026-12-16): 差し戻し1回(課金画面の見出しを確かめるテストがない → testID paywall-heading と確認を追加)の後 review PASS(npm test 126/2378・test:tz、test:functions 62/1963、test:swift 93、typecheck・lint)。残した「合格ウォッチ」は、決定の記録・エージェントの定義・過去の確認記録・テストの任意の入力値だけ(利用者に見えない)。docs/deploy/testflight.md・docs/manual/w15-checklist.md のこれから使う手順は「合格タイマー」に
 
 [ ] 8-4 審査用の素材
     内容: スクリーンショット、説明文、審査用メモ(テストアカウントの扱い、X 連携の説明)を用意する

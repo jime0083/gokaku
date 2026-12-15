@@ -17,7 +17,7 @@
       "googleServicesFile": "./config/GoogleService-Info.emulator.plist",
       "buildNumber": "1",
       "infoPlist": {
-        "CFBundleDisplayName": "合格ウォッチ",
+        "CFBundleDisplayName": "合格タイマー",
         "NSSupportsLiveActivities": true,
         "NativeSyncBaseURL": "$(NATIVE_SYNC_BASE_URL)",
         "ITSAppUsesNonExemptEncryption": false

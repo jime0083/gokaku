@@ -89,7 +89,7 @@ export default function LaunchScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>合格ウォッチ</Text>
+      <Text style={styles.title}>合格タイマー</Text>
       <Text style={styles.subtitle}>勉強時間をフォロワーがチェックし、勉強をサボれなくするアプリ</Text>
       <View style={styles.buttonArea}>
         <PrimaryButton title="はじめる" disabled={!ready || checkingReplacement} onPress={handleStart} testID="onboarding-start-button" />

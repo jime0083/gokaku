@@ -1,4 +1,4 @@
-# サンプルフロー: アプリを起動し「合格ウォッチ」が表示されることを確認してスクリーンショットを撮る。
+# サンプルフロー: アプリを起動し「合格タイマー」が表示されることを確認してスクリーンショットを撮る。
 # appId・接続先(開発ビルドの Metro URL)はハードコードせず、scripts/e2e.js が -e で注入する。
 appId: ${APP_ID}
 ---
@@ -17,7 +17,7 @@ appId: ${APP_ID}
     optional: true
 - extendedWaitUntil:
     visible:
-      text: "合格ウォッチ"
+      text: "合格タイマー"
     timeout: 60000
-- assertVisible: "合格ウォッチ"
+- assertVisible: "合格タイマー"
 - takeScreenshot: home

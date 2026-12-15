@@ -228,7 +228,7 @@ export default function PaywallScreen() {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.md }]}
       >
-        <Text style={styles.heading}>合格ウォッチ プレミアム</Text>
+        <Text style={styles.heading} testID="paywall-heading">合格タイマー プレミアム</Text>
 
         <View style={styles.featureList}>
           {FEATURE_LINES.map((line, index) => (

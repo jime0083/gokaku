@@ -257,7 +257,7 @@ Team が選べているか・Bundle Identifier の欄にエラーが出ていな
 **この章の画面の文言・正確な手順は、実際に App Store Connect の TestFlight 画面を
 操作していないため未確認。Apple が公開している TestFlight の一般的な仕組みに基づく手順。**
 
-1. App Store Connect(https://appstoreconnect.apple.com)を開き、合格ウォッチ
+1. App Store Connect(https://appstoreconnect.apple.com)を開き、合格タイマー
    (Apple ID 6835747664)のアプリページ → 「TestFlight」タブを開く
 2. アップロードしたビルド(上記「3. ビルドの手順」)の処理が完了するまで待つ
    (輸出コンプライアンスの回答が未設定の場合、ここで入力を求められることがある。未確認)
@@ -270,7 +270,7 @@ Team が選べているか・Bundle Identifier の欄にエラーが出ていな
    (未確認)
 5. ビルドをその内部テストグループに割り当てる(「Builds」の欄からビルドを選んで追加)
 6. ユーザーの iPhone に TestFlight アプリ(App Store から別途インストール)を入れ、
-   招待メール、または App Store Connect から送られる招待リンクを開いて合格ウォッチを
+   招待メール、または App Store Connect から送られる招待リンクを開いて合格タイマーを
    インストールする
 7. インストール後、manual-work.txt W12 の手順(画面ロック中の操作・Sign in with Apple での
    本番 uid の確認等)に進む

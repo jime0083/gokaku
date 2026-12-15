@@ -31,12 +31,12 @@ describe('HomeScreen', () => {
     await cleanup();
   });
 
-  it('アプリ名「合格ウォッチ」を表示する', async () => {
+  it('アプリ名「合格タイマー」を表示する', async () => {
     await render(<HomeScreen />);
     await waitFor(() =>
       expect(screen.getByTestId('onboarding-start-button')).toBeEnabled(),
     );
 
-    expect(screen.getByText('合格ウォッチ')).toBeOnTheScreen();
+    expect(screen.getByText('合格タイマー')).toBeOnTheScreen();
   });
 });
