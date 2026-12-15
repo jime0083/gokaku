@@ -90,6 +90,10 @@ APP_ENV=production npx expo prebuild --platform ios --clean
 既定のテンプレートの値で、このリポジトリのどの config plugin も Run の Build Configuration 自体は
 変更していない。手動でこの手順を行う必要がある)
 
+**注意(2026-12-16 実機で発生)**: `npx expo prebuild --clean` で ios/ を作り直すと、この設定(Release)と
+6章の StoreKit Configuration(None)は元に戻る。作り直したあとは毎回この手順をやり直す。戻し忘れて
+Debug のまま入れると、起動時に開発用の画面(「Development Build」「Local Network Access Disabled」)が出る
+
 ---
 
 ## 4. 署名・Capabilities(詰まりやすい点)
