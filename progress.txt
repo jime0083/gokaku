@@ -1447,6 +1447,7 @@ Phase 8: リリース準備
     完了条件: ユーザーが素材を確認し OK を出す(その後 manual-work W10)
     ※2026-12-12: 説明文・審査用メモ・入力項目(docs/review/)はユーザーが確認し、ユーザー自身で修正済み(0fd119d)。残りはユーザーが作るスクリーンショット
     ※2026-12-16 確認(Apple の公式 https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/): 提出に必須なのは「Dynamic Island のある iPhone(6.1 インチ)」のスクリーンショット1枚以上で、大きさは 1179x2556 か 1206x2622(縦)。ユーザーの iPhone の画面(750x1334。4.7 インチ)のままでは必須の大きさにならないため、必須の大きさで画像を作るか、その大きさのシミュレータで撮る。アプリ名が写る画面は「合格タイマー」で撮る
+    ※2026-12-16 ユーザー連絡: スクリーンショットは作成中。審査の提出までに間に合う見込み
 
 [x] 8-0 本番のビルドから開発用の画面・関数を外す(problem P-036)  【セキュリティ確認】
     ※着手確認(2026-10-28): 前提Workなし。Siri/ショートカット候補を非表示にする仕様をユーザー承認。内部単位を(1)Releaseのdevルート遮断(2)debug専用native入口除外とIntent候補非表示(3)Release/Debug統合検証に分ける。画面layout1/公開Function0/既存native部品のみ/各条件5以下。
