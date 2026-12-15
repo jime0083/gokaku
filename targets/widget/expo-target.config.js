@@ -14,6 +14,15 @@ module.exports = (config) => ({
   // UserNotifications: 5-3c-4。ロック画面コントロールで開始したときに「勉強中？」の通知を予約・
   // 取り消す(StudySyncCheckNotification。targets/_shared/StudySyncCore.swift)ために追加
   frameworks: ['SwiftUI', 'WidgetKit', 'ActivityKit', 'AppIntents', 'UserNotifications'],
+  // 8-18 差し戻し1回目: app.json の ios.icon(1024x1024)をそのまま渡すと、ロック画面の
+  // ライブアクティビティ(拡張プロセス側のメモリ制限)で描画されず単色のグレーの角丸四角に
+  // なることをシミュレータで確認した(縮めた画像に差し替えたところ直った)。表示サイズ(40pt)に
+  // 合わせて縮めた ./app-icon-widget.png(120x120。app-icon-v3.png から sips -Z 120 で生成した
+  // ものをそのままコミットしたソースファイル。prebuild のたびに作り直す生成物ではない)を使う。
+  // Assets.xcassets に appIcon という名前の imageset として生成され、Swift からは Image("appIcon") で使う
+  images: {
+    appIcon: './app-icon-widget.png',
+  },
   entitlements: {
     'com.apple.security.application-groups':
       config.ios.entitlements['com.apple.security.application-groups'],

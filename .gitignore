@@ -81,3 +81,6 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# 8-18: @bacons/apple-targets が prebuild のたびに expo-target.config.js の images から作り直す生成物
+/targets/widget/Assets.xcassets/
