@@ -430,9 +430,12 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   // 資格名・「受験」と日数の数字だけ今の150%にする(requirements 4-6「文字の大きさ」2026-12-15 決定)。
-  // 入れ子の Text は親の countdownText の fontWeight・color を引き継ぐので fontSize だけ上書きする。
+  // 入れ子の Text に実機で親の countdownText の fontWeight が引き継がれなかった(P-223)ため、
+  // fontWeight・color も親と同じ値を直接指定する。
   countdownTextEmphasis: {
     fontSize: typography.heading.fontSize * 1.5,
+    fontWeight: 'bold',
+    color: colors.text,
   },
   centerArea: {
     flex: 1,

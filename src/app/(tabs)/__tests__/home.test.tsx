@@ -17,6 +17,7 @@ import { loadRelinkIntent } from '@/features/xLink/relinkIntentStorage';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
 import * as AccountActionBoundaryModule from '@/features/account/AccountActionBoundary';
 import { startLocalSession } from '@/features/timer/storage';
+import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
@@ -214,9 +215,14 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
 
     expect(nameNode.props.children).toBe('宅地建物取引士');
     expect(flattenStyle(nameNode.props.style).fontSize).toBe((baseFontSize as number) * 1.5);
+    // 実機で太字が引き継がれなかった問題(P-223)の修正確認。fontWeight・color を直接指定している
+    expect(flattenStyle(nameNode.props.style).fontWeight).toBe('bold');
+    expect(flattenStyle(nameNode.props.style).color).toBe(colors.text);
     expect(middleText).toBe('まであと');
     expect(dayNode.props.children).toBe(10);
     expect(flattenStyle(dayNode.props.style).fontSize).toBe((baseFontSize as number) * 1.5);
+    expect(flattenStyle(dayNode.props.style).fontWeight).toBe('bold');
+    expect(flattenStyle(dayNode.props.style).color).toBe(colors.text);
     expect(suffixText).toBe('日');
   });
 

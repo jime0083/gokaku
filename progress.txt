@@ -1422,10 +1422,11 @@ Phase 8: リリース準備
     完了条件: (1) 文字が黒・アイコンが左に出ることをシミュレータのロック画面(またはウィジェットのプレビュー)のスクショで確かめる(ライトとダーク) (2) npm run test:swift・npm test・typecheck・lint (3) ネイティブの設定を変えた場合は prebuild の後に開発用・本番用どちらのビルドも通ること (4) ユーザーが実機で確かめる
     ※完了(2026-12-15 ユーザー指示で完了扱い): 1回目のレビューで、文字が黒(ライト・ダーク)・背景が白・Dynamic Island 不変を確認。アイコンが灰色の四角になる件で差し戻し → 元画像(1024x1024)が大きすぎてライブアクティビティで描けないのが原因で、120x120 に縮めた targets/widget/app-icon-widget.png に差し替えて直った(実装担当がシミュレータで確認、ユーザーもシミュレータで確認)。.renderingMode(.original) も付けた。targets/widget/Assets.xcassets/ は prebuild で作り直される生成物なので .gitignore に追加。再レビューは、ユーザーの「もう問題ないので完了扱いに」の指示で行わず、実機の確認に進む
 
-[ ] 8-19 ホーム上部の大きくした資格名と日数を太字にする(problem P-223)
+[x] 8-19 ホーム上部の大きくした資格名と日数を太字にする(problem P-223)
     ※開始前確認: なし。requirements 4-6「文字の大きさ」(2026-12-15 追記: 太字)
     内容: src/app/(tabs)/home.tsx の countdownTextEmphasis に fontWeight: 'bold'(親の countdownText と同じ)を直接指定する。色も親と同じものを直接指定して、引き継ぎに頼らない
     完了条件: (1) 名前と日数の Text の fontWeight が 'bold' であることのテスト (2) 既存のホームの画面テストが通る (3) npm test・typecheck・lint (4) ユーザーが実機で確かめる
+    ※完了(2026-12-16): review PASS(直す前は fontWeight の確認で落ちる、npm test 126/2376・test:tz、typecheck・lint)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。実機の確認はユーザー
 
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)
