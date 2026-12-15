@@ -19,7 +19,7 @@ const buildUnchecked = (value: unknown) => buildMissedStudyPost(value as Input);
 describe('buildMissedStudyPost', () => {
   it('承認済みの固定6行をURL・末尾改行なしで返し、画像を分離する', () => {
     expect(buildMissedStudyPost(input())).toEqual({
-      text: '本日の最低目標学習時間を達成できませんでした\nまた明日から頑張ります\n勉強時間をフォロワーがチェックし勉強をサボれなくするアプリ\n#合格ウォッチ\n#今月1回目\n#累計1回目',
+      text: '本日の最低目標学習時間を達成できませんでした\nまた明日から頑張ります\n勉強時間をフォロワーがチェック！\n勉強をサボれなくするアプリ\n#合格タイマー\n#今月1回目\n#累計1回目',
       mediaIds: [],
       counts: { monthlyMissedDays: 1, totalMissedDays: 1 },
     });
@@ -61,7 +61,7 @@ describe('buildMissedStudyPost', () => {
     ];
     const post = buildMissedStudyPost(input({ dailyResults }));
     expect(post.counts).toEqual({ monthlyMissedDays: 3, totalMissedDays: 1 });
-    expect(post.text.split('\n').slice(4)).toEqual(['#今月3回目', '#累計1回目']);
+    expect(post.text.split('\n').slice(5)).toEqual(['#今月3回目', '#累計1回目']);
     expect(buildMissedStudyPost(input({ dailyResults: dailyResults.slice(1) }))).toEqual(post);
   });
 
@@ -141,7 +141,20 @@ describe('buildMissedStudyPost', () => {
     const dailyResults = Array.from({ length: 1001 }, (_, index) => result(addDays(DATE, -index)));
     const post = buildMissedStudyPost(input({ dailyResults }));
     expect(post.counts).toEqual({ monthlyMissedDays: 26, totalMissedDays: 1001 });
-    expect(post.text.split('\n').slice(4)).toEqual(['#今月26回目', '#累計1001回目']);
+    expect(post.text.split('\n').slice(5)).toEqual(['#今月26回目', '#累計1001回目']);
+  });
+
+  it('回数が大きくてもXの文字数の上限(280、日本語は2文字分)に収まる', () => {
+    // X の加重文字数(https://developer.x.com/en/docs/counting-characters)は、
+    // 半角(ASCII)を1、それ以外(日本語等)を2として数える。桁は半角数字なので1文字=1。
+    const weightedLength = (text: string): number =>
+      Array.from(text).reduce((total, ch) => total + (ch.codePointAt(0)! > 0xff ? 2 : 1), 0);
+
+    const dailyResults = Array.from({ length: 100000 }, (_, index) => result(addDays(DATE, -index)));
+    const post = buildMissedStudyPost(input({ dailyResults }));
+    expect(post.counts.monthlyMissedDays).toBeGreaterThan(0);
+    expect(post.counts.totalMissedDays).toBe(100000);
+    expect(weightedLength(post.text)).toBeLessThanOrEqual(280);
   });
 
   it('対象dateの形式・実在性・実行時の型が不正ならRangeError', () => {

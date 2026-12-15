@@ -75,16 +75,18 @@ required step during onboarding and cannot be skipped.
 
    本日の最低目標学習時間を達成できませんでした
    また明日から頑張ります
-   勉強時間をフォロワーがチェックし勉強をサボれなくするアプリ
-   #合格ウォッチ
+   勉強時間をフォロワーがチェック！
+   勉強をサボれなくするアプリ
+   #合格タイマー
    #今月{N}回目
    #累計{M}回目
 
    English translation of the template:
    "I did not reach today's minimum study-time goal.
    I'll do my best again starting tomorrow.
-   An app where followers check your study time so you can't slack off.
-   #GokakuWatch
+   Followers check your study time!
+   An app that keeps you from slacking off.
+   #GokakuTimer
    #ThisMonth {N} times
    #Total {M} times"
 
@@ -170,8 +172,9 @@ help, please let us know.
 
    本日の最低目標学習時間を達成できませんでした
    また明日から頑張ります
-   勉強時間をフォロワーがチェックし勉強をサボれなくするアプリ
-   #合格ウォッチ
+   勉強時間をフォロワーがチェック！
+   勉強をサボれなくするアプリ
+   #合格タイマー
    #今月{N}回目
    #累計{M}回目
 

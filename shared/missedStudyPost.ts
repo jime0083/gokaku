@@ -29,8 +29,9 @@ export type MissedStudyPost = {
 const MISSED_STUDY_POST_TEXT = [
   '本日の最低目標学習時間を達成できませんでした',
   'また明日から頑張ります',
-  '勉強時間をフォロワーがチェックし勉強をサボれなくするアプリ',
-  '#合格ウォッチ',
+  '勉強時間をフォロワーがチェック！',
+  '勉強をサボれなくするアプリ',
+  '#合格タイマー',
 ].join('\n');
 
 function assertDate(value: unknown): asserts value is DateKey {
