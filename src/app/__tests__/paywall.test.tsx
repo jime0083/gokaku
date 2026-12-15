@@ -1,7 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deriveAppAccountToken } from '@shared/index';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import * as Linking from 'expo-linking';
 import { Text } from 'react-native';
+
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '@/config/legalLinks';
+
+/**
+ * expo-router/testing-library が内部で 'expo-linking' を jest.mock し(createURL 等だけ差し替え、
+ * openURL は jest.requireActual のまま)、それがこのファイルの import 順でこの後に評価されるため、
+ * 先に jest.mock('expo-linking', ...) を書いても上書きされて効かない。
+ * そのため実体の openURL を jest.spyOn で差し替える(モジュールの差し替えではなく関数の差し替え)。
+ */
+const mockOpenURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
 
 jest.mock('@/features/account/accountActionService', () => ({
   accountActionService: {
@@ -141,6 +152,7 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
     mockVerifyApplePurchase.mockReset();
     mockVerifyApplePurchase.mockResolvedValue({ status: 'active', expiresAt: Date.now() + 1000000 });
     mockFetchProducts.mockResolvedValue([MONTHLY_PRODUCT, YEARLY_PRODUCT]);
+    mockOpenURL.mockClear();
   });
 
   afterEach(async () => {
@@ -571,5 +583,15 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
     expect(mockVerifyApplePurchase).not.toHaveBeenCalled();
     expect(mockFinishTransaction).not.toHaveBeenCalled();
     expect(mockAfterPurchase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['paywall-terms-link', TERMS_OF_SERVICE_URL],
+    ['paywall-privacy-link', PRIVACY_POLICY_URL],
+  ] as const)('%sは本番の URL を開く(8-1b)', async (testID, url) => {
+    await renderPaywall();
+    await waitFor(() => screen.getByTestId(testID));
+    await fireEvent.press(screen.getByTestId(testID));
+    expect(mockOpenURL).toHaveBeenCalledWith(url);
   });
 });

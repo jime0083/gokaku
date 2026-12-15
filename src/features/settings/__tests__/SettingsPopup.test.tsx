@@ -57,7 +57,7 @@ it('read failure disables save and retries read rather than saving defaults', as
   await waitFor(() => expect(screen.getByTestId('settings-check-toggle').props.value).toBe(false));
   expect(updateSettings).not.toHaveBeenCalled();
 });
-it.each(['subscription', 'terms', 'privacy'] as const)('retries requested %s link only, preserving unsaved draft', async (action) => {
+it.each(['subscription', 'terms', 'privacy', 'contact'] as const)('retries requested %s link only, preserving unsaved draft', async (action) => {
   await open();
   await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
   jest.mocked(openSettingsLink).mockRejectedValueOnce(new Error('failed'));
@@ -70,12 +70,12 @@ it.each(['subscription', 'terms', 'privacy'] as const)('retries requested %s lin
   expect(updateSettings).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
 });
-it('disables unconfigured contact and prevents duplicate saves while pending', async () => {
+it('enables contact link and prevents duplicate saves while pending', async () => {
   await open();
-  expect(screen.getByText('お問い合わせ（準備中）')).toBeTruthy();
-  expect(screen.getByTestId('settings-contact')).toBeDisabled();
+  expect(screen.getByText('お問い合わせ')).toBeTruthy();
+  expect(screen.getByTestId('settings-contact')).toBeEnabled();
   await fireEvent.press(screen.getByTestId('settings-contact'));
-  expect(openSettingsLink).not.toHaveBeenCalled();
+  expect(openSettingsLink).toHaveBeenCalledWith('contact');
   let finish!: () => void;
   jest.mocked(updateSettings).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
   await fireEvent.press(screen.getByTestId('settings-save'));

@@ -4,7 +4,6 @@ import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { ErrorText } from '@/components/ErrorText';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { getCurrentUid } from '@/config/firebase';
-import { CONTACT_URL } from '@/config/legalLinks';
 import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
@@ -120,8 +119,8 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
             disabled={busy} onPress={() => void run('terms')} />
           <PrimaryButton title="プライバシーポリシー" variant="secondary" testID="settings-privacy"
             disabled={busy} onPress={() => void run('privacy')} />
-          <PrimaryButton title={CONTACT_URL ? 'お問い合わせ' : 'お問い合わせ（準備中）'} variant="secondary"
-            testID="settings-contact" disabled={busy || !CONTACT_URL} onPress={() => void run('contact')} />
+          <PrimaryButton title="お問い合わせ" variant="secondary"
+            testID="settings-contact" disabled={busy} onPress={() => void run('contact')} />
           <PrimaryButton title="ライセンス" variant="secondary" testID="settings-license"
             disabled={busy} onPress={() => setLicenseOpen(true)} />
           {failedAction ? <>

@@ -12,6 +12,5 @@ export async function openSettingsLink(action: SettingsLink): Promise<void> {
     return;
   }
   const url = action === 'terms' ? TERMS_OF_SERVICE_URL : action === 'privacy' ? PRIVACY_POLICY_URL : CONTACT_URL;
-  if (!url) throw new Error('お問い合わせ先が未設定です');
   await openURL(url);
 }

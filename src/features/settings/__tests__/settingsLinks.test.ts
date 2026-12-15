@@ -11,14 +11,13 @@ it('opens management and ignores returned purchases', async () => {
   expect(showManageSubscriptionsIOS).toHaveBeenCalledTimes(1);
   expect(Linking.openURL).not.toHaveBeenCalled();
 });
-it.each([['terms', TERMS_OF_SERVICE_URL], ['privacy', PRIVACY_POLICY_URL]] as const)('opens existing %s URL', async (action, url) => {
+it.each([
+  ['terms', TERMS_OF_SERVICE_URL],
+  ['privacy', PRIVACY_POLICY_URL],
+  ['contact', CONTACT_URL],
+] as const)('opens existing %s URL', async (action, url) => {
   await openSettingsLink(action);
   expect(Linking.openURL).toHaveBeenCalledWith(url);
-});
-it('has no guessed contact URL', async () => {
-  expect(CONTACT_URL).toBeNull();
-  await expect(openSettingsLink('contact')).rejects.toThrow();
-  expect(Linking.openURL).not.toHaveBeenCalled();
 });
 it('propagates action failures for UI retry', async () => {
   jest.mocked(showManageSubscriptionsIOS).mockRejectedValueOnce(new Error('failed'));
