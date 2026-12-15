@@ -1408,10 +1408,11 @@ Phase 8: リリース準備
     完了条件: (1) 切り替えの動きの設定のテスト(向き) (2) 既存の画面テストが通る (3) シミュレータでの画面録画 (4) npm test・typecheck・lint
     ※完了(2026-12-15): review PASS(npm test 126/2370・test:tz、typecheck・lint、E2E register_and_timer は SE・Pro Max で PASS、SE の録画で向きを確認)。Tabs の sceneStyleInterpolator(progress を画面幅ぶんの translateX)と transitionSpec(下部タブの丸と同じ 260ms・Easing.inOut(quad))。transitionSpec がないと interpolator が効かない
 
-[ ] 8-17 ホーム上部の「○○まであと○日」の名前と日数を大きくし、上に空白を足す
+[x] 8-17 ホーム上部の「○○まであと○日」の名前と日数を大きくし、上に空白を足す
     ※開始前確認: なし。requirements 4-6「文字の大きさ(2026-12-15 ユーザー決定)」
     内容: src/app/(tabs)/home.tsx の上部の文で、「○○」(資格名・「受験」)と日数の数字の文字の大きさを今の150%にする(「まであと」「日」は今のまま。入れ子の Text で分ける)。このまとまりの上に20の空白(marginTop/paddingTop)を足す。折り返し(numberOfLines なし)はそのまま。「お疲れさまでした」は変えない
     完了条件: (1) 名前と数字だけが150%・ほかは今の大きさであることの画面テスト (2) 上の空白のテスト (3) 既存のホームの画面テストが通る (4) 見た目はユーザーが実機で確認する(ios/ は本番の設定に戻してあり、ユーザーが Xcode で入れ直すため。シミュレータのビルドはしない) (5) npm test・typecheck・lint
+    ※完了(2026-12-15): review PASS(npm test 126/2373・test:tz、typecheck・lint)。名前と日数だけ fontSize 20→30(入れ子の Text)、上の空白は既存の8に20を足して28。見た目はユーザーが実機で確認する
 
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)

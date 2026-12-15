@@ -310,7 +310,14 @@ function HomeContent({
       <View style={styles.countdownArea}>
         <Text testID="home-days-until-exam-text" style={styles.countdownText}>
           {summary.exam.status === 'before_exam'
-            ? `${examCountdownLabel}まであと${summary.exam.daysUntilExam}日`
+            ? (
+              <>
+                <Text style={styles.countdownTextEmphasis}>{examCountdownLabel}</Text>
+                まであと
+                <Text style={styles.countdownTextEmphasis}>{summary.exam.daysUntilExam}</Text>
+                日
+              </>
+            )
             : 'お疲れさまでした'}
         </Text>
       </View>
@@ -414,12 +421,18 @@ const styles = StyleSheet.create({
     flexBasis: 120,
   },
   countdownArea: {
-    marginTop: spacing.sm,
+    // requirements 4-6「文字の大きさ」(2026-12-15 決定): このまとまりの上に20の空白を足す。
+    marginTop: spacing.sm + 20,
   },
   countdownText: {
     fontSize: typography.heading.fontSize,
     fontWeight: 'bold',
     color: colors.text,
+  },
+  // 資格名・「受験」と日数の数字だけ今の150%にする(requirements 4-6「文字の大きさ」2026-12-15 決定)。
+  // 入れ子の Text は親の countdownText の fontWeight・color を引き継ぐので fontSize だけ上書きする。
+  countdownTextEmphasis: {
+    fontSize: typography.heading.fontSize * 1.5,
   },
   centerArea: {
     flex: 1,
