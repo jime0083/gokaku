@@ -3320,3 +3320,9 @@
 - 発生: 8-14 の1人目のレビュー担当が途中で止まり、npx expo run:ios(Metro 8181)が約5時間残っていた(メインが PID で止めた)。2人目のレビュー担当の開始時には、別の npm run e2e の子プロセス(Maestro・xcodebuild・Emulator・Metro)が残って動いており、終わるまで待った
 - 対応: 担当が止まったときは、メインが git status と ps・lsof で残ったプロセスを確かめ、その担当が起動したものを PID で止めてから次の担当を起動する(今回はそのとおりにした)
 
+
+## P-222: decisionChangeAutoFill.test.tsx が全体のテストで1回だけ16件失敗した(再現せず)
+- 記録日: 2026-12-15
+- 状態: 記録のみ(様子見。再び起きたら原因を調べる)
+- 発生: 8-18 のレビューで npm test を3回流したうち1回だけ、src/app/onboarding/__tests__/decisionChangeAutoFill.test.tsx の16件が onboarding-start-button が見つからずタイムアウトで失敗。残り2回はすべて成功。8-18 の変更は Swift と expo-target.config.js だけで JS のテストに関係しない
+- 見立て(未確認): テストの順序や非同期の後片付け(act の漏れ。P-028 と同じ種類)による不安定さ
