@@ -1401,10 +1401,11 @@ Phase 8: リリース準備
     完了条件: (1) 押したタブへ移る・選んだタブが丸になり文字が隠れることの画面テスト(renderRouter で実際の行き先を確かめる) (2) 計測中の印のテスト (3) 既存の画面テストが通る (4) iPhone SE・Pro Max のシミュレータのスクショと、滑る動きの画面録画 (5) npm test・typecheck・lint
     ※完了(2026-12-15): 差し戻し2回(1回目: 白いバーと白い画面でへこみが見えない → 縁に colors.border の線とごく薄い影。2回目: へこみが浅く丸の下に尖り → SVG の円弧3本で「丸と同心・半径=丸の半径+すき間7px」と両端のフィレット)の後 review PASS(npm test 125/2362・test:tz、typecheck・lint、SE・Pro Max で GIF と並べた比較・録画・連打・既存の Maestro の押し方を確認)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。選んだタブの文字は押した時点で隠す(GIF の移動中に両方の文字が一瞬見える演出とは違う)
 
-[ ] 8-16c タブを切り替えたときに画面を横に滑らせる
+[x] 8-16c タブを切り替えたときに画面を横に滑らせる
     ※開始前確認: 8-16b 完了
     内容: Tabs の sceneStyleInterpolator で、選んだタブの並びの向きに画面を横に滑らせる(右のタブへは右から入る)。「勉強中？」の重ね表示など、タブの外に重ねている表示は動かさない
     完了条件: (1) 切り替えの動きの設定のテスト(向き) (2) 既存の画面テストが通る (3) シミュレータでの画面録画 (4) npm test・typecheck・lint
+    ※完了(2026-12-15): review PASS(npm test 126/2370・test:tz、typecheck・lint、E2E register_and_timer は SE・Pro Max で PASS、SE の録画で向きを確認)。Tabs の sceneStyleInterpolator(progress を画面幅ぶんの translateX)と transitionSpec(下部タブの丸と同じ 260ms・Easing.inOut(quad))。transitionSpec がないと interpolator が効かない
 
 [ ] 8-7 X の投稿内容を見直す(requirements 3-3 の 2026-12-12 決定)
     ※開始前確認: manual-work W12(実機の確認)完了。新しい投稿文をユーザーと決めてから requirements 3-3 を書き換える。アプリの URL はひとまず入れない(2026-12-12 ユーザー決定。費用が1投稿 $0.015 → $0.20 になるため)

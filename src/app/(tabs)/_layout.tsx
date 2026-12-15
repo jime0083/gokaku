@@ -1,8 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native';
 
 import { BottomTabBar } from '@/features/navigation/BottomTabBar';
+import {
+  createHorizontalSlideSceneStyleInterpolator,
+  horizontalSlideTransitionSpec,
+} from '@/features/navigation/tabSceneTransition';
 import { StudyCheckOverlay } from '@/features/timer/StudyCheckOverlay';
 import { TimerSessionProvider, useTimerSessionContext } from '@/features/timer/TimerSessionContext';
 import { colors } from '@/theme/colors';
@@ -22,9 +26,14 @@ function TimerTabIcon({ color, size }: { color: ColorValue; size: number }) {
  * 下部タブ(ホーム / タイマー / 設定。requirements 4-6。2026-12-09 に「設定」を追加。3-15)。
  * 見た目と動き(へこみに浮かぶ丸・滑る動き)は自作の BottomTabBar(8-16b)。
  * ホームは6-1で本実装するまで仮の画面(src/app/(tabs)/home.tsx)。
- * 「勉強中？」のアプリ内確認(5-2b)は、どのタブでも出すため Tabs と並べて重ねて表示する(requirements 3-2)
+ * 「勉強中？」のアプリ内確認(5-2b)は、どのタブでも出すため Tabs と並べて重ねて表示する(requirements 3-2)。
+ * タブを切り替えたときの画面の横滑り(8-16c)は screenOptions の sceneStyleInterpolator・
+ * transitionSpec(src/features/navigation/tabSceneTransition.ts)で設定する。
+ * StudyCheckOverlay・下部タブ自体は Tabs の外・別要素のため、この設定の影響を受けない
  */
 export default function TabsLayout() {
+  const { width } = useWindowDimensions();
+
   return (
     <TimerSessionProvider>
       <View style={styles.root}>
@@ -32,6 +41,8 @@ export default function TabsLayout() {
           tabBar={(props) => <BottomTabBar {...props} />}
           screenOptions={{
             headerShown: false,
+            sceneStyleInterpolator: createHorizontalSlideSceneStyleInterpolator(width),
+            transitionSpec: horizontalSlideTransitionSpec,
           }}
         >
           <Tabs.Screen
