@@ -6,6 +6,14 @@
  * - 表示: 出典に範囲があれば「約下限〜上限時間」、1つの値なら「約○時間」(lowerHours が null の場合)
  * - 目標勉強時間の初期値は上限(resolveInitialTargetHours を使う。estimatedHours.ts)
  * - 「その他」はこの一覧に含まない(概算なし。requirements 4-3)
+ * - 2026-12-17(9-0d)で「生成AIパスポート」「情報セキュリティマネジメント」を追加(mokuhyo.txt 2、
+ *   requirements 11「オンボーディングの修正」3)。この2件は gaisan-an.txt の26件の出典([F]・[T])に
+ *   含まれないため sourceIds を空配列にしている(CERTIFICATION_SOURCES は url が https:// 必須だが、
+ *   この2件の根拠である各出典サイトの記事 URL を確認する手段がこの実装ではないため、未確認の URL を
+ *   でっち上げて登録することを避けた)。根拠は mokuhyo.txt 2 に出典名・更新日とともに記録済み
+ *   (生成AIパスポート: アガルート・ainformation。情報セキュリティマネジメント: ユーザー決定で
+ *   STUDYing・アルク・資格のいろはを参考に基本情報技術者より易しい位置づけとした)。画面(cert-estimate.tsx)
+ *   の出典表示はこの2件では空文字になるが、9-0e で概算ページ自体を削除する方針と矛盾しない
  */
 
 export type CertificationSourceId = 'F' | 'T';
@@ -42,11 +50,16 @@ export type CertificationEstimate = {
   lowerHours: number | null;
   /** 上限(時間)。lowerHours が null の場合、表示・初期値に使う唯一の値 */
   upperHours: number;
-  /** この資格の時間の採用元(gaisan-an.txt A の「出典」列) */
+  /**
+   * この資格の時間の採用元(gaisan-an.txt A の「出典」列)。
+   * CERTIFICATION_SOURCES に url(https://)を確認できる出典がない場合は空配列(上部コメント参照)
+   */
   sourceIds: readonly CertificationSourceId[];
 };
 
-/** 承認済みの資格一覧(gaisan-an.txt A。26件。並び順も出典の表の順) */
+/** 承認済みの資格一覧(gaisan-an.txt A の26件 + 2026-12-17 追加の2件。並び順はこの一覧の定義順とは別に
+ * cert-select.tsx 側で画面の並び(ITパスポート・基本情報技術者・生成AIパスポート・情報セキュリティ
+ * マネジメントを先頭固定 → 残りは upperHours 昇順 → その他)を組み立てる */
 export const CERTIFICATIONS: readonly CertificationEstimate[] = [
   { id: 'it-passport', name: 'ITパスポート', lowerHours: null, upperHours: 100, sourceIds: ['F', 'T'] },
   { id: 'bookkeeping-3', name: '日商簿記3級', lowerHours: 50, upperHours: 100, sourceIds: ['F'] },
@@ -140,6 +153,15 @@ export const CERTIFICATIONS: readonly CertificationEstimate[] = [
     sourceIds: ['T'],
   },
   { id: 'bar-exam', name: '司法試験', lowerHours: 3000, upperHours: 8000, sourceIds: ['T'] },
+  // 2026-12-17(9-0d)追加。mokuhyo.txt 2「追加(2026-12-16 ユーザー決定)」参照。sourceIds は上部コメントのとおり空配列
+  { id: 'generative-ai-passport', name: '生成AIパスポート', lowerHours: null, upperHours: 30, sourceIds: [] },
+  {
+    id: 'information-security-management',
+    name: '情報セキュリティマネジメント',
+    lowerHours: null,
+    upperHours: 150,
+    sourceIds: [],
+  },
 ];
 
 const CERTIFICATIONS_BY_ID: ReadonlyMap<string, CertificationEstimate> = new Map(

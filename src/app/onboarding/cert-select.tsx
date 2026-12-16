@@ -23,13 +23,38 @@ function formatCertRowEstimate(cert: CertificationEstimate): string {
 }
 
 /**
- * 目安の上限が少ない順(requirements 4-3 2026-10-09 決定)。
+ * 先頭に固定で並べる資格(requirements 11「オンボーディングの修正」3、2026-12-16 ユーザー決定。9-0d)。
+ * この順のとおりに表示する
+ */
+const PINNED_CERT_IDS: readonly string[] = [
+  'it-passport',
+  'fundamental-information-technology-engineer',
+  'generative-ai-passport',
+  'information-security-management',
+];
+
+/**
+ * 一覧の並び: 上の4件を固定で先頭に、その下は目安の上限が少ない順(requirements 4-3 2026-10-09 決定。
+ * 2026-12-16 ユーザー決定で先頭4件を固定するよう変更)。一番下の「その他」は JSX 側で別途固定表示する。
  * Array.prototype.sort は安定ソート(ES2019+)のため、上限が同じ資格どうしの順序は
  * shared/certifications.ts の元の並び(出典の表の順)のまま変わらない
  */
-const CERTIFICATIONS_BY_UPPER_HOURS: readonly CertificationEstimate[] = [...CERTIFICATIONS].sort(
-  (a, b) => a.upperHours - b.upperHours,
-);
+const PINNED_CERTIFICATIONS: readonly CertificationEstimate[] = PINNED_CERT_IDS.map((id) => {
+  const cert = CERTIFICATIONS.find((c) => c.id === id);
+  if (!cert) {
+    throw new RangeError(`先頭固定の資格IDが一覧にありません: ${id}`);
+  }
+  return cert;
+});
+
+const REST_CERTIFICATIONS_BY_UPPER_HOURS: readonly CertificationEstimate[] = CERTIFICATIONS.filter(
+  (cert) => !PINNED_CERT_IDS.includes(cert.id),
+).sort((a, b) => a.upperHours - b.upperHours);
+
+const CERTIFICATIONS_BY_UPPER_HOURS: readonly CertificationEstimate[] = [
+  ...PINNED_CERTIFICATIONS,
+  ...REST_CERTIFICATIONS_BY_UPPER_HOURS,
+];
 
 type CertRowProps = {
   cert: CertificationEstimate;
@@ -53,7 +78,7 @@ function CertRow({ cert, onPress }: CertRowProps) {
  * - 資格をタップするとすぐ概算画面(cert-estimate)へ進む(「次へ」ボタンなし。StepScreen の showNext=false)
  * - 「その他」をタップすると同じ画面内で資格名の入力欄に切り替わる(draft.certId で状態を持つため、
  *   アプリを閉じても入力欄のまま再開できる)。入力後「次へ」で目標時間・試験日の画面へ進む(概算はスキップ)
- * - 一覧は26件のみで FlatList の仮想化が要るほどの件数ではなく、FlatList を StepScreen の
+ * - 一覧は28件のみで FlatList の仮想化が要るほどの件数ではなく、FlatList を StepScreen の
  *   ScrollView に入れ子にすると RN の「ScrollView 内の VirtualizedList」警告とスクロール不具合が
  *   起きるため、StepScreen の ScrollView に直接並べる(iPhone SE でも最後の「その他」までスクロールで届く)
  */

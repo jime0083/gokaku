@@ -30,16 +30,29 @@ const EXPECTED: readonly [string, number | null, number][] = [
   ['bar-exam', 3000, 8000],
 ];
 
+/** 2026-12-17(9-0d)追加の2件(mokuhyo.txt 2「追加(2026-12-16 ユーザー決定)」) */
+const EXPECTED_ADDED: readonly [string, number | null, number][] = [
+  ['generative-ai-passport', null, 30],
+  ['information-security-management', null, 150],
+];
+
 describe('CERTIFICATIONS', () => {
-  it('26件である', () => {
-    expect(CERTIFICATIONS).toHaveLength(26);
+  it('28件である(gaisan-an.txt の26件 + 2026-12-17 追加の2件)', () => {
+    expect(CERTIFICATIONS).toHaveLength(28);
   });
 
   it('全26資格の lowerHours・upperHours が gaisan-an.txt の出典の目安と一致する', () => {
-    const actual = CERTIFICATIONS.map(
+    const actual = CERTIFICATIONS.slice(0, 26).map(
       (c) => [c.id, c.lowerHours, c.upperHours] as [string, number | null, number],
     );
     expect(actual).toEqual(EXPECTED);
+  });
+
+  it('追加の2資格(生成AIパスポート・情報セキュリティマネジメント)の lowerHours・upperHours が mokuhyo.txt 2 と一致する', () => {
+    const actual = CERTIFICATIONS.slice(26).map(
+      (c) => [c.id, c.lowerHours, c.upperHours] as [string, number | null, number],
+    );
+    expect(actual).toEqual(EXPECTED_ADDED);
   });
 
   it('範囲ありの資格は lowerHours が設定されている(例: 日商簿記3級)', () => {
@@ -52,13 +65,19 @@ describe('CERTIFICATIONS', () => {
     expect(cert).toMatchObject({ name: 'ITパスポート', lowerHours: null, upperHours: 100 });
   });
 
-  it('各資格の sourceIds が CERTIFICATION_SOURCES に存在する', () => {
-    for (const cert of CERTIFICATIONS) {
+  it('gaisan-an.txt の26資格は sourceIds が CERTIFICATION_SOURCES に存在する', () => {
+    for (const cert of CERTIFICATIONS.slice(0, 26)) {
       expect(cert.sourceIds.length).toBeGreaterThan(0);
       for (const sourceId of cert.sourceIds) {
         expect(CERTIFICATION_SOURCES[sourceId]).toBeDefined();
         expect(CERTIFICATION_SOURCES[sourceId].url).toMatch(/^https:\/\//);
       }
+    }
+  });
+
+  it('追加の2資格は sourceIds が空配列(URL を確認できる出典が登録されていないため。根拠は mokuhyo.txt 2 に記録)', () => {
+    for (const cert of CERTIFICATIONS.slice(26)) {
+      expect(cert.sourceIds).toEqual([]);
     }
   });
 
