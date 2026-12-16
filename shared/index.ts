@@ -10,6 +10,7 @@
  * - アプリ: `import { ... } from '@shared/index'`(tsconfig の paths)
  * - functions: `functions/src/domain.ts` 経由で import する
  */
+export * from './achievementNotification';
 export * from './appAccountToken';
 export * from './billingProducts';
 export * from './certifications';
