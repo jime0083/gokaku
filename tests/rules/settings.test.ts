@@ -27,15 +27,20 @@ afterAll(async () => { if (env) await env.cleanup(); });
 function ref(auth: string | null = uid) {
   return doc((auth === null ? env.unauthenticatedContext() : env.authenticatedContext(auth)).firestore(), 'users', uid);
 }
-it('actual save layer atomically saves two booleans and preserves server fields and active session', async () => {
-  expect(parseSettings((await getDoc(ref())).data()!)).toEqual({ checkEnabled: true, xPostEnabled: false });
+it('actual save layer atomically saves three booleans and preserves server fields and active session', async () => {
+  expect(parseSettings((await getDoc(ref())).data()!)).toEqual({
+    checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
+  });
   const remember = jest.fn();
   const update = async (owner: string, patch: object) => {
     const db = env.authenticatedContext(uid).firestore();
     await updateDoc(doc(db, 'users', owner), patch);
   };
-  await saveSettings({ update, remember }, uid, () => uid, { checkEnabled: false, xPostEnabled: true });
-  expect((await getDoc(ref())).data()).toEqual({ ...initial, checkEnabled: false, xPostEnabled: true });
+  await saveSettings({ update, remember }, uid, () => uid,
+    { checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false });
+  expect((await getDoc(ref())).data()).toEqual({
+    ...initial, checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false,
+  });
   expect(remember).toHaveBeenCalledWith(false);
   expect((await getDoc(doc(env.authenticatedContext(uid).firestore(), 'users', uid, 'sessions', 'active'))).data())
     .toEqual({ startAt: 1, stopAt: null, checkEnabled: true, confirmations: [2] });
@@ -43,18 +48,22 @@ it('actual save layer atomically saves two booleans and preserves server fields 
 it.each([null, 'other-owner'])('rejects non-owner %s without committing or native sync', async (auth) => {
   const remember = jest.fn();
   await expect(saveSettings({ update: async (_uid, patch) => { await updateDoc(ref(auth), patch); }, remember },
-    uid, () => uid, { checkEnabled: false, xPostEnabled: true })).rejects.toThrow();
+    uid, () => uid, { checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false })).rejects.toThrow();
   expect((await getDoc(ref())).data()).toEqual(initial);
   expect(remember).not.toHaveBeenCalled();
 });
-it.each(['checkEnabled', 'xPostEnabled'])('rejects nonboolean %s atomically', async (field) => {
+it.each(['checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled'])('rejects nonboolean %s atomically', async (field) => {
   for (const value of [0, 1, 'true', null]) {
-    await assertFails(updateDoc(ref(), { checkEnabled: false, xPostEnabled: true, [field]: value }));
+    await assertFails(updateDoc(ref(), {
+      checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false, [field]: value,
+    }));
     expect((await getDoc(ref())).data()).toEqual(initial);
   }
 });
 it.each(['subscription', 'xLinked', 'xUsername', 'xNotice', 'createdAt', 'extra'])('rejects server field %s mixed with settings', async (field) => {
-  await assertFails(updateDoc(ref(), { checkEnabled: false, xPostEnabled: true, [field]: 'changed' }));
+  await assertFails(updateDoc(ref(), {
+    checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false, [field]: 'changed',
+  }));
   expect((await getDoc(ref())).data()).toEqual(initial);
 });
 it('does not create a missing user document', async () => {
@@ -63,7 +72,7 @@ it('does not create a missing user document', async () => {
   });
   const remember = jest.fn();
   await expect(saveSettings({ update: async (_uid, patch) => { await updateDoc(ref(), patch); }, remember },
-    uid, () => uid, { checkEnabled: true, xPostEnabled: false })).rejects.toThrow();
+    uid, () => uid, { checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true })).rejects.toThrow();
   expect((await getDoc(ref())).exists()).toBe(false);
   expect(remember).not.toHaveBeenCalled();
 });

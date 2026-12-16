@@ -1689,9 +1689,10 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       内容: 連続の日数(今の目標の中。判定済みの日の結果と今日の合計から。届かなかった日・判定しなかった日で途切れる)、達成の通知を出すか(届いた結果の連続の日数が5の倍数か)、届く時刻(計測の開始時刻・今日のそれまでの合計・最低勉強時間から。日本時間の0:00をまたぐ場合を含む)、未達成の通知の時刻(23:00 − 最低勉強時間。判定する日の範囲・その時刻を過ぎていれば出さない・届く時刻がそれより前なら出さない)、2つの文面(題名・本文。△の「○時間○分」の書き方は今の表示に合わせる)を、純粋な関数にする
       完了条件: (1) 上の各計算のテスト(境界: 4日→5日、目標の開始日、途切れ、0:00 をまたぐ、時刻を過ぎた後、最低勉強時間の最大値16時間) (2) 文面のテスト (3) npm test(test:tz を含む)・typecheck・lint
       ※完了(2026-12-16): review PASS(npm test 127/2418・test:tz、typecheck・lint)。shared/achievementNotification.ts(calculateStreakDays・shouldSendAchievementStreakNotification・calculateAchievementNotificationTime・calculateMissedNotificationTime・buildAchievementStreakNotification・buildMissedStudyNotification)。未達成の文面の△は今の表示と同じ「○時間○分」(例 2時間0分)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ
-  [ ] 9-1b 「達成・未達成のお知らせ」の ON/OFF の設定  【セキュリティ確認】
+  [x] 9-1b 「達成・未達成のお知らせ」の ON/OFF の設定  【セキュリティ確認】
       内容: 設定の「設定とリンク」に ON/OFF を1つ置く(初めは ON)。今の checkEnabled・xPostEnabled と同じく users の文書に保存し、Firestore のルールで本人だけが書けるようにする(値は真偽値だけ)。保存・失敗時の動きは今の設定と同じ
       完了条件: (1) 設定の画面テスト(初期値 ON、切り替えて保存、失敗時に入力を保つ) (2) ルールのテスト(本人だけ・真偽値だけ) (3) npm test・test:rules・typecheck・lint (4) review の後 security
+      ※完了(2026-12-16): review・security PASS(npm test 127/2418・test:tz、test:rules 12/634、typecheck・lint)。フィールド名 achievementNoticeEnabled(users/{uid}。未保存なら ON)。設定の変更の履歴には含めない(0:00 の判定・投稿に使わないため)。途中で実装担当が利用上限で止まり、新しい担当に引き継いだ。本番の Firestore のルールへの反映(デプロイ)は 9-1 を出すときにユーザーの承認を得て行う
   [ ] 9-1c アプリで計測したときの通知の予約と、開発用の見本の表示
       ※開始前確認: 9-1a・9-1b 完了
       内容: アプリのタイマーで計測を始めたとき・止めたとき・最低勉強時間を変えたとき・アプリを開いたときに、9-1a の計算で達成の通知(5の倍数の日だけ)と未達成の通知(判定する日の分)を予約・取り消しする(expo-notifications。「勉強中？」の通知の予約と取り合わない識別子にする)。設定が OFF・通知の許可がないときは予約しない(OFF にしたら取り消す)。ログアウト・アカウント削除・目標の変更では取り消す。開発用の画面(__DEV__ のときだけ)から3種類の文面の通知(5日連続の達成・10日連続の達成・未達成)をすぐ出せるようにする(シミュレータで見た目を確かめるため)

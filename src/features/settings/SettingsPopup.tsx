@@ -40,7 +40,11 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
         if (mounted.current) { setInitialDraft(loaded); setDraft(loaded); }
       } else if (action === 'save') {
         if (!draft) return;
-        await updateSettings(draft.uid, { checkEnabled: draft.checkEnabled, xPostEnabled: draft.xPostEnabled });
+        await updateSettings(draft.uid, {
+          checkEnabled: draft.checkEnabled,
+          xPostEnabled: draft.xPostEnabled,
+          achievementNoticeEnabled: draft.achievementNoticeEnabled,
+        });
         if (mounted.current) onSaved();
       } else {
         await openSettingsLink(action);
@@ -74,7 +78,8 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
 
   const dirty = draft !== null && initialDraft !== null &&
     (draft.checkEnabled !== initialDraft.checkEnabled ||
-     draft.xPostEnabled !== initialDraft.xPostEnabled);
+     draft.xPostEnabled !== initialDraft.xPostEnabled ||
+     draft.achievementNoticeEnabled !== initialDraft.achievementNoticeEnabled);
 
   const relink = () => {
     if (!mounted.current || busyRef.current || !draft || !onRelink) return;
@@ -107,6 +112,12 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
               <Text style={settingsPopupStyles.label}>X投稿</Text>
               <Switch testID="settings-x-toggle" accessibilityLabel="X投稿" value={draft.xPostEnabled}
                 disabled={busy} onValueChange={(xPostEnabled) => setDraft({ ...draft, xPostEnabled })} />
+            </View>
+            <View style={settingsPopupStyles.row}>
+              <Text style={settingsPopupStyles.label}>達成・未達成のお知らせ</Text>
+              <Switch testID="settings-notice-toggle" accessibilityLabel="達成・未達成のお知らせ"
+                value={draft.achievementNoticeEnabled} disabled={busy}
+                onValueChange={(achievementNoticeEnabled) => setDraft({ ...draft, achievementNoticeEnabled })} />
             </View>
           </> : busy ? <Text style={settingsPopupStyles.label}>読み込み中...</Text> : null}
           <PrimaryButton title="Xアカウントを変更" variant="secondary" testID="settings-x-relink"

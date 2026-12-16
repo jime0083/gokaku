@@ -14,9 +14,9 @@ const metadata = () => ({
   judgementHistoryStartedAt: Timestamp.fromMillis(1),
   judgementRevisions: { ...counters },
 });
-const settings = { checkEnabled: false, xPostEnabled: true };
+const settings = { checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false };
 const initial = {
-  createdAt: 1, activeGoalId: 'current', checkEnabled: true, xPostEnabled: false,
+  createdAt: 1, activeGoalId: 'current', checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
   xLinked: true, subscription: { status: 'active' },
 };
 let env: RulesTestEnvironment;
@@ -134,11 +134,23 @@ it('normal two-write batch succeeds within actual limits', async () => {
 it.each([true, false])('accepts equal snapshots with checkEnabled=%s', async (checkEnabled) => {
   await seed();
   await expect(attempt({
-    userPatch: { checkEnabled, xPostEnabled: false },
+    userPatch: { checkEnabled, xPostEnabled: false, achievementNoticeEnabled: true },
     entryPatch: { after: { xPostEnabled: false } },
   })).resolves.toBeUndefined();
   const entry = (await getDoc(entryRef(dbFor()))).data()!;
   expect(entry.before).toEqual(entry.after);
+});
+
+it.each([true, false])('accepts equal snapshots with achievementNoticeEnabled=%s(not tracked in history)', async (achievementNoticeEnabled) => {
+  await seed();
+  await expect(attempt({
+    userPatch: { achievementNoticeEnabled },
+  })).resolves.toBeUndefined();
+  const entry = (await getDoc(entryRef(dbFor()))).data()!;
+  expect(entry.before).toEqual({ xPostEnabled: false });
+  expect(entry.after).toEqual({ xPostEnabled: true });
+  const user = (await getDoc(userRef(dbFor()))).data()!;
+  expect(user.achievementNoticeEnabled).toBe(achievementNoticeEnabled);
 });
 
 const invalid: [string, Attempt][] = [
@@ -177,6 +189,7 @@ const invalid: [string, Attempt][] = [
   ['server field mutation', { userPatch: { xLinked: false } }],
   ['nonboolean checkEnabled', { userPatch: { checkEnabled: 'false' } }],
   ['nonboolean xPostEnabled', { userPatch: { xPostEnabled: 'true' } }],
+  ['nonboolean achievementNoticeEnabled', { userPatch: { achievementNoticeEnabled: 'true' } }],
   ...(['goal', 'xLink', 'subscription'] as const).map((stream): [string, Attempt] => [
     `other counter ${stream}`, { userPatch: {
       judgementRevisions: { ...counters, settings: 3, [stream]: 9 },
@@ -214,7 +227,7 @@ it.each(badMetadata)('rejects malformed metadata on direct and history paths: %#
   await expectUnchangedAfterRejection();
 });
 
-it('legacy preserves direct two-setting updates only when both metadata fields are absent', async () => {
+it('legacy preserves direct three-setting updates only when both metadata fields are absent', async () => {
   await seed({});
   await expect(updateDoc(userRef(dbFor()), settings)).resolves.toBeUndefined();
   expect((await getDoc(userRef(dbFor()))).data()).toEqual({ ...initial, ...settings });

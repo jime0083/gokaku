@@ -32,14 +32,14 @@ const metadata = () => ({
   judgementHistoryStartedAt: new Timestamp(1, 123),
   judgementRevisions: { ...counters },
 });
-const draft = { checkEnabled: false, xPostEnabled: true };
+const draft = { checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: false };
 const tx = { get: jest.fn(), update: jest.fn(), set: jest.fn() };
 let current: Record<string, unknown>;
 let userExists: boolean;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  current = { checkEnabled: true, xPostEnabled: false };
+  current = { checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true };
   userExists = true;
   jest.mocked(getCurrentUid).mockReturnValue('owner');
   jest.mocked(getDoc).mockResolvedValue({
@@ -76,12 +76,12 @@ function expectParentPatch(revision: number, settings = draft) {
 
 it('loads defaults only for missing fields and retains the opening UID', async () => {
   expect(await loadSettings()).toEqual({
-    uid: 'owner', checkEnabled: true, xPostEnabled: false,
+    uid: 'owner', checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
   });
   expect(doc).toHaveBeenCalledWith('db', 'users', 'owner');
   jest.mocked(getDoc).mockResolvedValueOnce({
     exists: () => true,
-    data: () => ({ checkEnabled: false, xPostEnabled: true }),
+    data: () => ({ ...draft }),
   } as never);
   expect(await loadSettings()).toEqual({ uid: 'owner', ...draft });
 });
@@ -107,7 +107,7 @@ it.each([null, 'new-user'])('rejects changed/missing opening UID %s', async (uid
   noWrites();
 });
 
-it('retains the common two-boolean allowlist and legacy behavior in a transaction', async () => {
+it('retains the common three-boolean allowlist and legacy behavior in a transaction', async () => {
   current = {};
   await updateSettings('owner', {
     ...draft, subscription: { status: 'forged' },
@@ -121,7 +121,7 @@ it('retains the common two-boolean allowlist and legacy behavior in a transactio
   expect(rememberCheckEnabledSetting).toHaveBeenCalledWith(false);
 });
 
-it.each(['checkEnabled', 'xPostEnabled'] as const)(
+it.each(['checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled'] as const)(
   'rejects invalid draft %s before starting a transaction', async (field) => {
     await expect(updateSettings('owner', {
       ...draft, [field]: 'true',
@@ -155,7 +155,7 @@ it('writes current minimal before/draft after and settings counter atomically', 
 it.each([true, false])(
   'supports check-only/equal save with equal snapshots (checkEnabled=%s)', async (checkEnabled) => {
     current = { ...current, ...metadata() };
-    const settings = { checkEnabled, xPostEnabled: false };
+    const settings = { checkEnabled, xPostEnabled: false, achievementNoticeEnabled: true };
     await updateSettings('owner', settings);
     expectParentPatch(3, settings);
     expect(tx.set).toHaveBeenCalledWith(

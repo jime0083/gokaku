@@ -9,7 +9,7 @@ jest.mock('../settingsLinks', () => ({ openSettingsLink: jest.fn() }));
 jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
 const onCancel = jest.fn();
 const onSaved = jest.fn();
-const settings = { uid: 'owner', checkEnabled: false, xPostEnabled: true };
+const settings = { uid: 'owner', checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: true };
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getCurrentUid).mockReturnValue('owner');
@@ -26,25 +26,30 @@ it('prefills current booleans and cancels without writing', async () => {
   await open();
   expect(screen.getByTestId('settings-check-toggle').props.value).toBe(false);
   expect(screen.getByTestId('settings-x-toggle').props.value).toBe(true);
+  expect(screen.getByTestId('settings-notice-toggle').props.value).toBe(true);
   await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
+  await fireEvent(screen.getByTestId('settings-notice-toggle'), 'valueChange', false);
   await fireEvent.press(screen.getByTestId('settings-cancel'));
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(updateSettings).not.toHaveBeenCalled();
 });
-it('retains draft on failure and retries same two booleans before closing', async () => {
+it('retains draft on failure and retries same three booleans before closing', async () => {
   await open();
   await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
   await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', false);
+  await fireEvent(screen.getByTestId('settings-notice-toggle'), 'valueChange', false);
   jest.mocked(updateSettings).mockRejectedValueOnce(new Error('offline'));
   await fireEvent.press(screen.getByTestId('settings-save'));
   await waitFor(() => expect(screen.getByTestId('settings-error')).toBeTruthy());
   expect(screen.getByText('通信できませんでした。電波の良い場所で再度お試しください')).toBeTruthy();
   expect(onSaved).not.toHaveBeenCalled();
   expect(screen.getByTestId('settings-check-toggle').props.value).toBe(true);
+  expect(screen.getByTestId('settings-notice-toggle').props.value).toBe(false);
   await fireEvent.press(screen.getByTestId('settings-retry'));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   expect(jest.mocked(updateSettings).mock.calls).toEqual([
-    ['owner', { checkEnabled: true, xPostEnabled: false }], ['owner', { checkEnabled: true, xPostEnabled: false }],
+    ['owner', { checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: false }],
+    ['owner', { checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: false }],
   ]);
 });
 it('read failure disables save and retries read rather than saving defaults', async () => {
@@ -87,7 +92,7 @@ it('enables contact link and prevents duplicate saves while pending', async () =
   expect(onSaved).toHaveBeenCalledTimes(1);
 });
 
-it.each(['settings-check-toggle', 'settings-x-toggle'])('blocks relink for dirty %s and permits original value', async (id) => {
+it.each(['settings-check-toggle', 'settings-x-toggle', 'settings-notice-toggle'])('blocks relink for dirty %s and permits original value', async (id) => {
   const onRelink = jest.fn();
   await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onRelink={onRelink} />);
   await waitFor(() => expect(screen.getByTestId('settings-x-relink')).toBeEnabled());

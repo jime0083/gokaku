@@ -188,7 +188,9 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
   }
 
   it('7-1c A: settings dirty blocks relink; cancel/reopen enters relink and explicitly returns home', async () => {
-    mockLoadSettings.mockResolvedValue({ uid: 'settings-test-user', checkEnabled: true, xPostEnabled: false });
+    mockLoadSettings.mockResolvedValue({
+      uid: 'settings-test-user', checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
+    });
     jest.mocked(firebaseConfig.getCurrentUid).mockReturnValue('settings-test-user');
     await renderSettingsRouter();
     await waitFor(() => screen.getByTestId('settings-screen'));
@@ -369,11 +371,11 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
 });
 
 describe('6-2b SettingsPopup through the settings tab(home から 3-15 で移設)', () => {
-  let persisted: { uid: string; checkEnabled: boolean; xPostEnabled: boolean };
+  let persisted: { uid: string; checkEnabled: boolean; xPostEnabled: boolean; achievementNoticeEnabled: boolean };
   beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
-    persisted = { uid: 'owner', checkEnabled: false, xPostEnabled: false };
+    persisted = { uid: 'owner', checkEnabled: false, xPostEnabled: false, achievementNoticeEnabled: true };
     mockFetchActiveGoalForEditing.mockResolvedValue({ goalId: GOAL_ID, goal: {
       type: 'cert', certId: 'other', certOtherName: '資格',
       estimatedHours: null, targetHours: 10, examDate: '2026-10-20' as DateKey, startDate: '2026-10-01' as DateKey, status: 'active',
@@ -406,11 +408,15 @@ describe('6-2b SettingsPopup through the settings tab(home から 3-15 で移設
     expect(mockUpdateSettings).not.toHaveBeenCalled();
     await openSettings();
     expect(screen.getByTestId('settings-x-toggle').props.value).toBe(false);
+    expect(screen.getByTestId('settings-notice-toggle').props.value).toBe(true);
     await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', true);
     await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
+    await fireEvent(screen.getByTestId('settings-notice-toggle'), 'valueChange', false);
     await fireEvent.press(screen.getByTestId('settings-save'));
     await waitFor(() => expect(screen.queryByTestId('settings-popup')).toBeNull());
-    expect(mockUpdateSettings).toHaveBeenCalledWith('owner', { checkEnabled: true, xPostEnabled: true });
+    expect(mockUpdateSettings).toHaveBeenCalledWith('owner', {
+      checkEnabled: true, xPostEnabled: true, achievementNoticeEnabled: false,
+    });
     await fireEvent.press(screen.getByText('タイマー'));
     await waitFor(() => screen.getByTestId('timer-toggle-button'));
     await fireEvent.press(screen.getByText('設定'));
@@ -418,6 +424,7 @@ describe('6-2b SettingsPopup through the settings tab(home から 3-15 で移設
     await openSettings();
     expect(screen.getByTestId('settings-check-toggle').props.value).toBe(true);
     expect(screen.getByTestId('settings-x-toggle').props.value).toBe(true);
+    expect(screen.getByTestId('settings-notice-toggle').props.value).toBe(false);
   });
   it('settings saved during measurement retain active snapshot/history and apply only to the next start', async () => {
     await renderSettingsRouter();

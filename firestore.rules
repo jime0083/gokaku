@@ -219,9 +219,9 @@ service cloud.firestore {
     function isValidInitialGoalRegistration(uid, goalId, changed) {
       return isValidGoalPointerTransition(uid, goalId)
         && (hasNoGoalHistoryMetadata(resource.data)
-          ? changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled'])
+          ? changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled'])
           : (isGoalHistoryInitialized(resource.data)
-            && changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled', 'judgementRevisions'])
+            && changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled', 'judgementRevisions'])
             && isValidInitialGoalHistory(uid, goalId)));
     }
 
@@ -345,7 +345,7 @@ service cloud.firestore {
     function isValidGoalReplacementRegistration(uid, newId, changed) {
       return isValidGoalPointerTransition(uid, newId)
         && (hasNoGoalHistoryMetadata(resource.data)
-          ? changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled'])
+          ? changed.hasOnly(['activeGoalId', 'checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled'])
           : (isGoalHistoryInitialized(resource.data)
             && changed.hasOnly(['activeGoalId', 'judgementRevisions'])
             && isValidGoalReplacementHistory(uid, newId)));
@@ -417,8 +417,8 @@ service cloud.firestore {
 
     function isValidSettingsUpdate(uid, changed) {
       return hasNoGoalHistoryMetadata(resource.data)
-        ? changed.hasOnly(['checkEnabled', 'xPostEnabled'])
-        : (changed.hasOnly(['checkEnabled', 'xPostEnabled', 'judgementRevisions'])
+        ? changed.hasOnly(['checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled'])
+        : (changed.hasOnly(['checkEnabled', 'xPostEnabled', 'achievementNoticeEnabled', 'judgementRevisions'])
           && isValidSettingsHistory(uid));
     }
 
@@ -448,7 +448,8 @@ service cloud.firestore {
                 : (changed.hasOnly(['judgementRevisions']) && isValidGoalEditHistory(uid)))
               : isValidSettingsUpdate(uid, changed))))
         && (!('checkEnabled' in after) || after.checkEnabled is bool)
-        && (!('xPostEnabled' in after) || after.xPostEnabled is bool);
+        && (!('xPostEnabled' in after) || after.xPostEnabled is bool)
+        && (!('achievementNoticeEnabled' in after) || after.achievementNoticeEnabled is bool);
     }
 
     match /users/{uid} {
