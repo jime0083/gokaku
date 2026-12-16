@@ -73,7 +73,15 @@ Xアカウントを連携すると、1日の最低勉強時間に届かなかっ
 iPhone(iOS17以降)。ロック画面からの計測開始にはiOS18以降が必要です。iPadには最適化していません。
 
 利用規約・プライバシーポリシー・お問い合わせは、アプリの「設定」タブから確認できます。
+
+■利用規約(Terms of Use)
+https://jime0083.github.io/okiroya-support/terms-of-service.html
+
+■プライバシーポリシー
+https://jime0083.github.io/okiroya-support/privacy-policy.html
 ```
+
+(2026-12-16 追加: 自動更新サブスクリプションのアプリは、App Store の情報(説明文か EULA の欄)に利用規約へのリンクを載せる必要があるため、説明文の最後に利用規約とプライバシーポリシーの URL を足した。App Store Connect の「使用許諾契約(EULA)」の欄を Apple 標準のままにする場合も、説明文のリンクで足りる見込み)
 
 文字数: 1,088文字(改行含む。python3 の `len()` で確認)
 
