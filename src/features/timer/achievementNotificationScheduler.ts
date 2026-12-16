@@ -18,6 +18,8 @@ import * as Notifications from 'expo-notifications';
 
 import type { DateKey, NotificationContent } from '@shared/index';
 
+import { clearAchievementNotificationNativeState } from './achievementNotificationNativeState';
+
 /** 達成の通知の識別子(計測中、常に0または1件だけ予約する) */
 export const ACHIEVEMENT_NOTIFICATION_IDENTIFIER = 'achievement-streak-notification';
 
@@ -86,7 +88,12 @@ export function isAchievementOrMissedNotificationIdentifier(identifier: string):
  * 達成・未達成の通知を予約しているものをすべて取り消す(設定 OFF・通知の許可がない・ログアウト・
  * アカウント削除・目標の変更。requirements 11「9-1 の詳しい仕様」)。
  * 予約済みの一覧(getAllScheduledNotificationsAsync)を識別子で絞り込むため、
- * どの日付を予約していたかを呼び出し側が覚えていなくても確実に消せる
+ * どの日付を予約していたかを呼び出し側が覚えていなくても確実に消せる。
+ *
+ * 9-1d: ロック画面コントロールから予約するために App Group に書いた値
+ * (achievementNotificationNativeState.ts)も、この関数が呼ばれる条件すべて(設定 OFF・許可なし・
+ * 有効な目標なし・ログアウト・アカウント削除・目標の変更)で一緒に消す
+ * (「既存の App Group の消去の流れに合わせる」)
  */
 export async function cancelAllAchievementAndMissedNotifications(): Promise<void> {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
@@ -94,4 +101,5 @@ export async function cancelAllAchievementAndMissedNotifications(): Promise<void
     .map((request) => request.identifier)
     .filter((identifier) => isAchievementOrMissedNotificationIdentifier(identifier));
   await Promise.all(targets.map((identifier) => Notifications.cancelScheduledNotificationAsync(identifier)));
+  clearAchievementNotificationNativeState();
 }

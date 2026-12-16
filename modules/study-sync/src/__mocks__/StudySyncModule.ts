@@ -1,4 +1,10 @@
-import type { AccountOperationBlock, AccountOperationInspection, ActiveStudySession, LastLockscreenStop } from '../StudySync.types';
+import type {
+  AccountOperationBlock,
+  AccountOperationInspection,
+  AchievementNotificationSharedState,
+  ActiveStudySession,
+  LastLockscreenStop,
+} from '../StudySync.types';
 
 /**
  * modules/study-sync/src/StudySyncModule(ネイティブモジュール)の Jest 用の手動モック(5-3c-3)。
@@ -68,6 +74,12 @@ const studySyncModuleMock = {
       checkEnabled: boolean | null,
     ]
   >(() => Promise.resolve(true)),
+  debugHandleAchievementNotificationStart: jest.fn<Promise<void>, [startedAtMs: number]>(
+    () => Promise.resolve(undefined),
+  ),
+  debugHandleAchievementNotificationStop: jest.fn<
+    Promise<void>, [uid: string, sessionStartAtMs: number, stoppedAtMs: number]
+  >(() => Promise.resolve(undefined)),
   requestNotificationPermission: jest.fn<Promise<boolean>, []>(() => Promise.resolve(true)),
   openNotificationSettings: jest.fn<Promise<boolean>, []>(() => Promise.resolve(true)),
   getActiveSession: jest.fn<ActiveStudySession | null, []>(() => null),
@@ -77,6 +89,10 @@ const studySyncModuleMock = {
   setCheckEnabledSetting: jest.fn<void, [enabled: boolean]>(),
   getLastLockscreenStop: jest.fn<LastLockscreenStop | null, []>(() => null),
   clearLastLockscreenStop: jest.fn<void, []>(),
+  setAchievementNotificationState: jest.fn<
+    boolean, [uid: string, state: AchievementNotificationSharedState]
+  >(() => true),
+  clearAchievementNotificationState: jest.fn<void, []>(),
   setStudyCheckDevOverride: jest.fn<void, [intervalMs: number | null, responseWindowMs: number | null]>(),
   getStudyCheckDevOverride: jest.fn<{ intervalMs: number; responseWindowMs: number } | null, []>(() => null),
 };

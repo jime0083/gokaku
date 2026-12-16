@@ -8,6 +8,8 @@ struct StudySyncAccountData {
         case currentGoalId = "studySync.currentGoalId"
         case checkEnabledSetting = "studySync.checkEnabledSetting.v1"
         case lastLockscreenStop = "studySync.lastLockscreenStop.v1"
+        /// 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d)
+        case achievementNotificationState = "studySync.achievementNotificationState.v1"
 
         var receiptKey: String { "studySync.ownerReceipt.v1.\(rawValue)" }
     }
@@ -339,6 +341,15 @@ struct StudySyncAccountData {
                 let stop = try? JSONDecoder().decode(StudySyncLastLockscreenStop.self, from: data)
             else { return false }
             return validIdentity(stop.sessionId) && stop.stopAt.isFinite
+        case .achievementNotificationState:
+            guard let data = raw as? Data,
+                let state = try? JSONDecoder().decode(StudySyncAchievementNotificationState.self, from: data)
+            else { return false }
+            return state.todaySoFarMinutes >= 0 && state.minDailyMinutes >= 0 &&
+                state.streakDaysExcludingToday >= 0 &&
+                JstAchievementDate.isValidDateKey(state.startDate) &&
+                JstAchievementDate.isValidDateKey(state.examDate) &&
+                JstAchievementDate.isValidDateKey(state.writtenForDate)
         }
     }
 
@@ -350,6 +361,7 @@ struct StudySyncAccountData {
         case .currentGoalId: return (lhs as? String) == (rhs as? String)
         case .checkEnabledSetting: return (lhs as? NSNumber) == (rhs as? NSNumber)
         case .lastLockscreenStop: return (lhs as? Data) == (rhs as? Data)
+        case .achievementNotificationState: return (lhs as? Data) == (rhs as? Data)
         }
     }
 }

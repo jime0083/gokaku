@@ -275,6 +275,26 @@ public class StudySyncModule: Module {
             }
         }
 
+        /// 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
+        /// 「9-1 の詳しい仕様」)を App Group に 1 件だけ置く(上書き)。形が不正(必須項目が無い・
+        /// 型が違う)・native gate取得失敗の場合は書き込みを断り false を返す
+        Function("setAchievementNotificationState") { (uid: String, state: [String: Any]) -> Bool in
+            (try? StudySyncAccountGate().withNormalOperation {
+                guard let parsed = StudySyncAchievementNotificationState(dictionary: state) else {
+                    return false
+                }
+                return StudySyncSharedState.setAchievementNotificationState(parsed, uid: uid)
+            }) ?? false
+        }
+
+        /// 達成・未達成の通知の予約に使う値を消す(ログアウト・アカウント削除・目標の変更。9-1d)
+        Function("clearAchievementNotificationState") {
+            try StudySyncAccountGate().withNormalOperation {
+                try StudySyncAccountData.invalidateOwnerReceipt(field: .achievementNotificationState)
+                StudySyncSharedState.clearAchievementNotificationState()
+            }
+        }
+
         AsyncFunction("flushQueue") { () -> Int in
             await StudySyncAPI.flushQueue()
         }
@@ -288,6 +308,29 @@ public class StudySyncModule: Module {
         /// 証跡用。キューを空にせずに数えるだけ)
         Function("getPendingQueueWaitingForTokenCount") { () -> Int in
             StudySyncQueue.waitingForTokenCount()
+        }
+
+        /// 確認用(9-1d): ロック画面コントロールで計測を開始したとき(StartStudyIntent)の達成・
+        /// 未達成の通知の予約(StudySyncAchievementNotificationHandler.handleMeasurementStart)は、
+        /// debugSendStudySyncEvent と同じ理由(システムの操作でしか起動できず自動化できない)で、
+        /// この関数から同じ処理を直接試せるようにする。setAchievementNotificationState で
+        /// App Group に見本の値を書いてから呼ぶ想定(dev-achievement-notice-probe)
+        AsyncFunction("debugHandleAchievementNotificationStart") { (startedAtMs: Double) in
+            await StudySyncAchievementNotificationHandler.handleMeasurementStart(
+                startedAt: Date(timeIntervalSince1970: startedAtMs / 1000)
+            )
+        }
+
+        /// 確認用(9-1d): ロック画面コントロールで計測を停止したとき(StopStudyIntent)の達成・
+        /// 未達成の通知の予約・取り消し(StudySyncAchievementNotificationHandler.handleMeasurementStop)を
+        /// 直接試せるようにする(debugHandleAchievementNotificationStart と同じ理由)
+        AsyncFunction("debugHandleAchievementNotificationStop") {
+            (uid: String, sessionStartAtMs: Double, stoppedAtMs: Double) in
+            await StudySyncAchievementNotificationHandler.handleMeasurementStop(
+                uid: uid,
+                sessionStartAt: Date(timeIntervalSince1970: sessionStartAtMs / 1000),
+                stoppedAt: Date(timeIntervalSince1970: stoppedAtMs / 1000)
+            )
         }
 
         /// 確認用(5-3c-6): nativeSync への1回の送信(StudySyncAPI.send)を直接試す。

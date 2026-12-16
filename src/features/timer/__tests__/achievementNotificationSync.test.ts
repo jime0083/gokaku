@@ -16,12 +16,16 @@ const mockCancelAchievementStreakNotification = jest.fn();
 const mockScheduleMissedStudyNotification = jest.fn();
 const mockCancelMissedStudyNotification = jest.fn();
 const mockCancelAllAchievementAndMissedNotifications = jest.fn();
+const mockWriteAchievementNotificationNativeState = jest.fn();
 
 jest.mock('../achievementNoticeRepository', () => ({
   fetchAchievementNoticeEnabled: mockFetchAchievementNoticeEnabled,
 }));
 jest.mock('../achievementNotificationDataRepository', () => ({
   fetchAchievementNotificationData: mockFetchAchievementNotificationData,
+}));
+jest.mock('../achievementNotificationNativeState', () => ({
+  writeAchievementNotificationNativeState: mockWriteAchievementNotificationNativeState,
 }));
 jest.mock('../studyCheckNotifications', () => ({
   isNotificationPermissionGranted: mockIsNotificationPermissionGranted,
@@ -80,6 +84,7 @@ describe('設定 OFF・許可なし・目標なし', () => {
     expect(mockCancelAllAchievementAndMissedNotifications).toHaveBeenCalledTimes(1);
     expect(mockFetchAchievementNotificationData).not.toHaveBeenCalled();
     expect(mockIsNotificationPermissionGranted).not.toHaveBeenCalled();
+    expect(mockWriteAchievementNotificationNativeState).not.toHaveBeenCalled();
   });
 
   it('設定は ON だが通知の許可がなければすべて取り消す', async () => {
@@ -89,6 +94,7 @@ describe('設定 OFF・許可なし・目標なし', () => {
     });
     expect(mockCancelAllAchievementAndMissedNotifications).toHaveBeenCalledTimes(1);
     expect(mockFetchAchievementNotificationData).not.toHaveBeenCalled();
+    expect(mockWriteAchievementNotificationNativeState).not.toHaveBeenCalled();
   });
 
   it('有効な目標が読めなければすべて取り消す', async () => {
@@ -98,6 +104,44 @@ describe('設定 OFF・許可なし・目標なし', () => {
     });
     expect(mockCancelAllAchievementAndMissedNotifications).toHaveBeenCalledTimes(1);
     expect(mockScheduleMissedStudyNotification).not.toHaveBeenCalled();
+    expect(mockWriteAchievementNotificationNativeState).not.toHaveBeenCalled();
+  });
+});
+
+describe('App Group に書く値(9-1d。ロック画面コントロールから予約するために必要な値)', () => {
+  it('設定・許可・目標が揃っていれば、今日のそれまでの合計・最低勉強時間・連続日数(今日を除く)・' +
+    '設定ON/OFF・通知の許可・判定する日の範囲を書く', async () => {
+    setupGoal({ startDate: '2026-12-12', minDailyMinutes: 120 }, [
+      { date: '2026-12-12', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-13', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-14', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-15', goalId: GOAL_ID, metMin: true },
+    ]);
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 30, activeSessionStartAt: null,
+    });
+    expect(mockWriteAchievementNotificationNativeState).toHaveBeenCalledWith(UID, {
+      todaySoFarMinutes: 30,
+      minDailyMinutes: 120,
+      // 12-12〜12-15 の4日連続達成(today を除く) → today 自身を除いた連続日数は4
+      streakDaysExcludingToday: 4,
+      noticeEnabled: true,
+      notificationPermissionGranted: true,
+      startDate: '2026-12-12',
+      examDate: '2027-02-01',
+      // 9-1d: 書いた日(今日)の日付キー
+      writtenForDate: TODAY,
+    });
+  });
+
+  it('目標の開始日が today より後なら、連続日数(今日を除く)は0', async () => {
+    setupGoal({ startDate: addDays(TODAY, 1) });
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 0, activeSessionStartAt: null,
+    });
+    expect(mockWriteAchievementNotificationNativeState).toHaveBeenCalledWith(
+      UID, expect.objectContaining({ streakDaysExcludingToday: 0 }),
+    );
   });
 });
 

@@ -22,6 +22,7 @@ import {
 
 import { fetchAchievementNoticeEnabled } from './achievementNoticeRepository';
 import { fetchAchievementNotificationData } from './achievementNotificationDataRepository';
+import { writeAchievementNotificationNativeState } from './achievementNotificationNativeState';
 import {
   cancelAchievementStreakNotification,
   cancelAllAchievementAndMissedNotifications,
@@ -69,6 +70,18 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
   const { goal, dailyResults } = data;
   const today = toJstDateKey(input.now);
 
+  // 今日を除く、それまでの連続の日数(今日に届けば +1 した値が「連続の日数」になる。9-1d。
+  // App Group に書く値にも使う)。目標の開始日より前なら 0(数えられる日がない)
+  const streakDaysExcludingToday = diffDays(goal.startDate, today) >= 0
+    ? calculateStreakDays({
+      goalId: goal.goalId,
+      startDate: goal.startDate,
+      today,
+      dailyResults,
+      todayMetMin: true, // today を含めたと仮定して数える(today 自身の結果には依存しない)
+    }) - 1
+    : 0;
+
   // 達成の通知: 計測中で、今日のうちに最低勉強時間に届く見込みのときだけ、その時刻に予約する。
   // 届いたときの「連続の日数」が5の倍数の日だけ送る(requirements 11)
   const achievementTime = input.activeSessionStartAt !== null
@@ -80,13 +93,7 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
     : null;
 
   if (achievementTime !== null && diffDays(goal.startDate, today) >= 0) {
-    const streakDays = calculateStreakDays({
-      goalId: goal.goalId,
-      startDate: goal.startDate,
-      today,
-      dailyResults,
-      todayMetMin: true, // achievementTime が非 null なのは「今日のうちに届く」場合のみ
-    });
+    const streakDays = streakDaysExcludingToday + 1;
     if (shouldSendAchievementStreakNotification(streakDays)) {
       await scheduleAchievementStreakNotification(achievementTime, buildAchievementStreakNotification(streakDays));
     } else {
@@ -95,6 +102,22 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
   } else {
     await cancelAchievementStreakNotification();
   }
+
+  // 9-1d: ロック画面コントロールで計測を開始・停止したときに Swift 側で同じ計算ができるよう、
+  // 必要な値を App Group に書いておく(1件だけ。上書き)。writtenForDate(今日の日付キー)を
+  // 一緒に書くことで、Swift 側はこの値がどの日のものかを確かめてから使う(レビュー差し戻し:
+  // アプリを長時間開かないまま別の日にロック画面から操作された場合に、古い値を今日のものとして
+  // 誤って使わないようにするため)
+  writeAchievementNotificationNativeState(input.uid, {
+    todaySoFarMinutes: input.todaySoFarMinutes,
+    minDailyMinutes: goal.minDailyMinutes,
+    streakDaysExcludingToday,
+    noticeEnabled: enabled,
+    notificationPermissionGranted: granted,
+    startDate: goal.startDate,
+    examDate: goal.examDate,
+    writtenForDate: today,
+  });
 
   // 未達成の通知: 今日を含め MISSED_NOTIFICATION_HORIZON_DAYS 日分を予約し直す。
   // 範囲外(開始日より前・試験日以降)・すでに届いた日は calculateMissedNotificationTime が null を

@@ -25,6 +25,35 @@ export type LastLockscreenStop = {
   stopAt: number;
 };
 
+/**
+ * 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
+ * 「9-1 の詳しい仕様」)。アプリが開始・停止・アプリを開いたとき・設定や最低勉強時間を変えたときに
+ * App Group に 1 件だけ置く(上書き)。Swift 側(targets/_shared/StudySyncCore.swift の
+ * AchievementNotificationCore)の計算が shared/achievementNotification.ts と同じ結果になるように使う
+ */
+export type AchievementNotificationSharedState = {
+  /** 計測を始める時点までの、今日(日本時間)の勉強時間の合計(分) */
+  todaySoFarMinutes: number;
+  /** 1日の最低勉強時間(分) */
+  minDailyMinutes: number;
+  /** 今日を除く、それまでの連続の日数(今日に届けば +1 した値が「連続の日数」になる) */
+  streakDaysExcludingToday: number;
+  /** 「達成・未達成のお知らせ」設定(users/{uid}.achievementNoticeEnabled) */
+  noticeEnabled: boolean;
+  /** 通知の許可があるか */
+  notificationPermissionGranted: boolean;
+  /** 判定する日の範囲(目標の開始日。'YYYY-MM-DD') */
+  startDate: string;
+  /** 判定する日の範囲(試験日。この日は判定しない。'YYYY-MM-DD') */
+  examDate: string;
+  /**
+   * この値を書いた時点の日本時間の日付キー('YYYY-MM-DD')。todaySoFarMinutes・
+   * streakDaysExcludingToday がどの日のものかを表す(レビュー差し戻し: 9-1d)。
+   * Swift 側(StudySyncAchievementNotificationHandler)は、この値が「今日」と一致するときだけ使う
+   */
+  writtenForDate: string;
+};
+
 /** 永続native block。operationIdは同じ処理の再開時も保持するUUID。 */
 export type AccountOperationBlock = {
   version: 1;

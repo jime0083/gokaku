@@ -1,6 +1,12 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import type { AccountOperationBlock, AccountOperationInspection, ActiveStudySession, LastLockscreenStop } from './StudySync.types';
+import type {
+  AccountOperationBlock,
+  AccountOperationInspection,
+  AchievementNotificationSharedState,
+  ActiveStudySession,
+  LastLockscreenStop,
+} from './StudySync.types';
 
 /**
  * Phase 1-4 技術検証用の native ブリッジ。
@@ -102,6 +108,19 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
     idempotencyKey: string,
     checkEnabled: boolean | null,
   ): Promise<boolean>;
+  /**
+   * 確認用(9-1d): ロック画面コントロールで計測を開始したとき(StartStudyIntent)の達成・未達成の
+   * 通知の予約は、ロック画面コントロール・通知アクションからの送信(debugSendStudySyncEvent)と
+   * 同じ理由でシステムの操作でしか起動できず自動化できないため、この関数で直接試す。
+   * setAchievementNotificationState で App Group に見本の値を書いてから呼ぶこと。
+   * Swift 側はこの関数自体を #if DEBUG でくくっているため、本番ビルド(Release)には存在しない。
+   * 呼び出し側は __DEV__ のときだけ呼ぶこと
+   */
+  debugHandleAchievementNotificationStart(startedAtMs: number): Promise<void>;
+  /** 確認用(9-1d): StopStudyIntent の達成・未達成の通知の予約・取り消しを直接試す(上と同じ理由) */
+  debugHandleAchievementNotificationStop(
+    uid: string, sessionStartAtMs: number, stoppedAtMs: number,
+  ): Promise<void>;
   requestNotificationPermission(): Promise<boolean>;
   /**
    * 設定アプリの「このアプリの通知」の画面を直接開く(8-15a/8-15b。requirements 4-6
@@ -136,6 +155,15 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
    */
   getLastLockscreenStop(): LastLockscreenStop | null;
   clearLastLockscreenStop(): void;
+
+  /**
+   * 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
+   * 「9-1 の詳しい仕様」)を App Group に 1 件だけ置く(上書き)。形が不正(必須項目が無い・
+   * 型が違う)な場合は書き込みを断り false を返す
+   */
+  setAchievementNotificationState(uid: string, state: AchievementNotificationSharedState): boolean;
+  /** 達成・未達成の通知の予約に使う値を消す(ログアウト・アカウント削除・目標の変更。9-1d) */
+  clearAchievementNotificationState(): void;
 
   /**
    * 開発ビルド専用(5-3e-2。problem P-011 (3)): 「勉強中？」確認の間隔・応答期限を開発用の短い値に

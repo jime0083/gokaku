@@ -1040,3 +1040,431 @@ struct StudySyncCheckDevOverride: Codable, Equatable {
     let responseWindowMs: Double
 }
 #endif
+
+// MARK: - 9-1d: 達成・未達成の通知(ロック画面コントロールから計測を始めた/止めたとき)
+
+/// 日本時間(Asia/Tokyo)固定オフセット(UTC+9)の日付計算(shared/date.ts の Swift 版。9-1d。
+/// requirements 11「9-1 の詳しい仕様」)。日本は 1952年以降夏時間を実施していないため、UTC+9
+/// 固定で計算する前提は shared と同じ。ActivityKit を使わないため native-tests の XCTest(macOS)で
+/// 動かせる
+enum JstAchievementDate {
+    static let offsetMs: Double = 9 * 60 * 60 * 1000
+    static let msPerDay: Double = 24 * 60 * 60 * 1000
+
+    private static var utcCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    /// 'YYYY-MM-DD' の年月日(実在する日付のときだけ非 nil。shared の parseDateKey と同じ検査)
+    private static func components(ofDateKey key: String) -> (year: Int, month: Int, day: Int)? {
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+            let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2])
+        else { return nil }
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        guard let date = utcCalendar.date(from: comps) else { return nil }
+        let recomposed = utcCalendar.dateComponents([.year, .month, .day], from: date)
+        guard recomposed.year == year, recomposed.month == month, recomposed.day == day else {
+            return nil
+        }
+        return (year, month, day)
+    }
+
+    /// 正しい形式かつ実在する日付の 'YYYY-MM-DD' か(shared の isValidDateKey と同じ)
+    static func isValidDateKey(_ key: String) -> Bool {
+        components(ofDateKey: key) != nil
+    }
+
+    /// 'YYYY-MM-DD' → その日の 0:00(日本時間)の epoch ミリ秒。不正な日付キーは nil
+    static func startOfDayMs(_ key: String) -> Double? {
+        guard let parsed = components(ofDateKey: key) else { return nil }
+        var comps = DateComponents()
+        comps.year = parsed.year
+        comps.month = parsed.month
+        comps.day = parsed.day
+        guard let utcMidnight = utcCalendar.date(from: comps) else { return nil }
+        return utcMidnight.timeIntervalSince1970 * 1000 - offsetMs
+    }
+
+    /// 'YYYY-MM-DD' → 翌日 0:00(日本時間)の epoch ミリ秒
+    static func startOfNextDayMs(_ key: String) -> Double? {
+        startOfDayMs(key).map { $0 + msPerDay }
+    }
+
+    /// epoch ミリ秒 → その時刻の日本時間の 'YYYY-MM-DD'
+    static func dateKey(fromEpochMs ms: Double) -> String {
+        let shifted = Date(timeIntervalSince1970: (ms + offsetMs) / 1000)
+        let comps = utcCalendar.dateComponents([.year, .month, .day], from: shifted)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+    }
+
+    /// to − from の日数(同じ日なら0、from が翌日なら-1)。どちらかが不正な日付キーなら nil
+    static func diffDays(from: String, to: String) -> Int? {
+        guard let fromMs = startOfDayMs(from), let toMs = startOfDayMs(to) else { return nil }
+        return Int(((toMs - fromMs) / msPerDay).rounded())
+    }
+}
+
+/// 達成・未達成の通知の計算(shared/achievementNotification.ts の Swift 版。9-1d。
+/// requirements 11「9-1 の詳しい仕様」)。ActivityKit を使わないため native-tests の XCTest(macOS)で
+/// 動かせる。shared 側と同じ結果になることを同じ例で確かめている
+/// (native-tests/gokaku-shared-tests/Tests/GokakuSharedCoreTests/AchievementNotificationCoreTests.swift)
+enum AchievementNotificationCore {
+    /// 23:00(日本時間)の、その日の 0:00 からの分数(shared と同じ値)
+    static let missedNotificationBaseMinutes: Double = 23 * 60
+    static let msPerMinute: Double = 60 * 1000
+
+    /// shared の calculateAchievementNotificationTime と同じ
+    static func calculateAchievementNotificationTime(
+        sessionStartAtMs: Double,
+        todaySoFarMinutes: Int,
+        minDailyMinutes: Int
+    ) -> Double? {
+        guard todaySoFarMinutes < minDailyMinutes else { return nil }
+        let remainingMinutes = Double(minDailyMinutes - todaySoFarMinutes)
+        let candidate = sessionStartAtMs + remainingMinutes * msPerMinute
+        guard let nextDayStart = JstAchievementDate.startOfNextDayMs(
+            JstAchievementDate.dateKey(fromEpochMs: sessionStartAtMs)
+        ) else { return nil }
+        guard candidate < nextDayStart else { return nil }
+        return candidate
+    }
+
+    /// shared の shouldSendAchievementStreakNotification と同じ
+    static func shouldSendAchievementStreakNotification(streakDays: Int) -> Bool {
+        streakDays > 0 && streakDays % 5 == 0
+    }
+
+    /// shared の buildAchievementStreakNotification と同じ文面
+    static func buildAchievementStreakNotification(streakDays: Int) -> (title: String, body: String) {
+        (
+            title: "\(streakDays)日連続達成！",
+            body: "最低勉強時間を\(streakDays)日連続で達成しました。この調子で合格まで積み上げましょう"
+        )
+    }
+
+    /// shared の splitHoursMinutes と同じ(分 → 時間・分)
+    static func splitHoursMinutes(_ totalMinutes: Int) -> (hours: Int, minutes: Int) {
+        (totalMinutes / 60, totalMinutes % 60)
+    }
+
+    /// shared の buildMissedStudyNotification と同じ文面
+    static func buildMissedStudyNotification(minDailyMinutes: Int) -> (title: String, body: String) {
+        let parts = splitHoursMinutes(minDailyMinutes)
+        return (
+            title: "まだ間に合います",
+            body: "今日の最低勉強時間(\(parts.hours)時間\(parts.minutes)分)にまだ届いていません。今から始めましょう"
+        )
+    }
+
+    /// shared の calculateMissedNotificationTime と同じ。date・startDate・examDate が不正な
+    /// 日付キーの場合は nil(呼び出し元は安全側=何もしない、として扱う)
+    static func calculateMissedNotificationTime(
+        date: String,
+        startDate: String,
+        examDate: String,
+        minDailyMinutes: Int,
+        nowMs: Double,
+        alreadyMet: Bool,
+        achievementTimeMs: Double?
+    ) -> Double? {
+        guard
+            let diffFromStart = JstAchievementDate.diffDays(from: startDate, to: date),
+            let diffFromExam = JstAchievementDate.diffDays(from: examDate, to: date),
+            let dateStart = JstAchievementDate.startOfDayMs(date)
+        else { return nil }
+        guard diffFromStart >= 0, diffFromExam < 0 else { return nil }
+
+        let fixedAt = dateStart + (missedNotificationBaseMinutes - Double(minDailyMinutes)) * msPerMinute
+        guard nowMs <= fixedAt else { return nil }
+        guard !alreadyMet else { return nil }
+        if let achievementTimeMs, achievementTimeMs <= fixedAt { return nil }
+        return fixedAt
+    }
+}
+
+/// 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
+/// 「9-1 の詳しい仕様」)。アプリ(JS。achievementNotificationSync.ts の syncAchievementNotifications)が
+/// 開始・停止・アプリを開いたとき・設定や最低勉強時間を変えたときに App Group に 1 件だけ置く(上書き)。
+/// ログアウト・アカウント削除・目標の変更では消す(StudySyncModule.clearAchievementNotificationState)
+struct StudySyncAchievementNotificationState: Codable, Equatable {
+    /// 計測を始める時点までの、今日(日本時間)の勉強時間の合計(分)
+    let todaySoFarMinutes: Int
+    /// 1日の最低勉強時間(分)
+    let minDailyMinutes: Int
+    /// 今日を除く、それまでの連続の日数(今日に届けば +1 した値が「連続の日数」になる)
+    let streakDaysExcludingToday: Int
+    /// 「達成・未達成のお知らせ」設定(users/{uid}.achievementNoticeEnabled)
+    let noticeEnabled: Bool
+    /// 通知の許可があるか(isNotificationPermissionGranted と同じ判定)
+    let notificationPermissionGranted: Bool
+    /// 判定する日の範囲(目標の開始日。'YYYY-MM-DD')
+    let startDate: String
+    /// 判定する日の範囲(試験日。この日は判定しない。'YYYY-MM-DD')
+    let examDate: String
+    /// この値をアプリが書いた時点の日本時間の日付キー('YYYY-MM-DD')。todaySoFarMinutes・
+    /// streakDaysExcludingToday がどの日のものかを表す。
+    ///
+    /// レビュー差し戻し(9-1d): この値が無いと、アプリを長時間開かないまま別の日にロック画面
+    /// コントロールで計測を始めたとき、古い日の todaySoFarMinutes・streakDaysExcludingToday を
+    /// 今日のものとして扱ってしまい、誤った達成の通知を予約し・今日の未達成の通知を誤って
+    /// 取り消すおそれがあった(例: 12-15 に書かれた値のまま 12-17 にロック画面から開始)。
+    /// StudySyncAchievementNotificationHandler は、この値が「今日」と一致するときだけ使う
+    let writtenForDate: String
+}
+
+extension StudySyncAchievementNotificationState {
+    /// JS から受け取った辞書を検査し、妥当な値なら作る(StudySyncActiveSession.init?(dictionary:) と
+    /// 同じ考え方。JS の数値は Double で届くため、整数値であることも確かめてから Int にする)
+    init?(dictionary: [String: Any]) {
+        func nonNegativeInt(_ raw: Any?) -> Int? {
+            guard let value = raw as? Double, value.isFinite, value >= 0, value == value.rounded()
+            else { return nil }
+            return Int(value)
+        }
+        guard
+            let todaySoFarMinutes = nonNegativeInt(dictionary["todaySoFarMinutes"]),
+            let minDailyMinutes = nonNegativeInt(dictionary["minDailyMinutes"]),
+            let streakDaysExcludingToday = nonNegativeInt(dictionary["streakDaysExcludingToday"]),
+            let noticeEnabled = dictionary["noticeEnabled"] as? Bool,
+            let notificationPermissionGranted = dictionary["notificationPermissionGranted"] as? Bool,
+            let startDate = dictionary["startDate"] as? String, JstAchievementDate.isValidDateKey(startDate),
+            let examDate = dictionary["examDate"] as? String, JstAchievementDate.isValidDateKey(examDate),
+            let writtenForDate = dictionary["writtenForDate"] as? String,
+            JstAchievementDate.isValidDateKey(writtenForDate)
+        else {
+            return nil
+        }
+        self.todaySoFarMinutes = todaySoFarMinutes
+        self.minDailyMinutes = minDailyMinutes
+        self.streakDaysExcludingToday = streakDaysExcludingToday
+        self.noticeEnabled = noticeEnabled
+        self.notificationPermissionGranted = notificationPermissionGranted
+        self.startDate = startDate
+        self.examDate = examDate
+        self.writtenForDate = writtenForDate
+    }
+}
+
+extension StudySyncSharedState {
+    private static let achievementNotificationStateKey = "studySync.achievementNotificationState.v1"
+
+    /// 達成・未達成の通知をロック画面コントロールから予約するために必要な値を読む。無ければ nil
+    static func achievementNotificationState() -> StudySyncAchievementNotificationState? {
+        guard let data = defaults?.data(forKey: achievementNotificationStateKey) else { return nil }
+        return try? JSONDecoder().decode(StudySyncAchievementNotificationState.self, from: data)
+    }
+
+    /// 新値の書き込みだけを明示 uid に帰属させる(setLastLockscreenStop(_:uid:) と同じ形)
+    @discardableResult
+    static func setAchievementNotificationState(
+        _ state: StudySyncAchievementNotificationState, uid: String
+    ) -> Bool {
+        guard !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let data = try? JSONEncoder().encode(state)
+        else { return false }
+        do {
+            try StudySyncAccountData.invalidateOwnerReceipt(field: .achievementNotificationState)
+            defaults?.set(data, forKey: achievementNotificationStateKey)
+            try StudySyncAccountData.recordOwnerReceipt(
+                field: .achievementNotificationState, uid: uid, value: data
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 達成・未達成の通知の予約に使う値を消す(receipt の無効化は呼び出し側=
+    /// StudySyncModule.clearAchievementNotificationState の役目。clearLastLockscreenStop と同じ形)
+    static func clearAchievementNotificationState() {
+        defaults?.removeObject(forKey: achievementNotificationStateKey)
+    }
+}
+
+/// ロック画面コントロールから計測を開始・停止したときの、達成の通知の予約・取り消し(9-1d。
+/// requirements 11「9-1 の詳しい仕様」)。JS 側(src/features/timer/achievementNotificationScheduler.ts の
+/// ACHIEVEMENT_NOTIFICATION_IDENTIFIER)とまったく同じ識別子を使う(どちらから予約しても同じ通知として
+/// 扱われ、後から予約し直すと置き換わる)
+enum StudySyncAchievementStreakNotification {
+    static let identifier = "achievement-streak-notification"
+
+    static func schedule(atMs: Double, nowMs: Double, streakDays: Int) async {
+        let content = UNMutableNotificationContent()
+        let built = AchievementNotificationCore.buildAchievementStreakNotification(streakDays: streakDays)
+        content.title = built.title
+        content.body = built.body
+        let seconds = max((atMs - nowMs) / 1000, 1)
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    static func cancel() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+}
+
+/// 未達成の通知(9-1d はロック画面から始めた/止めたときの「今日」の分だけを扱う。それ以外の日を
+/// 含む30日分の予約し直しは JS 側(9-1c。アプリを開いたとき等)の役目のまま)。JS 側の
+/// MISSED_NOTIFICATION_IDENTIFIER_PREFIX とまったく同じ識別子を使う
+enum StudySyncMissedStudyNotification {
+    private static let identifierPrefix = "missed-study-notification-"
+
+    static func identifier(forDate date: String) -> String {
+        "\(identifierPrefix)\(date)"
+    }
+
+    static func schedule(date: String, atMs: Double, nowMs: Double, minDailyMinutes: Int) async {
+        let content = UNMutableNotificationContent()
+        let built = AchievementNotificationCore.buildMissedStudyNotification(minDailyMinutes: minDailyMinutes)
+        content.title = built.title
+        content.body = built.body
+        let seconds = max((atMs - nowMs) / 1000, 1)
+        let request = UNNotificationRequest(
+            identifier: identifier(forDate: date),
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    static func cancel(date: String) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [identifier(forDate: date)]
+        )
+    }
+}
+
+/// ロック画面コントロールで計測を開始・停止したとき(targets/_shared/StudyLiveActivityIntent.swift の
+/// StartStudyIntent・StopStudyIntent)に、達成・未達成の通知を予約・取り消しする(9-1d。requirements 11
+/// 「9-1 の詳しい仕様」)。
+///
+/// 各関数の readState・writeState・schedule*・cancel* は XCTest からの差し替え用(既定値は本番の実装。
+/// App Group(StudySyncSharedState)・UNUserNotificationCenter に実際に触れる)。
+/// native-tests/gokaku-shared-tests の AchievementNotificationHandlerTests がこの差し替えを使い、
+/// 本物の App Group・通知センターに触れずに判断ロジック(古い値の扱い・書き戻し)を確かめる
+enum StudySyncAchievementNotificationHandler {
+    /// 計測を開始したとき。アプリが App Group に書いておいた値
+    /// (StudySyncSharedState.achievementNotificationState)が無い・設定が OFF・通知の許可が無ければ
+    /// 何もしない。
+    ///
+    /// レビュー差し戻し(9-1d): 書かれた値の日付(writtenForDate)が今日(日本時間)と違えば、
+    /// 古い値として安全側に倒す(達成の通知を予約しない。今日の未達成の通知の取り消しも行わない
+    /// =アプリが予約した分をそのまま残す)
+    static func handleMeasurementStart(
+        startedAt: Date,
+        readState: () -> StudySyncAchievementNotificationState? = StudySyncSharedState.achievementNotificationState,
+        scheduleAchievement: (Double, Double, Int) async -> Void = StudySyncAchievementStreakNotification.schedule,
+        cancelAchievement: () -> Void = StudySyncAchievementStreakNotification.cancel,
+        cancelMissed: (String) -> Void = StudySyncMissedStudyNotification.cancel
+    ) async {
+        guard let state = readState(), state.noticeEnabled, state.notificationPermissionGranted else { return }
+
+        let startedAtMs = startedAt.timeIntervalSince1970 * 1000
+        let today = JstAchievementDate.dateKey(fromEpochMs: startedAtMs)
+        guard state.writtenForDate == today else {
+            // 古い値(別の日にアプリが書いた値)。何もしない(達成の通知を予約しない・
+            // 今日の未達成の通知の取り消し/予約し直しも行わない)
+            return
+        }
+
+        let achievementTime = AchievementNotificationCore.calculateAchievementNotificationTime(
+            sessionStartAtMs: startedAtMs,
+            todaySoFarMinutes: state.todaySoFarMinutes,
+            minDailyMinutes: state.minDailyMinutes
+        )
+        guard let achievementTime else {
+            cancelAchievement()
+            return
+        }
+
+        let streakDays = state.streakDaysExcludingToday + 1
+        if AchievementNotificationCore.shouldSendAchievementStreakNotification(streakDays: streakDays) {
+            await scheduleAchievement(achievementTime, startedAtMs, streakDays)
+        } else {
+            cancelAchievement()
+        }
+
+        // 今日の未達成の通知(JS が9-1cで予約済み)は、達成がその時刻より前に届くなら取り消す
+        // (requirements 11「届く時刻がその通知の時刻より前なら、取り消す」)
+        let missedTime = AchievementNotificationCore.calculateMissedNotificationTime(
+            date: today, startDate: state.startDate, examDate: state.examDate,
+            minDailyMinutes: state.minDailyMinutes, nowMs: startedAtMs,
+            alreadyMet: false, achievementTimeMs: achievementTime
+        )
+        if missedTime == nil {
+            cancelMissed(today)
+        }
+    }
+
+    /// 計測を停止したとき。達成の通知は常に取り消す。
+    ///
+    /// レビュー差し戻し(9-1d): 書かれた値の日付(writtenForDate)が今日(日本時間)と違えば、
+    /// 古い値として安全側に倒す(今日の未達成の通知の取り消し・予約し直しを行わない。
+    /// todaySoFarMinutes の書き戻しも行わない=どの日の合計か分からないため)。
+    /// 日付が同じなら、この計測した分(sessionStartAt 〜 stoppedAt)を todaySoFarMinutes に足して
+    /// App Group に書き戻す(同じ日にもう一度ロック画面から始めたとき、合計が正しくなるように)。
+    /// その上で、今日まだ最低勉強時間に届いていなければ今日の未達成の通知を予約し直す
+    /// (時刻を過ぎていなければ)
+    static func handleMeasurementStop(
+        uid: String,
+        sessionStartAt: Date,
+        stoppedAt: Date,
+        readState: () -> StudySyncAchievementNotificationState? = StudySyncSharedState.achievementNotificationState,
+        writeState: (StudySyncAchievementNotificationState, String) -> Void = { state, uid in
+            _ = StudySyncSharedState.setAchievementNotificationState(state, uid: uid)
+        },
+        cancelAchievement: () -> Void = StudySyncAchievementStreakNotification.cancel,
+        scheduleMissed: (String, Double, Double, Int) async -> Void = StudySyncMissedStudyNotification.schedule
+    ) async {
+        cancelAchievement()
+
+        guard let state = readState(), state.noticeEnabled, state.notificationPermissionGranted else { return }
+
+        let stoppedAtMs = stoppedAt.timeIntervalSince1970 * 1000
+        let today = JstAchievementDate.dateKey(fromEpochMs: stoppedAtMs)
+        guard state.writtenForDate == today else {
+            // 古い値。書き戻し・今日の未達成の通知の取り消し・予約し直しのどれも行わない
+            return
+        }
+
+        let sessionMinutes = max(
+            Int((stoppedAtMs - sessionStartAt.timeIntervalSince1970 * 1000) / AchievementNotificationCore.msPerMinute),
+            0
+        )
+        let newTodayTotal = state.todaySoFarMinutes + sessionMinutes
+
+        writeState(
+            StudySyncAchievementNotificationState(
+                todaySoFarMinutes: newTodayTotal,
+                minDailyMinutes: state.minDailyMinutes,
+                streakDaysExcludingToday: state.streakDaysExcludingToday,
+                noticeEnabled: state.noticeEnabled,
+                notificationPermissionGranted: state.notificationPermissionGranted,
+                startDate: state.startDate,
+                examDate: state.examDate,
+                writtenForDate: state.writtenForDate
+            ),
+            uid
+        )
+
+        guard newTodayTotal < state.minDailyMinutes else { return }
+
+        guard let missedTime = AchievementNotificationCore.calculateMissedNotificationTime(
+            date: today, startDate: state.startDate, examDate: state.examDate,
+            minDailyMinutes: state.minDailyMinutes, nowMs: stoppedAtMs,
+            alreadyMet: false, achievementTimeMs: nil
+        ) else { return }
+
+        await scheduleMissed(today, missedTime, stoppedAtMs, state.minDailyMinutes)
+    }
+}

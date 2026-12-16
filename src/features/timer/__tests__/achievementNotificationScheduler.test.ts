@@ -1,7 +1,8 @@
 /**
  * achievementNotificationScheduler(9-1c。requirements 11「9-1 の詳しい仕様」)のユニットテスト。
  * expo-notifications は jest.setup.ts でモックする。識別子で予約・取り消しすること、
- * cancelAllAchievementAndMissedNotifications が識別子で正しく絞り込むことを確かめる
+ * cancelAllAchievementAndMissedNotifications が識別子で正しく絞り込むこと・App Group に書いた値
+ * (9-1d)も一緒に消すことを確かめる
  */
 import * as Notifications from 'expo-notifications';
 
@@ -15,7 +16,16 @@ import {
   scheduleAchievementStreakNotification,
   scheduleMissedStudyNotification,
 } from '@/features/timer/achievementNotificationScheduler';
+import { clearAchievementNotificationNativeState } from '../achievementNotificationNativeState';
 
+// jest.mock は import より前に hoist されるが、import が hoist で先に require される
+// achievementNotificationScheduler.ts からこのモジュールが読み込まれる前に factory が実行される
+// 必要があるため、外側の const を参照せずファクトリ内で jest.fn() を作る(hoist の順序問題を避ける)
+jest.mock('../achievementNotificationNativeState', () => ({
+  clearAchievementNotificationNativeState: jest.fn(),
+}));
+
+const mockClearAchievementNotificationNativeState = jest.mocked(clearAchievementNotificationNativeState);
 const mockSchedule = jest.mocked(Notifications.scheduleNotificationAsync);
 const mockCancel = jest.mocked(Notifications.cancelScheduledNotificationAsync);
 const mockGetAll = jest.mocked(Notifications.getAllScheduledNotificationsAsync);
@@ -24,6 +34,7 @@ beforeEach(() => {
   mockSchedule.mockClear();
   mockCancel.mockClear();
   mockGetAll.mockClear();
+  mockClearAchievementNotificationNativeState.mockClear();
 });
 
 describe('scheduleAchievementStreakNotification / cancelAchievementStreakNotification', () => {
@@ -87,11 +98,18 @@ describe('cancelAllAchievementAndMissedNotifications', () => {
     expect(mockCancel).toHaveBeenCalledWith(missedNotificationIdentifier('2026-12-20'));
     expect(mockCancel).toHaveBeenCalledWith(missedNotificationIdentifier('2026-12-21'));
     expect(mockCancel).not.toHaveBeenCalledWith('study-check-notification');
+    expect(mockClearAchievementNotificationNativeState).toHaveBeenCalledTimes(1);
   });
 
   it('予約がなければ何も取り消さない', async () => {
     mockGetAll.mockResolvedValue([]);
     await cancelAllAchievementAndMissedNotifications();
     expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('App Group に書いた値(9-1d)も一緒に消す', async () => {
+    mockGetAll.mockResolvedValue([]);
+    await cancelAllAchievementAndMissedNotifications();
+    expect(mockClearAchievementNotificationNativeState).toHaveBeenCalledTimes(1);
   });
 });
