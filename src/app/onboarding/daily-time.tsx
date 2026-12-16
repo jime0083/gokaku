@@ -1,5 +1,11 @@
 import { Picker } from '@react-native-picker/picker';
+import {
+  calculateExamEstimatedHours,
+  formatWithThousandsSeparator,
+  getCertificationEstimate,
+} from '@shared/index';
 import { useRouter } from 'expo-router';
+import LottieView from 'lottie-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -9,11 +15,14 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { StepScreen } from '@/components/StepScreen';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
+import { OTHER_CERTIFICATION_ID, type OnboardingDraft } from '@/features/onboarding/types';
 import { validateDailyMinutes, validateGoalNotLessThanMin } from '@/features/onboarding/validation';
 import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+
+const workFromHomeAnimation = require('../../../assets/lottie/work-from-home.json');
 
 /** 時間の選択肢(0〜16) */
 const HOUR_OPTIONS = Array.from({ length: 17 }, (_, i) => i);
@@ -45,6 +54,80 @@ function formatMinutes(totalMinutes: number): string {
   return `${hours}時間${minutes}分`;
 }
 
+/**
+ * 必要勉強時間の概算の表示内容(9-0e: 概算のページ(estimate.tsx・cert-estimate.tsx)を削除し、
+ * この画面に移した。計算は削除前と同じ shared の関数(calculateExamEstimatedHours・
+ * getCertificationEstimate)をそのまま使う。出典は出さない(mokuhyo.txt 2・requirements 11 の 4)
+ */
+type EstimateDisplay = { kind: 'reached' } | { kind: 'amount'; text: string };
+
+/**
+ * draft から概算の表示内容を決める。「その他」の資格・種類未選択・偏差値が未入力(数値化できない)の
+ * 場合は要素を出さない(null)。受験は目標偏差値 ≤ 現在の偏差値なら「現在の偏差値で目標に届いています」
+ */
+function resolveEstimateDisplay(draft: OnboardingDraft): EstimateDisplay | null {
+  if (draft.type === 'exam') {
+    const currentDeviation = Number(draft.currentDeviationText);
+    const targetDeviation = Number(draft.targetDeviationText);
+    if (!Number.isFinite(currentDeviation) || !Number.isFinite(targetDeviation)) {
+      return null;
+    }
+    let result;
+    try {
+      result = calculateExamEstimatedHours({
+        currentDeviation,
+        targetDeviation,
+        subjectCount: draft.subjectCount,
+      });
+    } catch {
+      return null;
+    }
+    if (result.status === 'not_needed') {
+      return { kind: 'reached' };
+    }
+    return {
+      kind: 'amount',
+      text: `約${formatWithThousandsSeparator(result.lowerHours)}〜${formatWithThousandsSeparator(result.upperHours)}時間`,
+    };
+  }
+  if (draft.type === 'cert' && draft.certId !== null && draft.certId !== OTHER_CERTIFICATION_ID) {
+    let cert;
+    try {
+      cert = getCertificationEstimate(draft.certId);
+    } catch {
+      return null;
+    }
+    if (cert.lowerHours === null) {
+      return { kind: 'amount', text: `約${formatWithThousandsSeparator(cert.upperHours)}時間` };
+    }
+    return {
+      kind: 'amount',
+      text: `約${formatWithThousandsSeparator(cert.lowerHours)}〜${formatWithThousandsSeparator(cert.upperHours)}時間`,
+    };
+  }
+  return null;
+}
+
+/** 灰色の背景の必要勉強時間の要素(入力欄の上に置く。requirements 11「オンボーディングの修正」4) */
+function EstimateCard({ display }: { display: EstimateDisplay }) {
+  return (
+    <Card style={styles.estimateCard}>
+      {display.kind === 'reached' ? (
+        <Text testID="daily-time-estimate-not-needed-text" style={styles.estimateAmount}>
+          現在の偏差値で目標に届いています
+        </Text>
+      ) : (
+        <Text testID="daily-time-estimate-range-text" style={styles.estimateAmount}>
+          {display.text}
+        </Text>
+      )}
+      <Text testID="daily-time-estimate-disclaimer-text" style={styles.estimateDisclaimer}>
+        あくまで目安です
+      </Text>
+    </Card>
+  );
+}
+
 type FieldKey = 'min' | 'goal';
 
 type DailyTimeRowProps = {
@@ -73,7 +156,9 @@ function DailyTimeRow({ label, totalMinutes, onPress, rowTestID, valueTestID }: 
  * 3-4b-3 デザイン適用: StepScreen・Card に置き換え(動きは変えない)。
  * P-014 対応: ドラムロールは常時表示せず、行をタップしたときだけ画面下から表示する(「完了」で確定)。
  * RN の Modal は使わず、StepScreen と同じ画面内の View を重ねて表示する(CLAUDE.md の決まり)。
- * 「次へ」でペース確認画面(3-3)へ進む
+ * 「次へ」でペース確認画面(3-3)へ進む。
+ * 9-0e: 見出しの上に work from home の Lottie アニメーションを置き、入力欄の上に必要勉強時間の
+ * 概算の要素(灰色の背景)を置く(削除した estimate.tsx・cert-estimate.tsx の表示をここに移した)
  */
 export default function DailyTimeScreen() {
   const router = useRouter();
@@ -81,6 +166,8 @@ export default function DailyTimeScreen() {
   const [editing, setEditing] = useState<FieldKey | null>(null);
   const [pendingHour, setPendingHour] = useState(DEFAULT_DISPLAY.hour);
   const [pendingMinute, setPendingMinute] = useState(DEFAULT_DISPLAY.minute);
+
+  const estimateDisplay = resolveEstimateDisplay(draft);
 
   const minError = validateDailyMinutes(draft.minDailyMinutes, '1日の最低勉強時間');
   const goalError = validateDailyMinutes(draft.goalDailyMinutes, '1日の努力目標勉強時間');
@@ -123,13 +210,23 @@ export default function DailyTimeScreen() {
   return (
     <View style={styles.root}>
       <StepScreen
-        title="1日の最低・努力目標勉強時間を入力してください"
+        title="1日の最低目標時間と努力目標時間を入力してください"
         onBack={() => router.replace(resolveOnboardingBackRoute('/onboarding/daily-time', draft))}
         onNext={() => router.push('/onboarding/pace')}
         nextDisabled={!canProceed}
         backTestID="daily-time-back-button"
         nextTestID="daily-time-next-button"
+        headerAnimation={
+          <LottieView
+            testID="daily-time-work-from-home-animation"
+            source={workFromHomeAnimation}
+            autoPlay
+            loop
+            style={styles.lottie}
+          />
+        }
       >
+        {estimateDisplay ? <EstimateCard display={estimateDisplay} /> : null}
         <DailyTimeRow
           label="1日の最低勉強時間"
           totalMinutes={draft.minDailyMinutes}
@@ -195,6 +292,23 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  lottie: {
+    width: 196,
+    height: 110,
+  },
+  estimateCard: {
+    marginTop: spacing.lg,
+  },
+  estimateAmount: {
+    fontSize: typography.heading.fontSize,
+    fontWeight: 'bold',
+    color: colors.primary,
+  },
+  estimateDisclaimer: {
+    marginTop: spacing.sm,
+    fontSize: typography.caption.fontSize,
+    color: colors.textSecondary,
   },
   row: {
     marginTop: spacing.lg,

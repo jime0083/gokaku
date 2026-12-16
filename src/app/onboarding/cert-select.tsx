@@ -75,9 +75,11 @@ function CertRow({ cert, onPress }: CertRowProps) {
 /**
  * オンボーディング 2歩目(資格ルート): 目標資格の選択(requirements 4-3)。
  *
- * - 資格をタップするとすぐ概算画面(cert-estimate)へ進む(「次へ」ボタンなし。StepScreen の showNext=false)
+ * - 資格をタップするとすぐ目標時間・試験日の画面(target)へ進む(「次へ」ボタンなし。
+ *   StepScreen の showNext=false。9-0e: 必要勉強時間の概算のページ(cert-estimate)を削除したため、
+ *   概算の表示は target の前の daily-time の画面に移した)
  * - 「その他」をタップすると同じ画面内で資格名の入力欄に切り替わる(draft.certId で状態を持つため、
- *   アプリを閉じても入力欄のまま再開できる)。入力後「次へ」で目標時間・試験日の画面へ進む(概算はスキップ)
+ *   アプリを閉じても入力欄のまま再開できる)。入力後「次へ」で目標時間・試験日の画面へ進む(概算はもともとない)
  * - 一覧は28件のみで FlatList の仮想化が要るほどの件数ではなく、FlatList を StepScreen の
  *   ScrollView に入れ子にすると RN の「ScrollView 内の VirtualizedList」警告とスクロール不具合が
  *   起きるため、StepScreen の ScrollView に直接並べる(iPhone SE でも最後の「その他」までスクロールで届く)
@@ -97,7 +99,7 @@ export default function CertSelectScreen() {
 
   const handleSelectCert = (certId: string) => {
     updateDraft({ certId, certOtherName: '' });
-    router.push('/onboarding/cert-estimate');
+    router.push('/onboarding/target');
   };
 
   const handleSelectOther = () => {

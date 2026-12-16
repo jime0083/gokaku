@@ -78,12 +78,7 @@ tags:
     id: "deviation-next-button"
 
 # 3. 目標勉強時間: 範囲外(30000。範囲は1〜20,000)はエラー
-- extendedWaitUntil:
-    visible:
-      id: "estimate-next-button"
-    timeout: 8000
-- tapOn:
-    id: "estimate-next-button"
+# (9-0e: 必要勉強時間の概算の専用ページを削除したため、偏差値の「次へ」ですぐこの画面へ進む)
 - extendedWaitUntil:
     visible:
       id: "target-hours-input"

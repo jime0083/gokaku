@@ -5,12 +5,14 @@ import { renderApp } from '@/test-utils/renderApp';
 
 /**
  * problem P-195 の回帰テスト: 戻って概算の決め手(受験: 偏差値・科目数、資格: 選んだ資格)を変え、
- * 概算の画面(estimate.tsx・cert-estimate.tsx)を一度も表示せずにアプリを終了して再開しても、
+ * 目標入力画面(target)を一度も表示せずにアプリを終了して再開しても、
  * requirements 4-2 の 5 のとおり「書き換えていなければ新しい上限に置き換える」ことを確かめる。
  *
  * 3-E2E-4c の修正: 目標勉強時間の自動入れ直しを、概算の画面の表示(useFocusEffect)ではなく、
  * 決め手を更新する瞬間(OnboardingDraftContext.updateDraft の中の resolveAutoFillPatchForUpdate)
  * で行うようにしたため、概算の画面を一度も開かなくても決め手が変わった時点で判定・端末保存される。
+ * 9-0e: 概算の専用ページ(estimate.tsx・cert-estimate.tsx)を削除し、1日の時間の画面の入力欄の
+ * 上に表示を移したため、この確認は目標入力画面(target)を経由せずに決め手を変える形になる。
  *
  * 「アプリの終了・再開」は、src/test-utils/renderApp.ts の renderApp を使って本物の RootLayout を
  * 一度 cleanup() で完全にアンマウントし、もう一度 renderApp('/') で描画し直す(AsyncStorage は
@@ -63,22 +65,18 @@ async function startExamAndReachTargetHours(): Promise<void> {
   await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
   await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-  await waitFor(() => screen.getByTestId('estimate-range-text'));
-  await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
+  // 9-0e: 概算のページを削除したため、偏差値の「次へ」ですぐ目標時間・試験日の画面へ進む
   await waitFor(() => screen.getByTestId('target-hours-input'));
   expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 }
 
-/** 目標時間の画面から、概算の画面を2回「戻る」で経由して偏差値画面まで戻る */
+/** 目標時間の画面から「戻る」で偏差値画面まで戻る(9-0e: 概算のページを削除したため1回で戻れる) */
 async function backToDeviationFromTargetHours(): Promise<void> {
   await fireEvent.press(screen.getByTestId('target-back-button'));
-  await waitFor(() => screen.getByTestId('estimate-range-text'));
-  await fireEvent.press(screen.getByTestId('estimate-back-button'));
   await waitFor(() => screen.getByTestId('target-deviation-input'));
 }
 
-describe('決め手を変えて概算の画面を通らずに終了・再開(受験ルート。problem P-195)', () => {
+describe('決め手を変えて目標入力画面を通らずに終了・再開(受験ルート。problem P-195。9-0e)', () => {
   afterEach(async () => {
     await cleanup();
     await AsyncStorage.clear();
@@ -88,7 +86,7 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(受
     await startExamAndReachTargetHours();
     await backToDeviationFromTargetHours();
 
-    // 偏差値を変える(60.0 → 70.0)。概算の画面には一度も進まずアプリを終了する
+    // 偏差値を変える(60.0 → 70.0)。目標入力画面には一度も進まずアプリを終了する
     await fireEvent.changeText(screen.getByTestId('target-deviation-input'), '70.0');
 
     await restartApp();
@@ -103,7 +101,7 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(受
     await startExamAndReachTargetHours();
     await backToDeviationFromTargetHours();
 
-    // 科目数を増やす(3→4)。概算の画面には一度も進まずアプリを終了する
+    // 科目数を増やす(3→4)。目標入力画面には一度も進まずアプリを終了する
     await fireEvent.press(screen.getByTestId('subject-count-increment-button'));
 
     await restartApp();
@@ -130,7 +128,7 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(受
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1234');
   });
 
-  it('欄を空にしてから偏差値を変えて終了・再開しても、空欄のまま(概算の画面を見ても書き換わらない)', async () => {
+  it('欄を空にしてから偏差値を変えて終了・再開しても、空欄のまま(書き換えた扱い)', async () => {
     await startExamAndReachTargetHours();
 
     await fireEvent.changeText(screen.getByTestId('target-hours-input'), '');
@@ -142,24 +140,20 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(受
     await restartApp();
     await pressStart();
 
-    // 目標勉強時間が空欄のため、再開先は概算の画面(resolveOnboardingResumeRoute)。
-    // 新しい偏差値(70.0)の概算が表示されるが、目標勉強時間への書き込みは起きない
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    expect(screen.getByTestId('estimate-range-text').props.children.join('')).toBe('約2,430〜4,050時間');
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
+    // 目標勉強時間が空欄(書き換えた扱い)のため、再開先は目標入力画面のまま。
+    // 新しい偏差値(70.0)でも目標勉強時間への自動入力は起きない
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
   });
 });
 
-describe('決め手を変えて概算の画面を通らずに終了・再開(資格ルート。problem P-195)', () => {
+describe('決め手を変えて目標入力画面を通らずに終了・再開(資格ルート。problem P-195。9-0e)', () => {
   afterEach(async () => {
     await cleanup();
     await AsyncStorage.clear();
   });
 
-  it('資格を選び直した直後(概算の画面を待たずに)終了・再開しても、新しい概算の上限になる', async () => {
+  it('資格を選び直した直後(目標入力画面を待たずに)終了・再開しても、新しい概算の上限になる', async () => {
     await renderApp('/');
     await pressStart();
 
@@ -169,19 +163,13 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(資
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('100');
 
     // 戻って別の資格を選び直す
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
-
     await waitFor(() => screen.getByTestId('cert-search-input'));
-    // 資格を選ぶとすぐに概算の画面へ push されるが、その概算の画面を待たずにアプリを終了する
+    // 資格を選ぶとすぐに目標入力画面へ push されるが、その画面を待たずにアプリを終了する
     await fireEvent.press(screen.getByTestId('cert-row-bookkeeping-2'));
 
     await restartApp();
@@ -191,7 +179,7 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(資
     expect(screen.getByTestId('target-hours-input').props.value).toBe('500');
   });
 
-  it('資格から「その他」に変えて(概算の画面がそもそもない)終了・再開しても、空欄のまま', async () => {
+  it('資格から「その他」に変えて(概算がそもそもない)終了・再開しても、空欄のまま', async () => {
     await renderApp('/');
     await pressStart();
 
@@ -201,22 +189,16 @@ describe('決め手を変えて概算の画面を通らずに終了・再開(資
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('100');
 
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
-
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-other'));
 
     await waitFor(() => screen.getByTestId('cert-other-name-input'));
     await fireEvent.changeText(screen.getByTestId('cert-other-name-input'), '〇〇検定');
-    // 「その他」には概算の画面そのものがない。資格名を入れただけでアプリを終了する(「次へ」は押さない)
+    // 「その他」には概算がそもそもない。資格名を入れただけでアプリを終了する(「次へ」は押さない)
 
     await restartApp();
     await pressStart();

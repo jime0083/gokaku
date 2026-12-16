@@ -108,7 +108,7 @@ describe('CertSelectScreen(オンボーディング 2歩目・資格ルート。
       latest = text;
     });
     await fireEvent.press(screen.getByTestId('cert-row-generative-ai-passport'));
-    expect(mockPush).toHaveBeenCalledWith('/onboarding/cert-estimate');
+    expect(mockPush).toHaveBeenCalledWith('/onboarding/target');
     expect(latest).toBe('30');
   });
 
@@ -118,7 +118,7 @@ describe('CertSelectScreen(オンボーディング 2歩目・資格ルート。
       latest = text;
     });
     await fireEvent.press(screen.getByTestId('cert-row-information-security-management'));
-    expect(mockPush).toHaveBeenCalledWith('/onboarding/cert-estimate');
+    expect(mockPush).toHaveBeenCalledWith('/onboarding/target');
     expect(latest).toBe('150');
   });
 
@@ -147,11 +147,12 @@ describe('CertSelectScreen(オンボーディング 2歩目・資格ルート。
     expect(screen.getByTestId('cert-row-other')).toBeOnTheScreen();
   });
 
-  it('資格をタップするとすぐ概算画面へ進む(「次へ」ボタンなし)', async () => {
+  it('資格をタップするとすぐ目標時間・試験日の画面へ進む(「次へ」ボタンなし。' +
+    '9-0e: 概算のページを削除)', async () => {
     await renderScreen();
     expect(screen.queryByTestId('cert-select-next-button')).toBeNull();
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
-    expect(mockPush).toHaveBeenCalledWith('/onboarding/cert-estimate');
+    expect(mockPush).toHaveBeenCalledWith('/onboarding/target');
   });
 
   it('「その他」をタップすると資格名の入力欄が出て、未入力は次へが押せない', async () => {
@@ -171,7 +172,7 @@ describe('CertSelectScreen(オンボーディング 2歩目・資格ルート。
     expect(screen.getByTestId('cert-select-next-button')).toBeDisabled();
   });
 
-  it('「その他」で有効な資格名を入力すると次へが押せて、目標時間・試験日の画面へ進む(概算はスキップ)', async () => {
+  it('「その他」で有効な資格名を入力すると次へが押せて、目標時間・試験日の画面へ進む(概算はもともとない)', async () => {
     await renderScreen();
     await fireEvent.press(screen.getByTestId('cert-row-other'));
     await waitFor(() => screen.getByTestId('cert-other-name-input'));

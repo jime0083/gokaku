@@ -1,5 +1,4 @@
 import {
-  isDeviationAlreadyReached,
   validateCertOtherName,
   validateDailyMinutes,
   validateDeviation,
@@ -15,9 +14,7 @@ export type OnboardingRoute =
   | '/onboarding'
   | '/onboarding/university'
   | '/onboarding/deviation'
-  | '/onboarding/estimate'
   | '/onboarding/cert-select'
-  | '/onboarding/cert-estimate'
   | '/onboarding/target'
   | '/onboarding/daily-time'
   | '/onboarding/pace';
@@ -26,30 +23,24 @@ export type OnboardingRoute =
  * 受験ルートの画面の並び順(「戻る」の行き先をここから決める。requirements 4-1, problem P-015)。
  * アプリ再起動後に途中の画面から再開した場合、入れ子の Stack にはその画面しか履歴がなく、
  * ナビゲーション側の「戻る」(router.back())だけでは正しい前の画面に戻れない。
- * そのため各画面の「戻る」は、実際の遷移履歴ではなくこの並び順から行き先を決める
+ * そのため各画面の「戻る」は、実際の遷移履歴ではなくこの並び順から行き先を決める。
+ * 9-0e: 必要勉強時間の概算のページ(estimate)を削除したため、deviation の次は target
  */
 const EXAM_ROUTE_ORDER: readonly OnboardingRoute[] = [
   '/onboarding',
   '/onboarding/university',
   '/onboarding/deviation',
-  '/onboarding/estimate',
   '/onboarding/target',
   '/onboarding/daily-time',
   '/onboarding/pace',
 ];
 
-/** 資格ルートの画面の並び順(一覧から選択した場合。requirements 4-3) */
+/**
+ * 資格ルートの画面の並び順(requirements 4-3)。9-0e: 必要勉強時間の概算のページ(cert-estimate)を
+ * 削除したため、cert-select の次は target(一覧から選んだ場合・「その他」の場合のどちらも同じ順になり、
+ * 以前あった CERT_OTHER_ROUTE_ORDER との差はなくなった)
+ */
 const CERT_ROUTE_ORDER: readonly OnboardingRoute[] = [
-  '/onboarding',
-  '/onboarding/cert-select',
-  '/onboarding/cert-estimate',
-  '/onboarding/target',
-  '/onboarding/daily-time',
-  '/onboarding/pace',
-];
-
-/** 資格ルートの画面の並び順(「その他」を選択した場合。概算画面を飛ばす。requirements 4-3) */
-const CERT_OTHER_ROUTE_ORDER: readonly OnboardingRoute[] = [
   '/onboarding',
   '/onboarding/cert-select',
   '/onboarding/target',
@@ -59,27 +50,22 @@ const CERT_OTHER_ROUTE_ORDER: readonly OnboardingRoute[] = [
 
 /**
  * 「戻る」の行き先の判定に使うステップ順の配列を、現在の画面と draft から選ぶ。
- * university・deviation・estimate は受験ルートにしかない画面、cert-select・cert-estimate は
- * 資格ルートにしかない画面のため、画面自体から一意に決まる。target・daily-time(と最初のステップの
- * /onboarding)は両ルート共通の画面のため、draft.type(資格ルートはさらに certId が
- * OTHER_CERTIFICATION_ID か)で決める
+ * university・deviation は受験ルートにしかない画面、cert-select は資格ルートにしかない画面のため、
+ * 画面自体から一意に決まる。target・daily-time(と最初のステップの /onboarding)は両ルート共通の画面のため、
+ * draft.type で決める
  */
 function resolveRouteOrder(
   current: OnboardingRoute,
   draft: OnboardingDraft,
 ): readonly OnboardingRoute[] {
-  if (
-    current === '/onboarding/university' ||
-    current === '/onboarding/deviation' ||
-    current === '/onboarding/estimate'
-  ) {
+  if (current === '/onboarding/university' || current === '/onboarding/deviation') {
     return EXAM_ROUTE_ORDER;
   }
-  if (current === '/onboarding/cert-select' || current === '/onboarding/cert-estimate') {
-    return draft.certId === OTHER_CERTIFICATION_ID ? CERT_OTHER_ROUTE_ORDER : CERT_ROUTE_ORDER;
+  if (current === '/onboarding/cert-select') {
+    return CERT_ROUTE_ORDER;
   }
   if (draft.type === 'cert') {
-    return draft.certId === OTHER_CERTIFICATION_ID ? CERT_OTHER_ROUTE_ORDER : CERT_ROUTE_ORDER;
+    return CERT_ROUTE_ORDER;
   }
   return EXAM_ROUTE_ORDER;
 }
@@ -109,18 +95,19 @@ function isDailyTimeComplete(draft: OnboardingDraft): boolean {
   );
 }
 
-/** 資格ルートの再開先を判定する(resolveOnboardingResumeRoute の資格ルート部分。requirements 4-3) */
+/**
+ * 資格ルートの再開先を判定する(resolveOnboardingResumeRoute の資格ルート部分。requirements 4-3)。
+ * 9-0e: 概算のページを削除したため、資格を選んだ時点で目標勉強時間の自動入力が
+ * OnboardingDraftContext.updateDraft の中で即座に反映される(targetHoursAutoFill.ts)。
+ * そのため「概算画面へ」の分岐は無くなり、空欄のままなら次の判定(validateTargetHours)が
+ * 目標入力画面への再開を担う
+ */
 function resolveCertResumeRoute(draft: OnboardingDraft, now: number): OnboardingRoute {
   if (draft.certId === null) {
     return '/onboarding/cert-select';
   }
-  if (draft.certId === OTHER_CERTIFICATION_ID) {
-    if (validateCertOtherName(draft.certOtherName) !== null) {
-      return '/onboarding/cert-select';
-    }
-  } else if (draft.targetHoursText.trim().length === 0) {
-    // まだ概算画面の「次へ」を見ていない(目標勉強時間の初期値が決まっていない)ため、概算画面へ
-    return '/onboarding/cert-estimate';
+  if (draft.certId === OTHER_CERTIFICATION_ID && validateCertOtherName(draft.certOtherName) !== null) {
+    return '/onboarding/cert-select';
   }
   if (validateTargetHours(draft.targetHoursText) !== null || validateExamDate(draft.examDate, now) !== null) {
     return '/onboarding/target';
@@ -134,7 +121,10 @@ function resolveCertResumeRoute(draft: OnboardingDraft, now: number): Onboarding
 /**
  * 端末に一時保存された入力から、再開すべき画面を決める(requirements 4-1: 「次に開いたときに同じ画面から続けられる」)。
  * 現在位置そのものは保存しないため、各画面の入力チェック(validation.ts)を使って
- * 「まだ入力が必要な、最初の画面」を順に判定する。now は「今日」の判定に使う(日本時間。requirements 3-1)
+ * 「まだ入力が必要な、最初の画面」を順に判定する。now は「今日」の判定に使う(日本時間。requirements 3-1)。
+ * 9-0e: 概算のページを削除したため、偏差値が確定した時点で目標勉強時間の自動入力が即座に反映される
+ * (targetHoursAutoFill.ts)。そのため「概算画面へ」の分岐は無くなり、空欄のままなら次の判定
+ * (validateTargetHours)が目標入力画面への再開を担う
  */
 export function resolveOnboardingResumeRoute(draft: OnboardingDraft, now: number): OnboardingRoute {
   if (draft.type === 'cert') {
@@ -151,12 +141,6 @@ export function resolveOnboardingResumeRoute(draft: OnboardingDraft, now: number
     validateDeviation(draft.currentDeviationText, '現在の偏差値') === null;
   if (!deviationsOk) {
     return '/onboarding/deviation';
-  }
-  const targetHoursEmpty = draft.targetHoursText.trim().length === 0;
-  const alreadyReached = isDeviationAlreadyReached(draft.currentDeviationText, draft.targetDeviationText);
-  if (targetHoursEmpty && !alreadyReached) {
-    // 概算の上限をまだ見ていない(目標勉強時間の初期値が決まっていない)ため、概算画面へ
-    return '/onboarding/estimate';
   }
   if (validateTargetHours(draft.targetHoursText) !== null || validateExamDate(draft.examDate, now) !== null) {
     return '/onboarding/target';

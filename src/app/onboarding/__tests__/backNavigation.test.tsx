@@ -105,7 +105,8 @@ describe('オンボーディングの「戻る」(資格ルート。renderRouter
     await AsyncStorage.clear();
   });
 
-  it('一覧から選択: 選択画面 → 資格の選択 → 概算(仮画面) → 戻る → 資格の選択に戻る', async () => {
+  it('一覧から選択: 選択画面 → 資格の選択 → 目標時間・試験日 → 戻る → 資格の選択に戻る' +
+    '(9-0e: 概算のページを削除したため、資格を選ぶとすぐ目標時間・試験日の画面へ進む)', async () => {
     await renderOnboardingRouter('/onboarding');
 
     await waitFor(() => screen.getByTestId('route-select-cert-button'));
@@ -114,14 +115,14 @@ describe('オンボーディングの「戻る」(資格ルート。renderRouter
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-name-text'));
-    expect(screen.getByTestId('cert-estimate-name-text')).toHaveTextContent('ITパスポート');
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
+    await waitFor(() => screen.getByTestId('target-hours-input'));
+    expect(screen.getByTestId('target-hours-input').props.value).toBe('100');
+    await fireEvent.press(screen.getByTestId('target-back-button'));
 
     await waitFor(() => screen.getByTestId('cert-search-input'));
   });
 
-  it('「その他」: 資格名を入力して次へ(概算をスキップ)→ 戻る → 資格名の入力が保持されている', async () => {
+  it('「その他」: 資格名を入力して次へ(概算はもともとない)→ 戻る → 資格名の入力が保持されている', async () => {
     await renderOnboardingRouter('/onboarding');
 
     await waitFor(() => screen.getByTestId('route-select-cert-button'));
@@ -144,7 +145,8 @@ describe('オンボーディングの「戻る」(資格ルート。renderRouter
     expect(screen.getByTestId('cert-other-name-input').props.value).toBe('〇〇検定');
   });
 
-  it('再起動後に途中の画面(一覧から選択済み・目標入力画面)から再開した場合も、戻ると概算の仮画面に戻る', async () => {
+  it('再起動後に途中の画面(一覧から選択済み・目標入力画面)から再開した場合も、戻ると資格の選択に戻る' +
+    '(9-0e: 概算のページを削除したため、1つ前のステップは資格の選択)', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'cert',
@@ -157,11 +159,10 @@ describe('オンボーディングの「戻る」(資格ルート。renderRouter
     await waitFor(() => screen.getByTestId('target-back-button'));
     await fireEvent.press(screen.getByTestId('target-back-button'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-name-text'));
-    expect(screen.getByTestId('cert-estimate-name-text')).toHaveTextContent('ITパスポート');
+    await waitFor(() => screen.getByTestId('cert-search-input'));
   });
 
-  it('再起動後に途中の画面(「その他」・1日の時間の画面)から再開した場合も、戻ると目標入力画面に戻る(概算は飛ばす)', async () => {
+  it('再起動後に途中の画面(「その他」・1日の時間の画面)から再開した場合も、戻ると目標入力画面に戻る', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'cert',

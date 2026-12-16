@@ -103,21 +103,9 @@ appId: ${APP_ID}
 - tapOn:
     id: "deviation-next-button"
 
-# 4. 必要勉強時間の概算(4科目 50.0→60.0 = 約1,440〜2,400時間。shared/estimatedHours.ts の計算どおり)
-- extendedWaitUntil:
-    visible:
-      id: "estimate-range-text"
-    timeout: 8000
-- assertVisible:
-    id: "estimate-range-text"
-    text: "約1,440〜2,400時間"
-- assertVisible:
-    id: "estimate-disclaimer-text"
-- takeScreenshot: onboarding_exam_04_estimate
-- tapOn:
-    id: "estimate-next-button"
-
-# 5. 目標勉強時間・試験日(初期値は概算の上限 2400。requirements 4-2)
+# 4. 偏差値の「次へ」ですぐ目標勉強時間・試験日の画面へ進む(9-0e: 必要勉強時間の概算の専用ページを
+#    削除し、表示を1日の時間の画面に移した。requirements 11「オンボーディングの修正」4)。
+#    目標勉強時間の初期値は概算の上限(4科目 50.0→60.0 = 約1,440〜2,400時間の上限2400)
 - extendedWaitUntil:
     visible:
       id: "target-hours-input"
@@ -160,6 +148,12 @@ appId: ${APP_ID}
     visible:
       id: "min-daily-time-row"
     timeout: 8000
+# 必要勉強時間の概算の要素(9-0e: 削除した概算の専用ページの表示をこの画面に移した。出典は出さない)
+- assertVisible:
+    id: "daily-time-estimate-range-text"
+    text: "約1,440〜2,400時間"
+- assertVisible:
+    id: "daily-time-estimate-disclaimer-text"
 - takeScreenshot: onboarding_exam_08_daily_time_before
 - tapOn:
     id: "min-daily-time-row"

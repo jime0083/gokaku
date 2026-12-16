@@ -18,10 +18,12 @@ describe('resolveOnboardingResumeRoute', () => {
     expect(resolveOnboardingResumeRoute(draft({ type: 'cert' }), NOW)).toBe('/onboarding/cert-select');
   });
 
-  it('資格ルートで一覧から選択済み・目標勉強時間が未入力(概算が必要)は概算画面', () => {
+  it('資格ルートで一覧から選択済み・目標勉強時間が未入力・不正は目標入力画面' +
+    '(9-0e: 概算のページを削除したため、資格を選んだ瞬間に自動入力されるのが通常だが、' +
+    '自動入力前・空欄のままの状態も目標入力画面へ進む)', () => {
     expect(
       resolveOnboardingResumeRoute(draft({ type: 'cert', certId: 'it-passport' }), NOW),
-    ).toBe('/onboarding/cert-estimate');
+    ).toBe('/onboarding/target');
   });
 
   it('資格ルートで目標勉強時間・試験日が未入力・不正は目標入力画面', () => {
@@ -53,7 +55,7 @@ describe('resolveOnboardingResumeRoute', () => {
     ).toBe('/onboarding/cert-select');
   });
 
-  it('資格ルート(その他)で資格名が入力済みは概算をスキップして目標入力画面へ', () => {
+  it('資格ルート(その他)で資格名が入力済みは目標入力画面へ', () => {
     expect(
       resolveOnboardingResumeRoute(
         draft({ type: 'cert', certId: OTHER_CERTIFICATION_ID, certOtherName: '〇〇検定' }),
@@ -78,7 +80,7 @@ describe('resolveOnboardingResumeRoute', () => {
     ).toBe('/onboarding/deviation');
   });
 
-  it('目標勉強時間が未入力(概算が必要)は概算画面', () => {
+  it('目標勉強時間が未入力(9-0e: 概算のページを削除したため目標入力画面へ直接進む)', () => {
     expect(
       resolveOnboardingResumeRoute(
         draft({
@@ -89,10 +91,10 @@ describe('resolveOnboardingResumeRoute', () => {
         }),
         NOW,
       ),
-    ).toBe('/onboarding/estimate');
+    ).toBe('/onboarding/target');
   });
 
-  it('目標 ≤ 現在(概算なし)で目標勉強時間が未入力の場合は目標入力画面へ直接進む', () => {
+  it('目標 ≤ 現在(概算なし)で目標勉強時間が未入力の場合も目標入力画面へ進む', () => {
     expect(
       resolveOnboardingResumeRoute(
         draft({
@@ -209,28 +211,26 @@ describe('resolveOnboardingBackRoute(problem P-015: 戻る先をステップの�
     expect(resolveOnboardingBackRoute('/onboarding', draft())).toBe('/');
   });
 
-  it('各ステップの戻り先は1つ前のステップ(ナビゲーション履歴には依存しない。受験ルート)', () => {
+  it('各ステップの戻り先は1つ前のステップ(ナビゲーション履歴には依存しない。受験ルート。' +
+    '9-0e: 概算のページ(estimate)を削除したため、偏差値の次は目標入力画面)', () => {
     const examDraft = draft({ type: 'exam' });
     expect(resolveOnboardingBackRoute('/onboarding/university', examDraft)).toBe('/onboarding');
     expect(resolveOnboardingBackRoute('/onboarding/deviation', examDraft)).toBe('/onboarding/university');
-    expect(resolveOnboardingBackRoute('/onboarding/estimate', examDraft)).toBe('/onboarding/deviation');
-    expect(resolveOnboardingBackRoute('/onboarding/target', examDraft)).toBe('/onboarding/estimate');
+    expect(resolveOnboardingBackRoute('/onboarding/target', examDraft)).toBe('/onboarding/deviation');
     expect(resolveOnboardingBackRoute('/onboarding/daily-time', examDraft)).toBe('/onboarding/target');
     expect(resolveOnboardingBackRoute('/onboarding/pace', examDraft)).toBe('/onboarding/daily-time');
   });
 
-  it('資格ルート(一覧から選択)の戻り先(requirements 4-3)', () => {
+  it('資格ルート(一覧から選択)の戻り先(requirements 4-3。9-0e: 概算のページ(cert-estimate)を削除' +
+    'したため、資格の選択の次は目標入力画面)', () => {
     const certDraft = draft({ type: 'cert', certId: 'it-passport' });
     expect(resolveOnboardingBackRoute('/onboarding/cert-select', certDraft)).toBe('/onboarding');
-    expect(resolveOnboardingBackRoute('/onboarding/cert-estimate', certDraft)).toBe(
-      '/onboarding/cert-select',
-    );
-    expect(resolveOnboardingBackRoute('/onboarding/target', certDraft)).toBe('/onboarding/cert-estimate');
+    expect(resolveOnboardingBackRoute('/onboarding/target', certDraft)).toBe('/onboarding/cert-select');
     expect(resolveOnboardingBackRoute('/onboarding/daily-time', certDraft)).toBe('/onboarding/target');
     expect(resolveOnboardingBackRoute('/onboarding/pace', certDraft)).toBe('/onboarding/daily-time');
   });
 
-  it('資格ルート(その他)は概算画面を飛ばして戻る', () => {
+  it('資格ルート(その他)も一覧から選択した場合と同じ並びで戻る(概算の画面がもともとない)', () => {
     const otherDraft = draft({ type: 'cert', certId: OTHER_CERTIFICATION_ID });
     expect(resolveOnboardingBackRoute('/onboarding/cert-select', otherDraft)).toBe('/onboarding');
     expect(resolveOnboardingBackRoute('/onboarding/target', otherDraft)).toBe('/onboarding/cert-select');

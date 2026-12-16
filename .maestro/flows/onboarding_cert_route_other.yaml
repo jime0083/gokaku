@@ -1,6 +1,8 @@
 # progress.txt 3-2b(3-E2E で追加): 資格ルートの正常系(その他)。
-# 絞り込みで0件 → 「その他」で資格名を入力 → 概算をスキップして目標時間(空欄)・試験日
-# → 1日の時間 → ペース確認まで進めることを確認する。
+# 絞り込みで0件 → 「その他」で資格名を入力 → 目標時間(空欄。概算がない)・試験日
+# → 1日の時間(「その他」は必要勉強時間の概算の要素を出さない)→ ペース確認まで進めることを確認する。
+# 9-0e: 必要勉強時間の概算の専用ページを削除し、表示を1日の時間の画面に移した
+# (requirements 11「オンボーディングの修正」4)。
 # 「OK、登録する」の先(Sign in with Apple・Firebase への登録・課金シート)は Maestro では扱えないため押さない
 # (renderRouter の画面テストで確認済み)。
 appId: ${APP_ID}
@@ -71,8 +73,6 @@ appId: ${APP_ID}
     visible:
       id: "target-hours-input"
     timeout: 8000
-- assertNotVisible:
-    id: "cert-estimate-amount-text"
 - tapOn:
     id: "target-hours-input"
 - inputText: "500"
@@ -100,6 +100,11 @@ appId: ${APP_ID}
     visible:
       id: "min-daily-time-row"
     timeout: 8000
+# 「その他」は必要勉強時間の概算がないため、灰色の要素を出さない(9-0e)
+- assertNotVisible:
+    id: "daily-time-estimate-range-text"
+- assertNotVisible:
+    id: "daily-time-estimate-not-needed-text"
 - tapOn:
     id: "min-daily-time-row"
 - extendedWaitUntil:

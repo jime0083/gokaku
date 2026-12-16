@@ -213,12 +213,19 @@ async function startOnboarding(): Promise<{ result: RenderAppResult }> {
   return { result };
 }
 
-/** 目標時間・試験日の画面から、daily-time の既定値のまま確定してペース確認まで進む */
-async function confirmDailyTimeAndReachPace(): Promise<void> {
+/**
+ * 目標時間・試験日の画面から、daily-time の既定値のまま確定してペース確認まで進む。
+ * expectedEstimateText を渡すと、1日の時間の画面に移った必要勉強時間の概算の要素
+ * (9-0e: 削除した estimate.tsx・cert-estimate.tsx の表示をここに移した)の表示も確かめる
+ */
+async function confirmDailyTimeAndReachPace(expectedEstimateText?: string): Promise<void> {
   await fireEvent.press(screen.getByTestId('exam-date-select-button'));
   await fireEvent.press(screen.getByTestId('target-next-button'));
 
   await waitFor(() => screen.getByTestId('min-daily-time-row'));
+  if (expectedEstimateText !== undefined) {
+    expect(screen.getByTestId('daily-time-estimate-range-text')).toHaveTextContent(expectedEstimateText);
+  }
   await fireEvent.press(screen.getByTestId('min-daily-time-row'));
   await fireEvent.press(screen.getByTestId('daily-time-sheet-done-button'));
   await fireEvent.press(screen.getByTestId('goal-daily-time-row'));
@@ -255,10 +262,8 @@ describe('受験ルート: 初回起動 → オンボーディング → ペー�
     await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    expect(screen.getByTestId('estimate-range-text').props.children.join('')).toBe('約1,080〜1,800時間');
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
+    // 9-0e: 概算のページを削除したため、偏差値の「次へ」ですぐ目標時間・試験日の画面へ進み、
+    // 目標勉強時間の初期値(概算の上限)が即座に入っている
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 
@@ -289,13 +294,10 @@ describe('受験ルート: 初回起動 → オンボーディング → ペー�
     await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 
-    await confirmDailyTimeAndReachPace();
+    await confirmDailyTimeAndReachPace('約1,080〜1,800時間');
     await pressRegisterButton('google');
 
     await waitFor(() => expect(result.getPathname()).toBe('/home'));
@@ -314,14 +316,12 @@ describe('資格ルート(一覧から選ぶ): 初回起動 → オンボーデ�
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    expect(screen.getByTestId('cert-estimate-amount-text')).toHaveTextContent('約100時間');
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
-
+    // 9-0e: 概算のページを削除したため、資格を選ぶとすぐ目標時間・試験日の画面へ進み、
+    // 目標勉強時間の初期値(概算の上限)が即座に入っている
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('100');
 
-    await confirmDailyTimeAndReachPace();
+    await confirmDailyTimeAndReachPace('約100時間');
     expect(screen.getByTestId('pace-target-hours-text').props.children.join('')).toBe(
       '目標勉強時間: 100時間',
     );

@@ -55,13 +55,13 @@ describe('DeviationScreen(オンボーディング 3歩目)', () => {
     expect(screen.getByTestId('deviation-next-button')).toBeDisabled();
   });
 
-  it('有効な入力で次へが押せて、概算画面へ進む', async () => {
+  it('有効な入力で次へが押せて、目標入力画面へ進む(9-0e: 概算のページを削除)', async () => {
     await renderScreen();
     await fireEvent.changeText(screen.getByTestId('target-deviation-input'), '60.0');
     await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
     expect(screen.getByTestId('deviation-next-button')).not.toBeDisabled();
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
-    expect(mockPush).toHaveBeenCalledWith('/onboarding/estimate');
+    expect(mockPush).toHaveBeenCalledWith('/onboarding/target');
   });
 
   it('目標偏差値・現在の偏差値それぞれに「完了」が出て、押すとキーボードを閉じる(problem P-201)', async () => {

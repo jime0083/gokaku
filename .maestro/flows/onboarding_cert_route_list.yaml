@@ -1,6 +1,8 @@
 # progress.txt 3-2b(3-E2E で追加): 資格ルートの正常系(一覧から選ぶ)。
-# 絞り込み → 資格をタップ → 概算(範囲あり・出典・あくまで目安)→ 目標時間(概算の上限が初期値)・試験日
-# → 1日の時間 → ペース確認まで進めることを確認する。
+# 絞り込み → 資格をタップ → 目標時間(概算の上限が初期値)・試験日 → 1日の時間(必要勉強時間の概算の
+# 要素(範囲あり・あくまで目安。出典は出さない)→ ペース確認まで進めることを確認する。
+# 9-0e: 必要勉強時間の概算の専用ページ(cert-estimate)を削除し、表示を1日の時間の画面に移した
+# (requirements 11「オンボーディングの修正」4)。
 # 「OK、登録する」の先(Sign in with Apple・Firebase への登録・課金シート)は Maestro では扱えないため押さない
 # (renderRouter の画面テストで確認済み)。
 appId: ${APP_ID}
@@ -48,26 +50,8 @@ appId: ${APP_ID}
 - tapOn:
     id: "cert-row-bookkeeping-3"
 
-# 2. 資格の概算
-- extendedWaitUntil:
-    visible:
-      id: "cert-estimate-amount-text"
-    timeout: 8000
-- assertVisible:
-    id: "cert-estimate-name-text"
-    text: "日商簿記3級"
-- assertVisible:
-    id: "cert-estimate-amount-text"
-    text: "約50〜100時間"
-- assertVisible:
-    id: "cert-estimate-source-text"
-- assertVisible:
-    id: "cert-estimate-disclaimer-text"
-- takeScreenshot: onboarding_cert_list_02_estimate
-- tapOn:
-    id: "cert-estimate-next-button"
-
-# 3. 目標勉強時間の初期値は概算の上限(requirements 4-3)
+# 2. 資格をタップするとすぐ目標時間・試験日の画面へ進む(9-0e: 概算の専用ページを削除)。
+#    目標勉強時間の初期値は概算の上限(requirements 4-3)
 - extendedWaitUntil:
     visible:
       id: "target-hours-input"
@@ -96,6 +80,13 @@ appId: ${APP_ID}
     visible:
       id: "min-daily-time-row"
     timeout: 8000
+# 必要勉強時間の概算の要素(9-0e: 削除した概算の専用ページの表示をこの画面に移した。出典は出さない)
+- assertVisible:
+    id: "daily-time-estimate-range-text"
+    text: "約50〜100時間"
+- assertVisible:
+    id: "daily-time-estimate-disclaimer-text"
+- takeScreenshot: onboarding_cert_list_02_estimate
 - tapOn:
     id: "min-daily-time-row"
 - extendedWaitUntil:

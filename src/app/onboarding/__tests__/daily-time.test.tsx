@@ -1,7 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { useEffect, useRef } from 'react';
 
-import { OnboardingDraftProvider } from '@/features/onboarding/OnboardingDraftContext';
+import { OnboardingDraftProvider, useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
+import { OTHER_CERTIFICATION_ID } from '@/features/onboarding/types';
+import type { OnboardingDraft } from '@/features/onboarding/types';
 import DailyTimeScreen from '@/app/onboarding/daily-time';
 
 const mockPush = jest.fn();
@@ -13,6 +16,31 @@ async function renderScreen() {
   const result = await render(
     <OnboardingDraftProvider>
       <DailyTimeScreen />
+    </OnboardingDraftProvider>,
+  );
+  await waitFor(() => screen.getByTestId('min-daily-time-row'));
+  return result;
+}
+
+/** 概算の決め手(受験: 偏差値・科目数、資格: certId)を先に設定してから DailyTimeScreen を描画する
+ * (9-0e: 削除した estimate.tsx・cert-estimate.tsx の表示をこの画面に移した分のテスト) */
+function Setup({ patch }: { patch: Partial<OnboardingDraft> }) {
+  const { updateDraft } = useOnboardingDraft();
+  const appliedRef = useRef(false);
+  useEffect(() => {
+    if (!appliedRef.current) {
+      appliedRef.current = true;
+      updateDraft(patch);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <DailyTimeScreen />;
+}
+
+async function renderScreenWithPatch(patch: Partial<OnboardingDraft>) {
+  const result = await render(
+    <OnboardingDraftProvider>
+      <Setup patch={patch} />
     </OnboardingDraftProvider>,
   );
   await waitFor(() => screen.getByTestId('min-daily-time-row'));
@@ -102,5 +130,62 @@ describe('DailyTimeScreen(オンボーディング 6歩目。P-014 対応: タ�
     await fireEvent(screen.getByTestId('min-hour-picker'), 'valueChange', 16);
     await fireEvent(screen.getByTestId('min-hour-picker'), 'valueChange', 0);
     expect(screen.getByTestId('min-minute-picker').props.selectedValue).toBe(10);
+  });
+
+  it('見出しが「1日の最低目標時間と努力目標時間を入力してください」で、work from home のアニメーションを表示する' +
+    '(9-0e requirements 11「オンボーディングの修正」5)', async () => {
+    await renderScreen();
+    expect(screen.getByText('1日の最低目標時間と努力目標時間を入力してください')).toBeOnTheScreen();
+    expect(screen.getByTestId('daily-time-work-from-home-animation')).toBeOnTheScreen();
+  });
+});
+
+describe('DailyTimeScreen の必要勉強時間の概算の要素(9-0e requirements 11「オンボーディングの修正」4。' +
+  '削除した estimate.tsx・cert-estimate.tsx の表示をこの画面の入力欄の上に移した)', () => {
+  afterEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  it('資格(範囲あり・宅地建物取引士): 「約300〜400時間」と「あくまで目安です」を表示し、出典は出さない', async () => {
+    await renderScreenWithPatch({ type: 'cert', certId: 'real-estate-transaction-specialist' });
+    expect(screen.getByTestId('daily-time-estimate-range-text')).toHaveTextContent('約300〜400時間');
+    expect(screen.getByTestId('daily-time-estimate-disclaimer-text')).toHaveTextContent('あくまで目安です');
+    expect(screen.queryByText(/出典/)).toBeNull();
+  });
+
+  it('資格(1つの値・司法書士): 「約3,000時間」を表示する(3桁区切り)', async () => {
+    await renderScreenWithPatch({ type: 'cert', certId: 'judicial-scrivener' });
+    expect(screen.getByTestId('daily-time-estimate-range-text')).toHaveTextContent('約3,000時間');
+  });
+
+  it('資格「その他」の場合は要素を出さない', async () => {
+    await renderScreenWithPatch({ type: 'cert', certId: OTHER_CERTIFICATION_ID });
+    expect(screen.queryByTestId('daily-time-estimate-range-text')).toBeNull();
+    expect(screen.queryByTestId('daily-time-estimate-not-needed-text')).toBeNull();
+    expect(screen.queryByTestId('daily-time-estimate-disclaimer-text')).toBeNull();
+  });
+
+  it('受験(目標 > 現在。3科目 50.0→60.0): 「約1,080〜1,800時間」を表示する', async () => {
+    await renderScreenWithPatch({
+      type: 'exam',
+      targetDeviationText: '60.0',
+      currentDeviationText: '50.0',
+      subjectCount: 3,
+    });
+    expect(screen.getByTestId('daily-time-estimate-range-text')).toHaveTextContent('約1,080〜1,800時間');
+    expect(screen.getByTestId('daily-time-estimate-disclaimer-text')).toHaveTextContent('あくまで目安です');
+  });
+
+  it('受験(目標 ≤ 現在): 「現在の偏差値で目標に届いています」を表示し、概算は出さない', async () => {
+    await renderScreenWithPatch({
+      type: 'exam',
+      targetDeviationText: '50.0',
+      currentDeviationText: '60.0',
+      subjectCount: 3,
+    });
+    expect(screen.getByTestId('daily-time-estimate-not-needed-text')).toHaveTextContent(
+      '現在の偏差値で目標に届いています',
+    );
+    expect(screen.queryByTestId('daily-time-estimate-range-text')).toBeNull();
   });
 });

@@ -88,15 +88,8 @@ appId: ${APP_ID}
 - tapOn:
     id: "deviation-next-button"
 
-# 4. 必要勉強時間の概算
-- extendedWaitUntil:
-    visible:
-      id: "estimate-range-text"
-    timeout: 8000
-- tapOn:
-    id: "estimate-next-button"
-
-# 5. 目標勉強時間(初期値のまま)・試験日
+# 4. 目標勉強時間(初期値のまま)・試験日(9-0e: 必要勉強時間の概算の専用ページを削除したため、
+#    偏差値の「次へ」ですぐこの画面へ進む)
 - extendedWaitUntil:
     visible:
       id: "target-hours-input"
@@ -118,7 +111,7 @@ appId: ${APP_ID}
 - tapOn:
     id: "target-next-button"
 
-# 6. 1日の最低・努力目標勉強時間(行をタップ→下からドラムロール→完了で確定。problem P-014 対応)
+# 5. 1日の最低・努力目標勉強時間(行をタップ→下からドラムロール→完了で確定。problem P-014 対応)
 - extendedWaitUntil:
     visible:
       id: "min-daily-time-row"
@@ -150,7 +143,7 @@ appId: ${APP_ID}
     enabled: true
 - takeScreenshot: register_and_timer_01_daily_time
 
-# 7. ペース確認 →「OK、登録する」(すでにログイン中のため、ログイン方法を選ぶ重なる表示は出ない)
+# 6. ペース確認 →「OK、登録する」(すでにログイン中のため、ログイン方法を選ぶ重なる表示は出ない)
 - tapOn:
     id: "daily-time-next-button"
 - extendedWaitUntil:
@@ -163,7 +156,7 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: "pace-login-google-button"
 
-# 8. 課金画面(未契約のため /paywall へ)。account-action-guard・subscription-guard が
+# 7. 課金画面(未契約のため /paywall へ)。account-action-guard・subscription-guard が
 #    出ない(SubscriptionBoundary・AccountActionBoundary がどちらもこの画面を遮らない)ことも確かめる
 - extendedWaitUntil:
     notVisible:

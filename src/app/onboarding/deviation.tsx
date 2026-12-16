@@ -38,7 +38,7 @@ export default function DeviationScreen() {
 
   const handleNext = () => {
     if (!canProceed) return;
-    router.push('/onboarding/estimate');
+    router.push('/onboarding/target');
   };
 
   const changeSubjectCount = (delta: number) => {

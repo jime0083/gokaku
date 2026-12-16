@@ -21,7 +21,9 @@ jest.mock('@/features/account/accountActionService', () => ({
 /**
  * 概算の決め手(受験: 偏差値・科目数、資格: 選んだ資格)を戻って変えた場合の目標勉強時間の
  * 自動入れ直し(requirements 4-2 の 5, 2026-10-09 決定)を、実際のナビゲーション(renderRouter)で確認する。
- * renderRouter の呼び出しは act で包む必要がある(backNavigation.test.tsx と同じ理由)
+ * renderRouter の呼び出しは act で包む必要がある(backNavigation.test.tsx と同じ理由)。
+ * 9-0e: 概算の専用ページ(estimate.tsx・cert-estimate.tsx)を削除したため、偏差値・資格を確定すると
+ * すぐ目標入力画面(target)へ進み、自動入力された値を確認する
  */
 async function renderOnboardingRouter(initialUrl: string): Promise<void> {
   await act(async () => {
@@ -50,24 +52,15 @@ describe('目標勉強時間の自動入れ直し(受験ルート。renderRouter
     await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 
     // 戻って偏差値を変える(60.0 → 70.0)
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('target-deviation-input'));
     await fireEvent.changeText(screen.getByTestId('target-deviation-input'), '70.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
-
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    expect(screen.getByTestId('estimate-range-text').props.children.join('')).toBe('約2,430〜4,050時間');
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('4050');
@@ -88,9 +81,6 @@ describe('目標勉強時間の自動入れ直し(受験ルート。renderRouter
     await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 
@@ -100,15 +90,10 @@ describe('目標勉強時間の自動入れ直し(受験ルート。renderRouter
 
     // 戻って偏差値を変える(60.0 → 70.0)
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('target-deviation-input'));
     await fireEvent.changeText(screen.getByTestId('target-deviation-input'), '70.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
-
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('1234');
@@ -130,23 +115,14 @@ describe('目標勉強時間の自動入れ直し(資格ルート。renderRouter
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('100');
 
     // 戻って別の資格を選び直す
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-bookkeeping-2'));
-
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    expect(screen.getByTestId('cert-estimate-amount-text')).toHaveTextContent('約350〜500時間');
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('500');
@@ -161,8 +137,8 @@ describe('目標勉強時間の自動入れ直し(資格ルート。renderRouter
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
 
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
+    await waitFor(() => screen.getByTestId('target-hours-input'));
+    await fireEvent.press(screen.getByTestId('target-back-button'));
 
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-other'));
@@ -178,8 +154,8 @@ describe('目標勉強時間の自動入れ直し(資格ルート。renderRouter
 
 /**
  * 目標勉強時間の欄を空にしても概算の上限が入り直さないこと(problem P-192・P-085、3-E2E-4)。
- * 概算の画面から「次へ」(push)で目標時間の画面へ進むと、Stack に概算の画面がマウントされたまま残る。
- * その状態で、利用者が欄を1文字ずつ消して空にし、打ち直したときの値を確認する
+ * 9-0e: 概算の専用ページを削除したため、裏で残るのは資格の選択(cert-select)・偏差値(deviation)の
+ * 画面になる(以前は概算の画面が Stack に残った状態だったが、同じ「前の画面が裏に残る」考え方で確認する)
  */
 async function eraseOneByOne(testID: string): Promise<void> {
   const current = String(screen.getByTestId(testID).props.value);
@@ -209,9 +185,6 @@ async function goToExamTargetFromStart(): Promise<void> {
   await fireEvent.changeText(screen.getByTestId('current-deviation-input'), '50.0');
   await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
-  await waitFor(() => screen.getByTestId('estimate-range-text'));
-  await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
   await waitFor(() => screen.getByTestId('target-hours-input'));
   expect(screen.getByTestId('target-hours-input').props.value).toBe('1800');
 }
@@ -225,14 +198,11 @@ async function goToCertTargetFromStart(): Promise<void> {
   await waitFor(() => screen.getByTestId('cert-search-input'));
   await fireEvent.press(screen.getByTestId('cert-row-bookkeeping-2'));
 
-  await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-  await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
-
   await waitFor(() => screen.getByTestId('target-hours-input'));
   expect(screen.getByTestId('target-hours-input').props.value).toBe('500');
 }
 
-describe('目標勉強時間の欄を空にしたとき(受験ルート。概算の画面が Stack に残った状態。P-192)', () => {
+describe('目標勉強時間の欄を空にしたとき(受験ルート。前の画面が Stack に残った状態。P-192)', () => {
   afterEach(async () => {
     await cleanup();
     await AsyncStorage.clear();
@@ -240,8 +210,8 @@ describe('目標勉強時間の欄を空にしたとき(受験ルート。概算
 
   it('欄を空にしても上限が入り直さず、打ち直した値のままになる', async () => {
     await goToExamTargetFromStart();
-    // 概算の画面が裏でマウントされたまま(Stack で前の画面が残る状態)であること
-    expect(screen.getByTestId('estimate-range-text', { includeHiddenElements: true })).toBeTruthy();
+    // 偏差値の画面が裏でマウントされたまま(Stack で前の画面が残る状態)であること
+    expect(screen.getByTestId('target-deviation-input', { includeHiddenElements: true })).toBeTruthy();
 
     await eraseOneByOne('target-hours-input');
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
@@ -257,16 +227,10 @@ describe('目標勉強時間の欄を空にしたとき(受験ルート。概算
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
 
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('target-deviation-input'));
     await fireEvent.changeText(screen.getByTestId('target-deviation-input'), '70.0');
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
-
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    expect(screen.getByTestId('estimate-range-text').props.children.join('')).toBe('約2,430〜4,050時間');
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
@@ -276,24 +240,18 @@ describe('目標勉強時間の欄を空にしたとき(受験ルート。概算
     await goToExamTargetFromStart();
 
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    await fireEvent.press(screen.getByTestId('estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('subject-count-increment-button'));
     await fireEvent.press(screen.getByTestId('subject-count-increment-button'));
     await fireEvent.press(screen.getByTestId('deviation-next-button'));
 
     // 4科目、50.0→60.0: 上限 10×50×4×1.2 = 2,400(mokuhyo.txt 2)
-    await waitFor(() => screen.getByTestId('estimate-range-text'));
-    expect(screen.getByTestId('estimate-range-text').props.children.join('')).toBe('約1,440〜2,400時間');
-    await fireEvent.press(screen.getByTestId('estimate-next-button'));
-
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('2400');
   });
 });
 
-describe('目標勉強時間の欄を空にしたとき(資格ルート。概算の画面が Stack に残った状態。P-192)', () => {
+describe('目標勉強時間の欄を空にしたとき(資格ルート。前の画面が Stack に残った状態。P-192)', () => {
   afterEach(async () => {
     await cleanup();
     await AsyncStorage.clear();
@@ -301,7 +259,7 @@ describe('目標勉強時間の欄を空にしたとき(資格ルート。概算
 
   it('欄を空にしても上限が入り直さず、打ち直した値のままになる', async () => {
     await goToCertTargetFromStart();
-    expect(screen.getByTestId('cert-estimate-amount-text', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('cert-search-input', { includeHiddenElements: true })).toBeTruthy();
 
     await eraseOneByOne('target-hours-input');
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
@@ -317,15 +275,9 @@ describe('目標勉強時間の欄を空にしたとき(資格ルート。概算
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
 
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
-
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    expect(screen.getByTestId('cert-estimate-amount-text')).toHaveTextContent('約100時間');
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('');
@@ -338,14 +290,9 @@ describe('目標勉強時間の欄を空にしたとき(資格ルート。概算
     await waitFor(() => expect(screen.getByTestId('target-hours-input').props.value).toBe('420'));
 
     await fireEvent.press(screen.getByTestId('target-back-button'));
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-back-button'));
 
     await waitFor(() => screen.getByTestId('cert-search-input'));
     await fireEvent.press(screen.getByTestId('cert-row-it-passport'));
-
-    await waitFor(() => screen.getByTestId('cert-estimate-amount-text'));
-    await fireEvent.press(screen.getByTestId('cert-estimate-next-button'));
 
     await waitFor(() => screen.getByTestId('target-hours-input'));
     expect(screen.getByTestId('target-hours-input').props.value).toBe('420');
