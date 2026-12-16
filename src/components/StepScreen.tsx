@@ -13,7 +13,9 @@ function noop(): void {}
 
 type StepScreenProps = {
   title: string;
-  onBack: () => void;
+  /** 「戻る」の動き。未指定(undefined)なら「戻る」自体を表示しない
+   * (9-0c: 目標の種類を選ぶ画面は、初めての登録では「戻る」を出さない) */
+  onBack?: () => void;
   onNext?: () => void;
   /** 「次へ」ボタンを表示するか(既定は表示する。3-2a: 一覧の選択だけで進む画面等では false にする) */
   showNext?: boolean;
@@ -25,6 +27,8 @@ type StepScreenProps = {
   nextTestID?: string;
   titleTestID?: string;
   errorTestID?: string;
+  /** 見出しの上に置くアニメーション等(9-0c: Lottie のアニメーション) */
+  headerAnimation?: ReactNode;
 };
 
 /**
@@ -46,6 +50,7 @@ export function StepScreen({
   nextTestID,
   titleTestID,
   errorTestID,
+  headerAnimation,
 }: StepScreenProps) {
   const insets = useSafeAreaInsets();
 
@@ -55,11 +60,12 @@ export function StepScreen({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={[styles.container, { paddingTop: insets.top }]}>
-        <BackButton onPress={onBack} testID={backTestID} />
+        {onBack ? <BackButton onPress={onBack} testID={backTestID} /> : null}
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          {headerAnimation ? <View style={styles.headerAnimation}>{headerAnimation}</View> : null}
           <Text testID={titleTestID} style={styles.title}>
             {title}
           </Text>
@@ -94,6 +100,10 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+  },
+  headerAnimation: {
+    marginTop: spacing.lg,
+    alignItems: 'center',
   },
   title: {
     marginTop: spacing.lg,

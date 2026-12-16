@@ -42,10 +42,21 @@ describe('RouteSelectScreen(オンボーディング 1歩目)', () => {
     expect(mockPush).toHaveBeenCalledWith('/onboarding/university');
   });
 
-  it('戻るボタンで初回起動画面に戻る(problem P-015: ナビゲーション履歴ではなくステップの並び順から行き先を決める)', async () => {
+  it('初めての登録(設定の「目標そのものを変更」からではない)では「戻る」を出さない' +
+    '(9-0c requirements 11「オンボーディングの修正」2。戻り先の初回起動画面がもう無いため)', async () => {
     await renderScreen();
-    await waitFor(() => screen.getByTestId('route-select-back-button'));
-    await fireEvent.press(screen.getByTestId('route-select-back-button'));
-    expect(mockReplace).toHaveBeenCalledWith('/');
+    await waitFor(() => screen.getByTestId('route-select-exam-button'));
+    expect(screen.queryByTestId('route-select-back-button')).toBeNull();
+  });
+
+  it('見出し「目標の種類を選んでください」の上に Relax のアニメーションを表示する(9-0c)', async () => {
+    const tree = await renderScreen();
+    await waitFor(() => screen.getByTestId('route-select-relax-animation'));
+    const json = JSON.stringify(tree.toJSON());
+    const animationIndex = json.indexOf('route-select-relax-animation');
+    const titleIndex = json.indexOf('目標の種類を選んでください');
+    expect(animationIndex).toBeGreaterThan(-1);
+    expect(titleIndex).toBeGreaterThan(-1);
+    expect(animationIndex).toBeLessThan(titleIndex);
   });
 });

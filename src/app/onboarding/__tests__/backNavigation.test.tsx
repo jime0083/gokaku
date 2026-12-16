@@ -74,13 +74,12 @@ describe('オンボーディングの「戻る」(renderRouter。problem P-015)'
     expect(screen.getByTestId('university-input').props.value).toBe('合格大学');
   });
 
-  it('最初のステップ(受験/資格の選択)で戻ると初回起動画面に戻る', async () => {
+  it('最初のステップ(受験/資格の選択)は初めての登録では「戻る」を出さない' +
+    '(9-0c requirements 11「オンボーディングの修正」2。戻り先の初回起動画面がもう無いため)', async () => {
     await renderOnboardingRouter('/onboarding');
 
-    await waitFor(() => screen.getByTestId('route-select-back-button'));
-    await fireEvent.press(screen.getByTestId('route-select-back-button'));
-
-    await waitFor(() => screen.getByTestId('onboarding-start-button'));
+    await waitFor(() => screen.getByTestId('route-select-exam-button'));
+    expect(screen.queryByTestId('route-select-back-button')).toBeNull();
   });
 
   it('再起動後に途中の画面(偏差値画面)から再開した場合も、戻ると大学画面に戻り入力値が保持されている' +

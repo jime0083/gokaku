@@ -94,6 +94,21 @@ jest.mock('expo-notifications', () => ({
 // Subscription management uses native StoreKit UI; unit/router tests never open it.
 jest.mock('expo-iap', () => ({ showManageSubscriptionsIOS: jest.fn().mockResolvedValue([]) }));
 
+// lottie-react-native はコード生成されたネイティブのホストコンポーネント(NativeLottieAnimationView)を
+// 描画するため、Jest(react-test-renderer)環境ではそのままレンダリングできない(9-0c)。
+// testID・source・autoPlay・loop・style だけをそのまま伝える View に差し替える
+jest.mock('lottie-react-native', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require('react');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { View } = require('react-native');
+
+  const LottieView = ({ testID, source, autoPlay, loop, style }: never) =>
+    React.createElement(View, { testID, source, autoPlay, loop, style });
+
+  return { __esModule: true, default: LottieView };
+});
+
 // expo-apple-authentication はネイティブの認証 UI・公式ボタン(ASAuthorizationAppleIDButton)を
 // 提供するため、Jest 環境ではそのままレンダリング・呼び出しできない。ペース確認の「ログインして
 // 登録する」の重ねた表示(pace.tsx。3-11c)が常にこのモジュールを使うため、全テストで共通の
