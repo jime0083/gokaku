@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { connectFirebaseEmulatorsIfNeeded, getCurrentUid } from '@/config/firebase';
 
 import type { AccountOperationBlock } from '../../../modules/study-sync/src/StudySync.types';
+import { cancelAllAchievementAndMissedNotifications } from '../timer/achievementNotificationScheduler';
 import { callAccountAction, checkAccountDeletionStatus } from './accountActionApi';
 import {
   clearAccountActionCheckpoint,
@@ -457,6 +458,10 @@ export function createAccountActionService(
       const held = nativeBound(uid);
       await cleanupLocalAccountData(uid, deps.store, guard(uid));
       nativeBound(uid);
+      // ログアウト・アカウント削除では達成・未達成の通知の予約もすべて消す(9-1c。requirements 11
+      // 「9-1 の詳しい仕様」)。予約は端末(OS)側の状態で特定のUIDに紐づかないため、uidの一致確認は不要。
+      // 取り消し自体は何度行っても安全(べき等)なため、このステップが再試行されても問題ない
+      await cancelAllAchievementAndMissedNotifications();
       await held.native.cleanupAccountOperation(
         uid, held.action, held.block.operationId,
       );

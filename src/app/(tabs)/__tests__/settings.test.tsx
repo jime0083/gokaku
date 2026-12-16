@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
 import { Keyboard } from 'react-native';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
@@ -266,6 +267,7 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
     mockFetchHomeData.mockResolvedValue(okResult({
       targetHours: 20, examDate: '2026-10-30', dailyResults: [dailyResult('2026-10-05', 120, true, true)],
     }));
+    jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockClear();
     await fireEvent.press(screen.getByTestId('edit-save'));
     await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
     expect(mockUpdateGoalNumbers).toHaveBeenCalledTimes(1);
@@ -273,6 +275,9 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
       targetHoursText: '20', examDate: '2026-10-30', targetDeviationText: '70.1', currentDeviationText: '55.1',
       subjectCount: 4, minDailyMinutes: 130, goalDailyMinutes: 190,
     }, expect.any(Number));
+    // 最低勉強時間を変えて保存したら、達成・未達成の通知を予約し直す(9-1c。requirements 11
+    // 「アプリのタイマーで...最低勉強時間を変えたとき」。refreshAchievementNotifications の配線を確かめる)
+    await waitFor(() => expect(Notifications.getAllScheduledNotificationsAsync).toHaveBeenCalled());
     // 設定タブ自身も保存した値をすぐに保持する(再度開くと新しい値を表示する)。
     await fireEvent.press(screen.getByTestId('settings-edit-numbers'));
     expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('20');
@@ -412,11 +417,15 @@ describe('6-2b SettingsPopup through the settings tab(home から 3-15 で移設
     await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', true);
     await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
     await fireEvent(screen.getByTestId('settings-notice-toggle'), 'valueChange', false);
+    jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockClear();
     await fireEvent.press(screen.getByTestId('settings-save'));
     await waitFor(() => expect(screen.queryByTestId('settings-popup')).toBeNull());
     expect(mockUpdateSettings).toHaveBeenCalledWith('owner', {
       checkEnabled: true, xPostEnabled: true, achievementNoticeEnabled: false,
     });
+    // 「達成・未達成のお知らせ」を変えて保存したら、達成・未達成の通知を予約し直す
+    // (9-1c。requirements 11「設定」。refreshAchievementNotifications の配線を確かめる)
+    await waitFor(() => expect(Notifications.getAllScheduledNotificationsAsync).toHaveBeenCalled());
     await fireEvent.press(screen.getByText('タイマー'));
     await waitFor(() => screen.getByTestId('timer-toggle-button'));
     await fireEvent.press(screen.getByText('設定'));

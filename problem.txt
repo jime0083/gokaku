@@ -3333,3 +3333,9 @@
 - 発生: 8-17 のあと、ユーザーの実機(Xcode の Release)で、上部の「○○まであと○日」のうち「まであと」「日」は太字なのに、150% にした資格名と日数だけ細く見える(ユーザー報告)
 - 原因: src/app/(tabs)/home.tsx の入れ子の Text(countdownTextEmphasis)は fontSize だけを指定し、太さは親の countdownText(fontWeight: 'bold')から引き継ぐ前提だった。実機ではこの入れ子の Text に太さが引き継がれていない(引き継がれない仕組みの詳細は未確認)。8-17 のテストは fontSize だけを確かめ、太さを確かめていなかった
 - 対応: 入れ子の Text に fontWeight を直接指定する(8-19)。テストで太さも確かめる
+
+## P-224: useTimerSession.test.ts の「background timer gate」の AppState のスパイが、後のテストに漏れる(道具側)
+- 記録日: 2026-12-16
+- 状態: 記録のみ(9-1c では新しい describe を前に置いて避けた)
+- 発生: src/features/timer/__tests__/useTimerSession.test.ts の describe('background timer gate') の中の jest.spyOn(AppState, 'addEventListener') が、そのテストの後も残り、後に置いたスパイを使わないテストで AppState.addEventListener が undefined を返して subscription.remove() で TypeError になる(9-1c のレビューで、describe の並びを入れ替えて4件が失敗することを再現)
+- 対応の案: そのスパイをテストごとに mockRestore する(後片付け)。今は新しいテストを「background timer gate」より前に置くことで避けている

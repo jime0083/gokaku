@@ -17,6 +17,7 @@ const mockEnqueue = jest.fn();
 const mockFlush = jest.fn();
 const mockNativeStart = jest.fn();
 const mockScheduleNotification = jest.fn();
+const mockSyncAchievementNotifications = jest.fn();
 
 jest.mock('@/config/firebase', () => ({ getCurrentUid: mockGetCurrentUid }));
 jest.mock('@/features/account/accountOperationRuntime', () => ({
@@ -44,6 +45,11 @@ jest.mock('../studyCheckNotifications', () => ({
   consumeLastStudyCheckConfirmOnLaunch: jest.fn(() => null),
   requestNotificationPermissionOnce: mockRequestPermission,
   scheduleStudyCheckNotification: mockScheduleNotification,
+}));
+// 達成・未達成の通知(9-1c)。ここでは「正しい引数で呼ばれるか」だけを確かめ、計算・予約の中身は
+// achievementNotificationSync.test.ts で確かめる
+jest.mock('../achievementNotificationSync', () => ({
+  syncAchievementNotifications: mockSyncAchievementNotifications,
 }));
 
 // factoryが参照するmock初期化後にhookを読む。
@@ -73,6 +79,7 @@ beforeEach(() => {
   mockFlush.mockReset().mockResolvedValue(undefined);
   mockNativeStart.mockReset().mockResolvedValue(undefined);
   mockScheduleNotification.mockReset().mockResolvedValue(undefined);
+  mockSyncAchievementNotifications.mockReset().mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await cleanup();
@@ -479,6 +486,81 @@ describe('P077 public ownership', () => {
       expect.objectContaining({ uid: 'user-b', action: 'start' }),
       expect.anything(),
     );
+  });
+});
+
+/**
+ * 達成・未達成の通知(9-1c。requirements 11「9-1 の詳しい仕様」)の予約し直しが、正しい引数で
+ * 正しいタイミング(開始・停止・アプリを開いたとき・設定画面からの明示的な呼び出し)に呼ばれるか。
+ * 計算・実際の予約/取り消しの中身は achievementNotificationSync.test.ts(+その先のユニットテスト)で
+ * 確かめ、ここでは useTimerSession からの呼び出しの配線だけを見る。
+ * 「background timer gate」describe より前に置く(そちらの AppState スパイが、後続の
+ * スパイなしのテストのマウント時に AppState.addEventListener を壊すことがあるため。テストの道具側の
+ * 問題で、このタスクの範囲外。問題は problem.txt に記録して報告する)
+ */
+describe('achievement notifications (9-1c)', () => {
+  it('開始したとき、開始前までの今日の合計(0分)・開始時刻で予約し直す', async () => {
+    const hook = await openHook();
+    mockSyncAchievementNotifications.mockClear();
+    await act(async () => { await hook.result.current.start(); });
+    expect(mockSyncAchievementNotifications).toHaveBeenCalledWith({
+      uid: 'user-a', now: START_AT, todaySoFarMinutes: 0, activeSessionStartAt: START_AT,
+    });
+  });
+
+  it('停止したとき、計測した分を含めた今日の合計・activeSessionStartAt=null で予約し直す', async () => {
+    const hook = await openHook();
+    await act(async () => { await hook.result.current.start(); });
+    mockSyncAchievementNotifications.mockClear();
+    const stopAt = START_AT + 30 * 60_000;
+    jest.setSystemTime(stopAt);
+    await act(async () => { await hook.result.current.stop(); });
+    expect(mockSyncAchievementNotifications).toHaveBeenCalledWith({
+      uid: 'user-a', now: stopAt, todaySoFarMinutes: 30, activeSessionStartAt: null,
+    });
+  });
+
+  it('設定画面からの refreshAchievementNotifications は、ログイン中の uid で予約し直す', async () => {
+    const hook = await openHook();
+    mockSyncAchievementNotifications.mockClear();
+    await act(async () => { await hook.result.current.refreshAchievementNotifications(); });
+    expect(mockSyncAchievementNotifications).toHaveBeenCalledWith(expect.objectContaining({ uid: 'user-a' }));
+  });
+
+  it('refreshAchievementNotifications はログインしていなければ何もしない', async () => {
+    const hook = await openHook();
+    mockGetCurrentUid.mockReturnValue(null);
+    mockSyncAchievementNotifications.mockClear();
+    await act(async () => { await hook.result.current.refreshAchievementNotifications(); });
+    expect(mockSyncAchievementNotifications).not.toHaveBeenCalled();
+  });
+
+  describe('アプリを開いたとき(前面に戻ったとき)', () => {
+    let foreground: (state: AppStateStatus) => void;
+    let appStateSpy: jest.SpyInstance;
+    beforeEach(() => {
+      appStateSpy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+        foreground = listener;
+        return { remove: jest.fn() };
+      });
+    });
+    afterEach(() => {
+      appStateSpy.mockRestore();
+    });
+
+    it('AppState が active になったときにも予約し直す', async () => {
+      const hook = await openHook();
+      await act(async () => {
+        await mockAccountGate.acquireAccount('user-a');
+        await mockAccountGate.releaseAccount('user-a');
+      });
+      mockSyncAchievementNotifications.mockClear();
+      await act(async () => { foreground('active'); });
+      await waitFor(() => expect(mockSyncAchievementNotifications).toHaveBeenCalledWith(
+        expect.objectContaining({ uid: 'user-a' }),
+      ));
+      void hook;
+    });
   });
 });
 

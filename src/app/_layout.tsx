@@ -30,6 +30,7 @@ export default function RootLayout() {
             <Stack.Screen name="dev-design-tokens" />
             <Stack.Screen name="dev-lockscreen-spike" />
             <Stack.Screen name="dev-e2e-login" />
+            <Stack.Screen name="dev-achievement-notice-probe" />
           </Stack.Protected>
         </Stack>
       </SubscriptionBoundary>

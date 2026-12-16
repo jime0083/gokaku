@@ -13,6 +13,8 @@ import type { AccountAction, AccountActionCheckpoint } from '../accountActionFlo
 import { createAccountOperationGate, type AccountOperationLease } from '../accountOperationGate';
 import type { LocalAccountStore } from '../localAccountData';
 import type { AccountOperationBlock } from '../../../../modules/study-sync/src/StudySync.types';
+import * as Notifications from 'expo-notifications';
+import { ACHIEVEMENT_NOTIFICATION_IDENTIFIER } from '../../timer/achievementNotificationScheduler';
 import { TIMER_SESSIONS_STORAGE_KEY as SESSIONS } from '../../timer/storage';
 import { STUDY_EVENT_QUEUE_STORAGE_KEY as EVENTS } from '../../timer/studyEventQueue';
 
@@ -251,7 +253,15 @@ it('exports one lazy singleton and binds logout/delete SDK boundaries and finali
 
   for (const action of ['logout', 'delete'] as const) {
     const h = harness();
+    // 達成・未達成の通知(9-1c。requirements 11)が1件予約されている体にして、
+    // cleanupLocalData が取り消すことを確かめる
+    jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockReset().mockResolvedValue([
+      { identifier: ACHIEVEMENT_NOTIFICATION_IDENTIFIER, content: {} as never, trigger: {} as never },
+    ]);
+    jest.mocked(Notifications.cancelScheduledNotificationAsync).mockClear();
     const outcome = await h.service.perform(action, UID, h.options);
+    expect(Notifications.cancelScheduledNotificationAsync)
+      .toHaveBeenCalledWith(ACHIEVEMENT_NOTIFICATION_IDENTIFIER);
     expect(outcome).toEqual({ result: { status: 'complete' }, retryOnly: false });
     const expected = [
       'begin', 'js-flush', 'native-drain',

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { fetchCheckEnabled } from './checkEnabledRepository';
+import { isAchievementOrMissedNotificationIdentifier } from './achievementNotificationScheduler';
 
 /**
  * 「勉強中？」確認のローカル通知(5-2c。requirements 3-2)。
@@ -19,6 +20,11 @@ import { fetchCheckEnabled } from './checkEnabledRepository';
  * - アプリが前面のときは setNotificationHandler で通知を出さない
  *   (shouldShowBanner/List を false にする。この設定は iOS が前面表示中にだけ使われ、
  *   裏/終了中は OS が通常どおり通知を表示する)
+ *
+ * expo-notifications の setNotificationHandler はアプリ全体で1つしか設定できないため、
+ * 達成・未達成の通知(9-1c。requirements 11「9-1 の詳しい仕様」アプリを開いているとき、
+ * 2026-12-16 ユーザー決定)もここで分岐する。達成・未達成の識別子のときだけ前面でもバナーと
+ * 通知センターに出し、「勉強中？」の識別子は今どおり前面では出さない
  */
 
 /** 通知のアクションのカテゴリ識別子 */
@@ -46,12 +52,22 @@ export function configureStudyCheckNotifications(): void {
   configured = true;
 
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: false,
-      shouldShowList: false,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      if (isAchievementOrMissedNotificationIdentifier(notification.request.identifier)) {
+        return {
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+        };
+      }
+      return {
+        shouldShowBanner: false,
+        shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      };
+    },
   });
 
   void Notifications.setNotificationCategoryAsync(STUDY_CHECK_CATEGORY_IDENTIFIER, [

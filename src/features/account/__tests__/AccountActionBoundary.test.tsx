@@ -12,6 +12,7 @@ import { loadGoalReplacement } from '@/features/onboarding/replacementStorage';
 import { loadOnboardingDraft } from '@/features/onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
 import { openSettingsLink } from '@/features/settings/settingsLinks';
+import { TimerSessionProvider } from '@/features/timer/TimerSessionContext';
 
 import { accountActionService, getCurrentAccountSignInMethod } from '../accountActionService';
 
@@ -83,13 +84,26 @@ const service = jest.mocked(accountActionService);
 // whereas RNTL's screen and the awaited RenderResult do not have that helper.
 let routerResult: ReturnType<typeof renderRouter> | undefined;
 
+/**
+ * 設定タブは src/app/(tabs)/_layout.tsx で TimerSessionProvider に包まれる(9-1c。
+ * useTimerSessionContext を使うようになったため)。この画面テストは (tabs)/_layout を経由しない
+ * 平らなルート構成のため、本物の TimerSessionProvider で直接包む(CLAUDE.md: 本物のつなぎ方)
+ */
+function SettingsRouteFixture() {
+  return (
+    <TimerSessionProvider>
+      <SettingsScreen />
+    </TimerSessionProvider>
+  );
+}
+
 async function open(url = '/settings') {
   await act(async () => {
     routerResult = renderRouter({
       _layout: RootLayout,
       index: LaunchScreen,
       '(tabs)/home': HomeScreen,
-      '(tabs)/settings': SettingsScreen,
+      '(tabs)/settings': SettingsRouteFixture,
       'onboarding/pace': () => <Text testID="replacement-resumed">replacement</Text>,
       'onboarding/index': () => <Text testID="draft-resumed">draft</Text>,
     }, { initialUrl: url });

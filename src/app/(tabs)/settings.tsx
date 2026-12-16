@@ -13,6 +13,7 @@ import { assertReplacementStopped, beginGoalReplacement, ReplacementMeasuringErr
 import type { GoalDocument } from '@/features/goals/types';
 import { resolveOnboardingResumeRoute } from '@/features/onboarding/navigation';
 import { SettingsPopup, settingsPopupStyles } from '@/features/settings/SettingsPopup';
+import { useTimerSessionContext } from '@/features/timer/TimerSessionContext';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 
@@ -33,6 +34,7 @@ import { spacing } from '@/theme/spacing';
 export default function SettingsScreen() {
   const router = useRouter();
   const { request: requestAccountAction, isReady } = useAccountActions();
+  const { refreshAchievementNotifications } = useTimerSessionContext();
   const insets = useSafeAreaInsets();
   const [goal, setGoal] = useState<ActiveGoalForEditing | null | undefined>(undefined);
   const [editing, setEditing] = useState<{ goalId: string; goal: GoalDocument } | null>(null);
@@ -126,7 +128,12 @@ export default function SettingsScreen() {
           </View>
         </View>
       </View> : null}
-      {settingsOpen ? <SettingsPopup onCancel={() => setSettingsOpen(false)} onSaved={() => setSettingsOpen(false)}
+      {settingsOpen ? <SettingsPopup onCancel={() => setSettingsOpen(false)} onSaved={() => {
+          setSettingsOpen(false);
+          // 「達成・未達成のお知らせ」の ON/OFF を変えた場合の予約し直し(9-1c。requirements 11)。
+          // OFF→ON・ON→OFF のどちらでも安全(syncAchievementNotifications が都度すべて組み直す)
+          void refreshAchievementNotifications();
+        }}
         onRelink={() => {
           setSettingsOpen(false);
           router.push({ pathname: '/x-link', params: { mode: 'relink' } });
@@ -137,6 +144,9 @@ export default function SettingsScreen() {
             ? { ...current, goal: { ...editing.goal, ...patch } as GoalDocument }
             : current);
           setEditing(null);
+          // 最低勉強時間を変えた場合の予約し直し(9-1c。requirements 11「アプリのタイマーで...
+          // 最低勉強時間を変えたとき」)。他の数値だけの変更でも安全(同じ値で組み直すだけ)
+          void refreshAchievementNotifications();
         }} /> : null}
     </View>
   );

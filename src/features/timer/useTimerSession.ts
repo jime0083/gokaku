@@ -1,10 +1,12 @@
 import {
+  aggregateDailyStudyMinutes,
   aggregateEffectiveDailyStudyMinutes,
   findPendingCheckAt,
   nextUnansweredCheckAt,
   resolveSessionEnd,
   toJstDateKey,
   type CheckedStudySession,
+  type StudySession,
 } from '@shared/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -13,6 +15,7 @@ import { getCurrentUid } from '@/config/firebase';
 import type { AccountOperationLease } from '@/features/account/accountOperationGate';
 import { accountOperationGate } from '@/features/account/accountOperationRuntime';
 
+import { syncAchievementNotifications } from './achievementNotificationSync';
 import { clearAutoStopNotice, loadAutoStopNotice, writeAutoStopNotice, type AutoStopNotice } from './autoStopNotice';
 import { fetchCheckEnabled } from './checkEnabledRepository';
 import { generateLocalId } from './id';
@@ -67,6 +70,12 @@ export type TimerSessionState = {
   autoStopNotice: AutoStopNotice | null;
   /** お知らせの「閉じる」。以後同じお知らせは表示しない */
   dismissAutoStopNotice: () => Promise<void>;
+  /**
+   * 達成・未達成の通知(9-1c。requirements 11「9-1 の詳しい仕様」)を今の状態に合わせて予約し直す。
+   * 「最低勉強時間を変えたとき」「達成・未達成のお知らせの ON/OFF を変えたとき」に、
+   * 設定タブ(src/app/(tabs)/settings.tsx)から呼ぶ(開始・停止・アプリを開いたときは内部で呼ぶ)
+   */
+  refreshAchievementNotifications: () => Promise<void>;
 };
 
 /** LocalStudySession → shared/studyCheck.ts の関数に渡す形(計測中前提。stopAt は常に null) */
@@ -119,6 +128,45 @@ async function syncScheduledNotification(
   await cancelStudyCheckNotification();
   lease.assertCurrentUid();
   await scheduleStudyCheckNotification(next, activeSession.uid);
+  lease.assertCurrentUid();
+}
+
+/**
+ * 計測中のセッションを除く、今日(日本時間)の勉強時間の合計(分)。達成・未達成の通知の予約し直し
+ * (9-1c)に渡す「計測を始める時点までの合計」。計測していないセッションしか含まれていなければ、
+ * 今の実際の合計になる
+ */
+function todayCompletedMinutes(sessions: readonly LocalStudySession[], now: number): number {
+  const completed: StudySession[] = sessions
+    .filter((session) => session.stopAt !== null)
+    .map((session) => ({ startAt: session.startAt, stopAt: session.stopAt }));
+  return aggregateDailyStudyMinutes(completed, now)[toJstDateKey(now)] ?? 0;
+}
+
+/**
+ * 達成・未達成の通知(9-1c。requirements 11「9-1 の詳しい仕様」)を、今の状態に合わせて予約し直す。
+ * 開始・停止(自動停止を含む)・アプリを開いたとき(前面に戻ったときを含む)に呼ぶ
+ * (最低勉強時間を変えたとき・設定の ON/OFF を変えたときは refreshAchievementNotifications が同じ
+ * 処理を呼ぶ)。overrideActiveSessionStartAt を渡すと、sessions に含まれていない計測開始直後の
+ * セッション(start() 内。sessions はまだ更新前)の開始時刻として使う
+ */
+async function syncAchievementNotificationsFor(
+  sessions: readonly LocalStudySession[],
+  now: number,
+  lease: AccountOperationLease,
+  expectedUid: string,
+  overrideActiveSessionStartAt?: number | null,
+): Promise<void> {
+  lease.assertCurrentUid();
+  const activeSessionStartAt = overrideActiveSessionStartAt !== undefined
+    ? overrideActiveSessionStartAt
+    : findActiveSession(sessions)?.startAt ?? null;
+  await syncAchievementNotifications({
+    uid: expectedUid,
+    now,
+    todaySoFarMinutes: todayCompletedMinutes(sessions, now),
+    activeSessionStartAt,
+  });
   lease.assertCurrentUid();
 }
 
@@ -279,6 +327,7 @@ export function useTimerSession(): TimerSessionState {
             await syncScheduledNotification(findActiveSession(ownedSessions), now, lease);
           }
         })(),
+        syncAchievementNotificationsFor(ownedSessions, now, lease, expectedUid),
         flushStudyEventQueue(lease),
       ]);
       lease.assertCurrentUid();
@@ -317,6 +366,7 @@ export function useTimerSession(): TimerSessionState {
         setTick(Date.now());
         await settleTimerChildren([
           syncScheduledNotification(findActiveSession(ownedSessions), now, lease),
+          syncAchievementNotificationsFor(ownedSessions, now, lease, expectedUid),
           flushStudyEventQueue(lease),
         ]);
         lease.assertCurrentUid();
@@ -366,6 +416,7 @@ export function useTimerSession(): TimerSessionState {
       setAutoStopNoticeState({ stoppedAt, uid: expectedUid });
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        syncAchievementNotificationsFor(ownedUpdated, stoppedAt, lease, expectedUid),
         notifyNativeMeasurementStop(target.sessionId).catch(() => {}),
         enqueueAndSendStudyEvent({
           sessionId: target.sessionId, action: 'stop', clientTimeMs: stoppedAt, uid: expectedUid,
@@ -410,6 +461,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         syncScheduledNotification(findActiveSession(ownedUpdated), now, lease),
+        syncAchievementNotificationsFor(stored, now, lease, ownerUid, now),
         notifyNativeMeasurementStart(sessionId, now, checkEnabled).catch(() => {}),
         enqueueAndSendStudyEvent({
           sessionId, action: 'start', clientTimeMs: now, checkEnabled, uid: ownerUid,
@@ -434,6 +486,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        syncAchievementNotificationsFor(ownedUpdated, now, lease, expectedUid),
         ...(target ? [
           notifyNativeMeasurementStop(target.sessionId).catch(() => {}),
           enqueueAndSendStudyEvent({
@@ -472,6 +525,15 @@ export function useTimerSession(): TimerSessionState {
     });
   }, []);
 
+  const refreshAchievementNotifications = useCallback(async () => {
+    const expectedUid = getCurrentUid();
+    if (expectedUid === null) return;
+    await accountOperationGate.runNormal(expectedUid, async (lease) => {
+      const stored = await loadOwnedTimerSessions(expectedUid, lease);
+      await syncAchievementNotificationsFor(stored, Date.now(), lease, expectedUid);
+    });
+  }, []);
+
   const todayMinutes = isLoading
     ? 0
     : aggregateEffectiveDailyStudyMinutes(sessions, tick)[toJstDateKey(tick)] ?? 0;
@@ -487,5 +549,6 @@ export function useTimerSession(): TimerSessionState {
     confirm,
     autoStopNotice,
     dismissAutoStopNotice,
+    refreshAchievementNotifications,
   };
 }

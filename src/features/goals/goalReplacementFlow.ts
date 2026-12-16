@@ -4,6 +4,7 @@ import type { AccountOperationLease } from '@/features/account/accountOperationG
 import { accountOperationGate } from '@/features/account/accountOperationRuntime';
 import { clearGoalReplacement, loadGoalReplacement, saveGoalReplacement, type GoalReplacementDraft } from '@/features/onboarding/replacementStorage';
 import { INITIAL_ONBOARDING_DRAFT } from '@/features/onboarding/types';
+import { cancelAllAchievementAndMissedNotifications } from '@/features/timer/achievementNotificationScheduler';
 import { findActiveSessionForUid, loadLocalSessions, removeReplacedLocalSessions } from '@/features/timer/storage';
 import { loadStudyEventQueue } from '@/features/timer/studyEventQueue';
 import { flushStudyEventQueue } from '@/features/timer/studyEventSender';
@@ -79,6 +80,11 @@ export async function submitGoalReplacement(record: GoalReplacementDraft, now: n
       record.committedGoalId = result.goalId;
     }
     assertUid(record.uid, lease);
+    // 目標そのものを変更したら、旧目標の達成・未達成の通知をすべて取り消す(9-1c。requirements 11
+    // 「9-1 の詳しい仕様」)。新しい目標の分は、次に計測を始める・止める・最低勉強時間を変える・
+    // アプリを開いたときに改めて予約される。取り消し自体は何度行っても安全(べき等)なため、
+    // ここを再試行(すでに committedGoalId がある場合も含む)しても問題ない
+    await cancelAllAchievementAndMissedNotifications();
     await saveGoalReplacement(record, lease); assertUid(record.uid, lease);
     const guardCleanup = async () => {
       await assertGoal(record, lease); assertUid(record.uid, lease);

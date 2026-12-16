@@ -49,6 +49,7 @@ const DEV_ROUTES = [
   'dev-design-tokens',
   'dev-lockscreen-spike',
   'dev-e2e-login',
+  'dev-achievement-notice-probe',
 ] as const;
 
 const NORMAL_ROUTES = [

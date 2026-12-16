@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
+import { ACHIEVEMENT_NOTIFICATION_IDENTIFIER } from '@/features/timer/achievementNotificationScheduler';
 import { getCurrentUid } from '@/config/firebase';
 import { accountOperationGate } from '@/features/account/accountOperationRuntime';
 import { fetchActiveGoalId } from '../activeGoalRepository';
@@ -83,6 +85,15 @@ it('legacy・他UIDの計測中は本人の記録ではないため開始・登�
   record.draft = draft;
   await submitGoalReplacement(record, 1);
   expect(api).toHaveBeenCalledTimes(1);
+});
+it('目標そのものの変更が確定したら、旧目標の達成・未達成の通知をすべて取り消す(9-1c。requirements 11)', async () => {
+  jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockResolvedValueOnce([
+    { identifier: ACHIEVEMENT_NOTIFICATION_IDENTIFIER, content: {} as never, trigger: {} as never },
+  ]);
+  const record = await beginGoalReplacement('old');
+  record.draft = draft;
+  await submitGoalReplacement(record, 1);
+  expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(ACHIEVEMENT_NOTIFICATION_IDENTIFIER);
 });
 it('flush実行中の即return・未送信残存でも切替を拒否し旧draftを保持', async () => {
   const record = await beginGoalReplacement('old'); record.draft = draft; await saveGoalReplacement(record);

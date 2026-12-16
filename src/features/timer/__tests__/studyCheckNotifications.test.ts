@@ -21,6 +21,10 @@ import {
   STUDY_CHECK_ACTION_IDENTIFIER,
   STUDY_CHECK_NOTIFICATION_IDENTIFIER,
 } from '@/features/timer/studyCheckNotifications';
+import {
+  ACHIEVEMENT_NOTIFICATION_IDENTIFIER,
+  missedNotificationIdentifier,
+} from '@/features/timer/achievementNotificationScheduler';
 
 /**
  * openNotificationPermissionSettings(8-15b)が呼ぶ StudySync.openNotificationSettings のモック。
@@ -42,18 +46,25 @@ function makeResponse(actionIdentifier: string) {
   } as unknown as Notifications.NotificationResponse;
 }
 
+function makeNotification(identifier: string) {
+  return {
+    date: Date.now() / 1000,
+    request: { identifier, content: {}, trigger: null },
+  } as unknown as Notifications.Notification;
+}
+
 describe('configureStudyCheckNotifications(5-2c)', () => {
   beforeEach(() => {
     resetStudyCheckNotificationsConfiguredForTest();
     jest.clearAllMocks();
   });
 
-  it('前面では通知を出さないハンドラと、「勉強中」アクション付きのカテゴリを登録する', async () => {
+  it('「勉強中？」の通知は前面で出さないハンドラと、「勉強中」アクション付きのカテゴリを登録する', async () => {
     configureStudyCheckNotifications();
 
     expect(Notifications.setNotificationHandler).toHaveBeenCalledTimes(1);
     const handler = (Notifications.setNotificationHandler as jest.Mock).mock.calls[0][0];
-    await expect(handler.handleNotification()).resolves.toEqual({
+    await expect(handler.handleNotification(makeNotification(STUDY_CHECK_NOTIFICATION_IDENTIFIER))).resolves.toEqual({
       shouldShowBanner: false,
       shouldShowList: false,
       shouldPlaySound: false,
@@ -64,6 +75,23 @@ describe('configureStudyCheckNotifications(5-2c)', () => {
       expect.any(String),
       [expect.objectContaining({ identifier: STUDY_CHECK_ACTION_IDENTIFIER, buttonTitle: '勉強中' })],
     );
+  });
+
+  it('達成・未達成の通知は前面でもバナーと通知センターに出す(requirements 11「9-1 の詳しい仕様」アプリを開いているとき、2026-12-16 ユーザー決定)', async () => {
+    configureStudyCheckNotifications();
+
+    const handler = (Notifications.setNotificationHandler as jest.Mock).mock.calls[0][0];
+    const expected = {
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    };
+
+    await expect(handler.handleNotification(makeNotification(ACHIEVEMENT_NOTIFICATION_IDENTIFIER)))
+      .resolves.toEqual(expected);
+    await expect(handler.handleNotification(makeNotification(missedNotificationIdentifier('2026-12-16'))))
+      .resolves.toEqual(expected);
   });
 
   it('何度呼んでも1回だけ設定する', () => {
