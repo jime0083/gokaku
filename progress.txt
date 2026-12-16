@@ -1685,9 +1685,10 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
     ※2026-12-16 オンボーディングの修正内容が決定(requirements 11「オンボーディングの修正」)。9-1 のあとにタスクに分けて行う(Lottie は新しいネイティブ部品なので先に制約の確認、追加の3資格の時間の調べとユーザーの OK、を含める)。設定画面の修正は内容が決まり次第
     ※2026-12-16 設定画面の修正内容も決定(requirements 11「設定画面の修正」)。オンボーディングの修正のあとに行う
     ※2026-12-17 ユーザー指示: 実機の確認が今はできないので、9-1d が終わったらそのまま 9-0 に進む。9-0 の途中でユーザーの承認を求めなくてよい(Lottie の制約の確認なども報告だけで進める)。仕様どおりに作れないと分かったタスクは、相談せずに飛ばして次のタスクへ進み、9-0 が全部終わったあとでユーザーの判断を仰いで、飛ばしたタスクに取り組む(2026-12-17 ユーザー指示)
-  [ ] 9-0a Lottie(lottie-react-native)の制約の確認(新しいネイティブ部品の事前の検証。30分程度)
+  [x] 9-0a Lottie(lottie-react-native)の制約の確認(新しいネイティブ部品の事前の検証。30分程度)
       内容: npx expo install で入れ、開発用の prebuild のあとシミュレータで、ユーザー提供の3つの JSON(Loading Dots Blue・Relax・work from home)を表示・繰り返し再生できるか、iPhone SE での大きさ、ライセンス(LottieFiles の無料アニメーションの使用条件)を確かめる。JSON はリポジトリの assets に入れる
       完了条件: (1) 入れた版と Expo SDK との対応 (2) 3つの表示のスクショ (3) ライセンスの確認結果 (4) npm test・typecheck・lint
+      ※完了(2026-12-17): lottie-react-native 7.3.8(npx expo install。Apache-2.0。npm audit の high 以上は増えず)。assets/lottie/ に loading-dots-blue.json・relax.json・work-from-home.json(中身は元と同じ)。SE・Pro Max のシミュレータで3つとも表示・繰り返し再生できた。SE での目安: Loading Dots 80〜100pt、Relax 140〜160pt、work from home 100〜120pt(縦横比が正方形でない)。ライセンス: LottieFiles の Lottie Simple License(https://lottiefiles.com/page/license)で商用を含め使える。作者の表示は任意(推奨)。JSON はメタ情報に作者の記載なし。アプリへの同梱がライセンスの「配布」に当たってライセンス文の同梱が要るかは未確認 → 表示しないで進め、9-0 の最後にユーザーに確認する
   [ ] 9-0b 起動時のローディング画面(初回起動画面を作り替える)
       内容: src/app/index.tsx の「はじめる」を消し、アイコン・「合格タイマー」・「勉強をサボれなくするアプリ」・Loading Dots のアニメーション。準備が終わるまで、かつ最低1秒出し、初めての人は目標の種類を選ぶ画面へ、登録済みの人は今までどおりの行き先へ
       完了条件: (1) 最低1秒と行き先の画面テスト(本物のつなぎ方) (2) 既存の起動・行き先のテストが通る (3) SE のスクショ (4) npm test・typecheck・lint
