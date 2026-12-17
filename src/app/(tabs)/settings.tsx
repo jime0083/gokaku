@@ -1,9 +1,10 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ErrorText } from '@/components/ErrorText';
+import { IconTileButton } from '@/components/IconTileButton';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { getCurrentUid } from '@/config/firebase';
 import { useAccountActions } from '@/features/account/AccountActionBoundary';
@@ -12,18 +13,23 @@ import { GoalEditPopup } from '@/features/goals/GoalEditPopup';
 import { assertReplacementStopped, beginGoalReplacement, ReplacementMeasuringError, REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
 import type { GoalDocument } from '@/features/goals/types';
 import { resolveOnboardingResumeRoute } from '@/features/onboarding/navigation';
+import { ContactPopup } from '@/features/settings/ContactPopup';
 import { SettingsPopup, settingsPopupStyles } from '@/features/settings/SettingsPopup';
+import { ContactIcon, GoalNumbersIcon, GoalReplaceIcon, SettingsIcon } from '@/features/settings/settingsIcons';
 import { useTimerSessionContext } from '@/features/timer/TimerSessionContext';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 
 /**
- * 設定タブ(3-15。requirements 4-6「設定」, 4-7)。
- * 今までホームの右上の編集ポップアップにあった項目(目標の数値・設定とリンク・目標そのものを変更・
- * ログアウト・アカウント削除)を一覧で表示する(「キャンセル」は置かない)。
- * 押した後の重ねる表示(GoalEditPopup・SettingsPopup・目標そのものの変更の確認)は今までと同じものを使う。
+ * 設定タブ(3-15 で5項目の一覧として作成 → 9-0f で縦2×横2の4つのボタンに変更。
+ * requirements 4-6「設定」, 4-7, requirements 11「設定画面の修正(2026-12-16 ユーザー決定)」)。
+ * 左上「目標数値の変更」・右上「目標そのものの変更」・左下「設定」・右下「お問い合わせ・利用規約」。
+ * 押した後の重ねる表示(GoalEditPopup・SettingsPopup・ContactPopup・目標そのものの変更の確認)は
+ * 今までと同じものを使う(ログアウト・アカウント削除は SettingsPopup の中のいちばん下に移した。
+ * 利用規約・プライバシーポリシー・お問い合わせ・ライセンスは ContactPopup に移した)。
  * ログアウト・アカウント削除の確認(AccountActionPopup)は AccountActionBoundary(src/app/_layout.tsx)が
- * どのタブの上にも重ねて表示するため、この画面では requestAccountAction を呼ぶだけでよい。
+ * どのタブの上にも重ねて表示するため、この画面(SettingsPopup の中)では requestAccountAction を
+ * 呼ぶだけでよい。
  * 「勉強中？」の確認(StudyCheckOverlay)は _layout.tsx が Tabs と並べて重ねているため、このタブでも出る。
  *
  * データの読み込みは、ホーム(homeDataRepository.fetchHomeData、積み上げ時間用に dailyResults・sessions・
@@ -39,6 +45,7 @@ export default function SettingsScreen() {
   const [goal, setGoal] = useState<ActiveGoalForEditing | null | undefined>(undefined);
   const [editing, setEditing] = useState<{ goalId: string; goal: GoalDocument } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const [replacementConfirm, setReplacementConfirm] = useState<{ uid: string; goalId: string } | null>(null);
   const [replacementError, setReplacementError] = useState<string | null>(null);
   const [replacementBusy, setReplacementBusy] = useState(false);
@@ -86,9 +93,10 @@ export default function SettingsScreen() {
 
   return (
     <View testID="settings-screen" style={[styles.root, { paddingTop: insets.top }]}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <PrimaryButton
-          title="目標の数値"
+      <View style={styles.grid}>
+        <IconTileButton
+          title="目標数値の変更"
+          Icon={GoalNumbersIcon}
           testID="settings-edit-numbers"
           disabled={!goal}
           onPress={() => {
@@ -97,25 +105,17 @@ export default function SettingsScreen() {
             }
           }}
         />
-        <PrimaryButton title="設定とリンク" testID="settings-open-settings" onPress={() => setSettingsOpen(true)} />
-        <PrimaryButton
-          title="目標そのものを変更"
+        <IconTileButton
+          title="目標そのものの変更"
+          Icon={GoalReplaceIcon}
           testID="settings-replace-goal"
           disabled={!goal || replacementBusy}
           onPress={openReplacement}
         />
-        <PrimaryButton
-          title="ログアウト"
-          testID="settings-logout"
-          onPress={() => requestAccountAction('logout', getCurrentUid() ?? '')}
-        />
-        <PrimaryButton
-          title="アカウント削除"
-          testID="settings-delete-account"
-          onPress={() => requestAccountAction('delete', getCurrentUid() ?? '')}
-        />
-        <ErrorText message={!replacementConfirm ? replacementError : null} testID="settings-replace-start-error" />
-      </ScrollView>
+        <IconTileButton title="設定" Icon={SettingsIcon} testID="settings-open-settings" onPress={() => setSettingsOpen(true)} />
+        <IconTileButton title="お問い合わせ・利用規約" Icon={ContactIcon} testID="settings-open-contact" onPress={() => setContactOpen(true)} />
+      </View>
+      <ErrorText message={!replacementConfirm ? replacementError : null} testID="settings-replace-start-error" />
       {replacementConfirm ? <View testID="settings-replace-dialog" style={settingsPopupStyles.backdrop}>
         <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
           <Text style={settingsPopupStyles.title}>積み上げ時間は0からになります</Text>
@@ -137,7 +137,11 @@ export default function SettingsScreen() {
         onRelink={() => {
           setSettingsOpen(false);
           router.push({ pathname: '/x-link', params: { mode: 'relink' } });
-        }} /> : null}
+        }}
+        onLogout={() => requestAccountAction('logout', getCurrentUid() ?? '')}
+        onDelete={() => requestAccountAction('delete', getCurrentUid() ?? '')}
+      /> : null}
+      {contactOpen ? <ContactPopup onCancel={() => setContactOpen(false)} /> : null}
       {editing ? <GoalEditPopup goalId={editing.goalId} goal={editing.goal} onCancel={() => setEditing(null)}
         onSaved={(patch) => {
           setGoal((current) => current && current.goalId === editing.goalId
@@ -158,8 +162,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     paddingHorizontal: spacing.lg,
   },
-  content: {
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: spacing.md,
     paddingVertical: spacing.lg,
-    gap: spacing.md,
   },
 });

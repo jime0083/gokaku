@@ -15,10 +15,11 @@ import { xLinkApi } from '@/features/xLink/xLinkApi';
 import { loadLocalSessions, startLocalSession } from '@/features/timer/storage';
 
 /**
- * 設定タブ(3-15。requirements 4-6「設定」, 4-7)の画面テスト。
+ * 設定タブ(3-15 → 9-0f で縦2×横2の4つのボタンに変更。requirements 4-6「設定」, 4-7,
+ * requirements 11「設定画面の修正」)の画面テスト。
  * 今まで home.test.tsx の「6-2a」「6-2b」にあった、ホームの編集ポップアップ経由のテストを
  * 設定タブ経由に書き換えて移した(編集の中身・文言・動き自体は変えていない。home.tsx の「次の目標を設定」
- * (試験日以降)に関わる目標そのものの変更の流れは home.test.tsx に残り、「目標そのものを変更」ボタン経由の
+ * (試験日以降)に関わる目標そのものの変更の流れは home.test.tsx に残り、「目標そのものの変更」ボタン経由の
  * 流れは src/app/onboarding/__tests__/replacement.test.tsx に残る)。
  *
  * home.tsx が GoalEditPopup を直接保持しなくなったため、保存した内容がホームに反映されるかどうかは
@@ -147,16 +148,59 @@ async function renderSettingsRouter(): Promise<void> {
   });
 }
 
-it('設定タブは5項目を一覧表示し、キャンセルは置かない(requirements 4-6「設定」)', async () => {
+it('設定タブは縦2×横2の4つのボタン(左上・右上・左下・右下)を表示し、キャンセルは置かない(requirements 11「設定画面の修正」)', async () => {
   mockFetchActiveGoalForEditing.mockResolvedValue(null);
   await renderSettingsRouter();
   await waitFor(() => screen.getByTestId('settings-screen'));
-  expect(screen.getByText('目標の数値')).toBeTruthy();
-  expect(screen.getByText('設定とリンク')).toBeTruthy();
-  expect(screen.getByText('目標そのものを変更')).toBeTruthy();
-  expect(screen.getByText('ログアウト')).toBeTruthy();
-  expect(screen.getByText('アカウント削除')).toBeTruthy();
+  // 並び(左上→右上→左下→右下)は IconTileButton の描画順(flexWrap: 'wrap' の row)で表す。
+  // ここでは描画順そのものが左上から右下への読み順と一致することを確かめる
+  const tileTestIds = ['settings-edit-numbers', 'settings-replace-goal', 'settings-open-settings', 'settings-open-contact'];
+  const order = screen.getAllByRole('button')
+    .map((button) => button.props.testID as string | undefined)
+    .filter((testID): testID is string => tileTestIds.includes(testID ?? ''));
+  expect(order).toEqual(tileTestIds);
+  expect(screen.getByText('目標数値の変更')).toBeTruthy();
+  expect(screen.getByText('目標そのものの変更')).toBeTruthy();
+  expect(screen.getByText('設定')).toBeTruthy();
+  expect(screen.getByText('お問い合わせ・利用規約')).toBeTruthy();
   expect(screen.queryByText('キャンセル')).toBeNull();
+});
+
+it('「設定」ボタンを押すと設定のポップアップが開き、いちばん下にログアウト・アカウント削除がある(requirements 11)', async () => {
+  mockFetchActiveGoalForEditing.mockResolvedValue(null);
+  mockLoadSettings.mockResolvedValue({
+    uid: 'owner', checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
+  });
+  await renderSettingsRouter();
+  await waitFor(() => screen.getByTestId('settings-screen'));
+  await fireEvent.press(screen.getByTestId('settings-open-settings'));
+  await waitFor(() => screen.getByTestId('settings-check-toggle'));
+  expect(screen.getByTestId('settings-x-toggle')).toBeTruthy();
+  expect(screen.getByTestId('settings-notice-toggle')).toBeTruthy();
+  expect(screen.getByTestId('settings-subscription')).toBeTruthy();
+  // 「いちばん下」: 保存・キャンセルより後ろに並ぶ(requirements 11「設定」)
+  const popupButtonIds = ['settings-x-relink', 'settings-subscription', 'settings-save', 'settings-cancel', 'settings-logout', 'settings-delete-account'];
+  const order = screen.getAllByRole('button')
+    .map((button) => button.props.testID as string | undefined)
+    .filter((testID): testID is string => popupButtonIds.includes(testID ?? ''));
+  expect(order).toEqual(popupButtonIds);
+  expect(screen.queryByTestId('settings-terms')).toBeNull();
+  expect(screen.queryByTestId('settings-license')).toBeNull();
+});
+
+it('「お問い合わせ・利用規約」ボタンを押すとポップアップが開き、4つのボタンがある(requirements 11)', async () => {
+  mockFetchActiveGoalForEditing.mockResolvedValue(null);
+  await renderSettingsRouter();
+  await waitFor(() => screen.getByTestId('settings-screen'));
+  await fireEvent.press(screen.getByTestId('settings-open-contact'));
+  await waitFor(() => screen.getByTestId('contact-popup'));
+  expect(screen.getByText('利用規約')).toBeTruthy();
+  expect(screen.getByText('プライバシーポリシー')).toBeTruthy();
+  expect(screen.getByText('お問い合わせ')).toBeTruthy();
+  expect(screen.getByText('ライセンス')).toBeTruthy();
+  expect(screen.queryByTestId('settings-check-toggle')).toBeNull();
+  await fireEvent.press(screen.getByTestId('contact-close'));
+  await waitFor(() => expect(screen.queryByTestId('contact-popup')).toBeNull());
 });
 
 describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設)', () => {
@@ -402,11 +446,11 @@ describe('6-2b SettingsPopup through the settings tab(home から 3-15 で移設
     await fireEvent.press(screen.getByTestId('settings-open-settings'));
     await waitFor(() => screen.getByTestId('settings-check-toggle'));
   }
-  it('設定とリンクのキャンセルは破棄する。保存で閉じてタブを跨いでも保存値を再表示する', async () => {
+  it('設定のキャンセルは破棄する。保存で閉じてタブを跨いでも保存値を再表示する', async () => {
     await renderSettingsRouter();
     await waitFor(() => screen.getByTestId('settings-screen'));
-    expect(screen.getByText('目標の数値')).toBeTruthy();
-    expect(screen.getByText('設定とリンク')).toBeTruthy();
+    expect(screen.getByText('目標数値の変更')).toBeTruthy();
+    expect(screen.getByText('設定')).toBeTruthy();
     await openSettings();
     await fireEvent(screen.getByTestId('settings-x-toggle'), 'valueChange', true);
     await fireEvent.press(screen.getByTestId('settings-cancel'));

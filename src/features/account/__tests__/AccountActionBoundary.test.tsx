@@ -49,6 +49,15 @@ jest.mock('@/features/home/homeDataRepository', () => ({ fetchHomeData: jest.fn(
 jest.mock('@/features/onboarding/replacementStorage', () => ({ loadGoalReplacement: jest.fn() }));
 jest.mock('@/features/onboarding/storage', () => ({ loadOnboardingDraft: jest.fn() }));
 jest.mock('@/features/settings/settingsLinks', () => ({ openSettingsLink: jest.fn() }));
+// 9-0f: ログアウト・アカウント削除は SettingsScreen の「設定」ボタンが開く SettingsPopup の
+// いちばん下に移った(requirements 11)。このテストは SettingsPopup 自体の保存・X再連携は確かめない
+// (SettingsPopup.test.tsx・settings.test.tsx 側)ため、設定の読み込みは固定値で済ませる
+jest.mock('@/features/settings/settingsRepository', () => ({
+  loadSettings: jest.fn(async () => ({
+    uid: 'account-a', checkEnabled: true, xPostEnabled: false, achievementNoticeEnabled: true,
+  })),
+  updateSettings: jest.fn(),
+}));
 
 type Inspection = Awaited<ReturnType<typeof accountActionService.inspectPending>>;
 type Outcome = Awaited<ReturnType<typeof accountActionService.perform>>;
@@ -110,8 +119,14 @@ async function open(url = '/settings') {
   });
 }
 
-/** 3-15: ログアウト・アカウント削除は下部タブの「設定」(settings-logout・settings-delete-account)から直接呼ぶ */
+/**
+ * 3-15 → 9-0f: ログアウト・アカウント削除は下部タブの「設定」ボタン(settings-open-settings)が開く
+ * SettingsPopup のいちばん下(settings-logout・settings-delete-account)にある(requirements 11)
+ */
 async function menu(action: 'logout' | 'delete' = 'logout') {
+  await waitFor(() => expect(screen.getByTestId('settings-open-settings')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('settings-open-settings'));
+  await waitFor(() => screen.getByTestId('settings-check-toggle'));
   const testID = action === 'logout' ? 'settings-logout' : 'settings-delete-account';
   await waitFor(() => expect(screen.getByTestId(testID)).toBeEnabled());
   await fireEvent.press(screen.getByTestId(testID));

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { cleanup, fireEvent, screen, waitFor } from 'expo-router/testing-library';
+import { cleanup, fireEvent, screen, waitFor, within } from 'expo-router/testing-library';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
@@ -116,6 +116,18 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
+/**
+ * 選んでいるタブ自身の文字が隠れている(Text が描画されていない)ことを確かめる。
+ * 9-0f で設定タブの画面自体に「設定」の文字のボタン(IconTileButton)が増え、画面のどこにも
+ * 「設定」の文字がないことまでは確かめられなくなったため、role="tab" の要素の中に絞って確かめる
+ * (accessibilityLabel は選択に関わらず常に付くため、その中の Text の有無で見た目を見る)
+ */
+function expectTabLabelHidden(label: string) {
+  const tab = screen.getAllByRole('tab').find((candidate) => candidate.props.accessibilityLabel === label);
+  expect(tab).toBeTruthy();
+  expect(within(tab!).queryByText(label)).toBeNull();
+}
+
 describe('BottomTabBar(8-16b。requirements 4-6「下部タブの見た目と動き」)', () => {
   it('ホームで開くと、ホームの文字は隠れてタイマー・設定の文字は見える', async () => {
     const { result } = await renderApp('/home');
@@ -148,7 +160,10 @@ describe('BottomTabBar(8-16b。requirements 4-6「下部タブの見た目と動
     await waitFor(() => expect(result.getPathname()).toBe('/settings'));
     await waitFor(() => screen.getByTestId('settings-screen'));
 
-    expect(screen.queryByText('設定')).toBeNull();
+    // 9-0f: 設定タブの画面自体に「設定」の文字のボタン(IconTileButton)が増えたため、
+    // queryByText('設定') では画面全体に「設定」の文字がないことまでは確かめられない。
+    // タブバーの role="tab" の要素に絞って、選んでいる「設定」タブ自身の文字が隠れていることを確かめる
+    expectTabLabelHidden('設定');
     expect(screen.getByText('ホーム')).toBeTruthy();
     expect(screen.getByText('タイマー')).toBeTruthy();
   });

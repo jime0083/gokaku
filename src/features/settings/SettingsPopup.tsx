@@ -10,15 +10,17 @@ import { spacing } from '@/theme/spacing';
 
 import { GOOGLE_SANS_LICENSE_TEXT } from './googleSansLicense';
 import type { LoadedSettings } from './settings';
-import { openSettingsLink, type SettingsLink } from './settingsLinks';
+import { openSettingsLink } from './settingsLinks';
 import { loadSettings, updateSettings } from './settingsRepository';
 
-type Action = 'load' | 'save' | SettingsLink;
+type Action = 'load' | 'save' | 'subscription';
 
-export function SettingsPopup({ onCancel, onSaved, onRelink }: {
+export function SettingsPopup({ onCancel, onSaved, onRelink, onLogout, onDelete }: {
   onCancel: () => void;
   onSaved: () => void;
   onRelink?: () => void;
+  onLogout: () => void;
+  onDelete: () => void;
 }) {
   const [draft, setDraft] = useState<LoadedSettings | null>(null);
   const [initialDraft, setInitialDraft] = useState<LoadedSettings | null>(null);
@@ -27,7 +29,6 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
   const busyRef = useRef(false);
   const mounted = useRef(true);
   const [failedAction, setFailedAction] = useState<Action | null>(null);
-  const [licenseOpen, setLicenseOpen] = useState(false);
 
   const run = useCallback(async (action: Action) => {
     if (busyRef.current) return;
@@ -96,10 +97,10 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
     onRelink();
   };
 
-  return <>
+  return (
     <View testID="settings-popup" style={settingsPopupStyles.backdrop}>
       <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
-        <Text style={settingsPopupStyles.title}>設定とリンク</Text>
+        <Text style={settingsPopupStyles.title}>設定</Text>
         <ScrollView testID="settings-scroll" contentContainerStyle={settingsPopupStyles.content}>
           {draft ? <>
             <View style={settingsPopupStyles.row}>
@@ -126,14 +127,6 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
             message="未保存の設定があります。先に保存またはキャンセルしてください" /> : null}
           <PrimaryButton title="サブスクリプションの管理" variant="secondary" testID="settings-subscription"
             disabled={busy} onPress={() => void run('subscription')} />
-          <PrimaryButton title="利用規約" variant="secondary" testID="settings-terms"
-            disabled={busy} onPress={() => void run('terms')} />
-          <PrimaryButton title="プライバシーポリシー" variant="secondary" testID="settings-privacy"
-            disabled={busy} onPress={() => void run('privacy')} />
-          <PrimaryButton title="お問い合わせ" variant="secondary"
-            testID="settings-contact" disabled={busy} onPress={() => void run('contact')} />
-          <PrimaryButton title="ライセンス" variant="secondary" testID="settings-license"
-            disabled={busy} onPress={() => setLicenseOpen(true)} />
           {failedAction ? <>
             <ErrorText testID="settings-error" message="通信できませんでした。電波の良い場所で再度お試しください" />
             <PrimaryButton title="再試行" testID="settings-retry" disabled={busy} onPress={() => void run(failedAction)} />
@@ -141,17 +134,19 @@ export function SettingsPopup({ onCancel, onSaved, onRelink }: {
           <PrimaryButton title="保存" testID="settings-save" disabled={busy || !draft} onPress={() => void run('save')} />
           <PrimaryButton title="キャンセル" variant="secondary" testID="settings-cancel" disabled={busy}
             onPress={onCancel} />
+          <PrimaryButton title="ログアウト" testID="settings-logout" onPress={onLogout} />
+          <PrimaryButton title="アカウント削除" testID="settings-delete-account" onPress={onDelete} />
         </ScrollView>
       </View>
     </View>
-    {licenseOpen ? <GoogleSansLicenseOverlay onClose={() => setLicenseOpen(false)} /> : null}
-  </>;
+  );
 }
 
 /**
- * 「ライセンス」を押したときに設定とリンクの上に重ねる、Google Sans の OFL 全文(著作権の表示を含む)。
- * SettingsPopup から切り出したのは、ログイン・目標登録を経ずに表示だけを確かめる
- * dev-license-probe(開発ビルド専用)から直接マウントできるようにするため
+ * 「ライセンス」を押したときに「お問い合わせ・利用規約」ポップアップ(ContactPopup)の上に重ねる、
+ * Google Sans の OFL 全文(著作権の表示を含む)。SettingsPopup から切り出した(3-11h 当時はここから
+ * 開いていたが、9-0f で「ライセンス」は ContactPopup へ移った)のは、ログイン・目標登録を経ずに
+ * 表示だけを確かめる dev-license-probe(開発ビルド専用)から直接マウントできるようにするため
  * (3-11h 完了条件(3) の iPhone SE スクショは、設定画面がログイン後の Home タブからしか
  * 開けず、Google/Apple のログインは Maestro は元より自動操作できないため)。
  */

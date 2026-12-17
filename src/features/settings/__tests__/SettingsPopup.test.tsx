@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { getCurrentUid } from '@/config/firebase';
 import { SettingsPopup } from '../SettingsPopup';
-import { GOOGLE_SANS_LICENSE_TEXT } from '../googleSansLicense';
 import { loadSettings, updateSettings } from '../settingsRepository';
 import { openSettingsLink } from '../settingsLinks';
 jest.mock('../settingsRepository', () => ({ loadSettings: jest.fn(), updateSettings: jest.fn() }));
@@ -9,6 +8,8 @@ jest.mock('../settingsLinks', () => ({ openSettingsLink: jest.fn() }));
 jest.mock('@/config/firebase', () => ({ getCurrentUid: jest.fn() }));
 const onCancel = jest.fn();
 const onSaved = jest.fn();
+const onLogout = jest.fn();
+const onDelete = jest.fn();
 const settings = { uid: 'owner', checkEnabled: false, xPostEnabled: true, achievementNoticeEnabled: true };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -19,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await cleanup(); });
 async function open() {
-  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} />);
+  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onLogout={onLogout} onDelete={onDelete} />);
   await waitFor(() => expect(screen.getByTestId('settings-check-toggle')).toBeTruthy());
 }
 it('prefills current booleans and cancels without writing', async () => {
@@ -54,7 +55,7 @@ it('retains draft on failure and retries same three booleans before closing', as
 });
 it('read failure disables save and retries read rather than saving defaults', async () => {
   jest.mocked(loadSettings).mockRejectedValueOnce(new Error('offline'));
-  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} />);
+  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onLogout={onLogout} onDelete={onDelete} />);
   await waitFor(() => expect(screen.getByTestId('settings-error')).toBeTruthy());
   expect(screen.getByTestId('settings-save')).toBeDisabled();
   expect(screen.queryByTestId('settings-check-toggle')).toBeNull();
@@ -62,25 +63,21 @@ it('read failure disables save and retries read rather than saving defaults', as
   await waitFor(() => expect(screen.getByTestId('settings-check-toggle').props.value).toBe(false));
   expect(updateSettings).not.toHaveBeenCalled();
 });
-it.each(['subscription', 'terms', 'privacy', 'contact'] as const)('retries requested %s link only, preserving unsaved draft', async (action) => {
+it('retries requested subscription link only, preserving unsaved draft', async () => {
   await open();
   await fireEvent(screen.getByTestId('settings-check-toggle'), 'valueChange', true);
   jest.mocked(openSettingsLink).mockRejectedValueOnce(new Error('failed'));
-  await fireEvent.press(screen.getByTestId(`settings-${action}`));
+  await fireEvent.press(screen.getByTestId('settings-subscription'));
   await waitFor(() => expect(screen.getByTestId('settings-error')).toBeTruthy());
   await fireEvent.press(screen.getByTestId('settings-retry'));
   await waitFor(() => expect(screen.queryByTestId('settings-error')).toBeNull());
-  expect(jest.mocked(openSettingsLink).mock.calls).toEqual([[action], [action]]);
+  expect(jest.mocked(openSettingsLink).mock.calls).toEqual([['subscription'], ['subscription']]);
   expect(screen.getByTestId('settings-check-toggle').props.value).toBe(true);
   expect(updateSettings).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
 });
-it('enables contact link and prevents duplicate saves while pending', async () => {
+it('prevents duplicate saves while pending', async () => {
   await open();
-  expect(screen.getByText('お問い合わせ')).toBeTruthy();
-  expect(screen.getByTestId('settings-contact')).toBeEnabled();
-  await fireEvent.press(screen.getByTestId('settings-contact'));
-  expect(openSettingsLink).toHaveBeenCalledWith('contact');
   let finish!: () => void;
   jest.mocked(updateSettings).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
   await fireEvent.press(screen.getByTestId('settings-save'));
@@ -94,7 +91,7 @@ it('enables contact link and prevents duplicate saves while pending', async () =
 
 it.each(['settings-check-toggle', 'settings-x-toggle', 'settings-notice-toggle'])('blocks relink for dirty %s and permits original value', async (id) => {
   const onRelink = jest.fn();
-  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onRelink={onRelink} />);
+  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onRelink={onRelink} onLogout={onLogout} onDelete={onDelete} />);
   await waitFor(() => expect(screen.getByTestId('settings-x-relink')).toBeEnabled());
   const original = screen.getByTestId(id).props.value as boolean;
   await fireEvent(screen.getByTestId(id), 'valueChange', !original);
@@ -110,25 +107,25 @@ it.each(['settings-check-toggle', 'settings-x-toggle', 'settings-notice-toggle']
   expect(onRelink).toHaveBeenCalledTimes(1);
 });
 
-it('shows the full license text over the settings popup and closes back to it', async () => {
-  await open();
-  expect(screen.queryByTestId('settings-license-popup')).toBeNull();
-  await fireEvent.press(screen.getByTestId('settings-license'));
-  expect(screen.getByTestId('settings-popup')).toBeTruthy();
-  expect(screen.getByTestId('settings-license-popup')).toBeTruthy();
-  expect(screen.getByTestId('settings-license-text')).toHaveTextContent(GOOGLE_SANS_LICENSE_TEXT.replace(/\n/g, ' '));
-  await fireEvent.press(screen.getByTestId('settings-license-close'));
-  expect(screen.queryByTestId('settings-license-popup')).toBeNull();
-  expect(screen.getByTestId('settings-popup')).toBeTruthy();
-});
-
 it('does not enter relink for a stale loaded UID', async () => {
   const onRelink = jest.fn();
-  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onRelink={onRelink} />);
+  await render(<SettingsPopup onCancel={onCancel} onSaved={onSaved} onRelink={onRelink} onLogout={onLogout} onDelete={onDelete} />);
   await waitFor(() => expect(screen.getByTestId('settings-x-relink')).toBeEnabled());
   jest.mocked(getCurrentUid).mockReturnValue('other-owner');
   await fireEvent.press(screen.getByTestId('settings-x-relink'));
   expect(onRelink).not.toHaveBeenCalled();
   expect(screen.getByTestId('settings-error')).toBeTruthy();
   expect(updateSettings).not.toHaveBeenCalled();
+});
+
+/** 9-0f: ログアウト・アカウント削除は SettingsPopup のいちばん下に移した(requirements 11) */
+it('shows logout and delete at the bottom and calls the given handlers', async () => {
+  await open();
+  expect(screen.getByTestId('settings-logout')).toBeTruthy();
+  expect(screen.getByTestId('settings-delete-account')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('settings-logout'));
+  expect(onLogout).toHaveBeenCalledTimes(1);
+  expect(onDelete).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('settings-delete-account'));
+  expect(onDelete).toHaveBeenCalledTimes(1);
 });
