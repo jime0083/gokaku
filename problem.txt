@@ -3339,3 +3339,10 @@
 - 状態: 記録のみ(9-1c では新しい describe を前に置いて避けた)
 - 発生: src/features/timer/__tests__/useTimerSession.test.ts の describe('background timer gate') の中の jest.spyOn(AppState, 'addEventListener') が、そのテストの後も残り、後に置いたスパイを使わないテストで AppState.addEventListener が undefined を返して subscription.remove() で TypeError になる(9-1c のレビューで、describe の並びを入れ替えて4件が失敗することを再現)
 - 対応の案: そのスパイをテストごとに mockRestore する(後片付け)。今は新しいテストを「background timer gate」より前に置くことで避けている
+
+## P-225: iPhone SE の E2E(register_and_timer)が、タイマー開始の通知の許可のダイアログの辺りで失敗した
+- 記録日: 2026-12-17
+- 状態: 記録のみ(Phase の終わりの E2E で調べる。CLAUDE.md「テストの道具側の問題」の扱い。アプリの原因かは未確認)
+- 発生: 9-0f の作業中に `npm run e2e -- register_and_timer` を流したところ、iPhone SE は 03_home_timer.yaml のタイマー開始の直後(通知の許可のダイアログをタップする辺り)で失敗、iPhone 16 Pro Max は成功(12枚)。SE もホームまでは進んだ。8-16c(2026-12-15)の時点では SE・Pro Max とも成功していた
+- その後に入った変更: 9-1c(達成・未達成の通知の予約、前面の通知の表示)、9-1d、9-0c〜9-0e(オンボーディング)。通知の許可の扱いに関わる 9-1c が関係するかは未確認
+- 対応: Phase 9 の終わりの E2E のときに、失敗の場面(Maestro の出力・スクショ)を見て原因を調べる
