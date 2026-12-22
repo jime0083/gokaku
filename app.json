@@ -2,7 +2,7 @@
   "expo": {
     "name": "gokaku",
     "slug": "gokaku",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "gokaku",
     "userInterfaceStyle": "light",
@@ -15,7 +15,7 @@
       "supportsTablet": false,
       "icon": "./assets/app-icon-v3.png",
       "googleServicesFile": "./config/GoogleService-Info.emulator.plist",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "CFBundleDisplayName": "合格タイマー",
         "NSSupportsLiveActivities": true,
