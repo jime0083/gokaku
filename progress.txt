@@ -1812,6 +1812,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) 画面テスト(初回の閉じるで1回呼ぶ・2回目は呼ばない・別のアカウントでは改めて1回) (2) 入れた部品の版と Expo SDK の対応・npm audit (3) npm test・typecheck・lint
       ※完了(2026-12-22): review PASS(npm test 140/2586・test:tz、typecheck・lint)。expo-store-review 57.0.3(依存なし・config plugin 不要)。閉じて1秒後、ホームにいて同じアカウントなら isAvailableAsync → requestReview(タブ移動・バックグラウンドでは呼ばない)。Apple の決まり: 開発用ビルドでは毎回出る、TestFlight では出ない、本番は年3回まで
   [ ] 9-2R 1.0.2 として提出(9-R と同じ流れ。バージョン 1.0.2・ビルド 3、本番の prebuild、ユーザーの実機の確認、アーカイブ・提出)
+      ※2026-12-22: app.json を 1.0.2/ビルド 3 に(review PASS)。APP_ENV=production で prebuild(本番のプロジェクト・1.0.2(3)・暗号化のキー false・スキームの Run は Release で StoreKit の参照なし=9-T1 の自動設定が効いた)。残り: ユーザーの実機の確認、アーカイブ・提出
 [ ] 9-3 勉強日「週○日以上」の設定と休みの曜日指定
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
 
