@@ -1,5 +1,6 @@
 import { calculateHomeSummary, formatWithThousandsSeparator, splitHoursMinutes, toJstDateKey, type HomeSummary, type WeeklySummaryOk } from '@shared/index';
 import { useFocusEffect, useRouter } from 'expo-router';
+import * as StoreReview from 'expo-store-review';
 import { useCallback, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +42,13 @@ type LoadState =
 type WeeklySummaryPopupState =
   | { status: 'hidden' }
   | { status: 'show'; uid: string; summary: WeeklySummaryOk };
+
+/**
+ * 9-2c: 初めて「先週のまとめ」を閉じたあとにレビューのお願いを出すまで待つ時間(ms)。
+ * Apple はボタンを押したことへの応答として requestReview を呼ばないよう求めているため、
+ * 閉じた直後ではなく少し間を置いてから呼ぶ(requirements 11「9-2 の詳しい仕様」)。
+ */
+const REVIEW_REQUEST_DELAY_MS = 1_000;
 
 function summarizeHomeData(data: HomeData, now: number): LoadState {
   try {
@@ -129,13 +137,35 @@ export default function HomeScreen() {
     router.push({ pathname: '/x-link', params: { mode: 'relink' } });
   };
 
+  /**
+   * 9-2c: 初めて「先週のまとめ」を閉じたアカウントにだけ、少し間を置いてから Apple 標準の
+   * レビューのお願い(StoreKit の requestReview。App Store の決まり 5.6.1)を1回出す
+   * (requirements 11「9-2 の詳しい仕様」)。実際に表示するかは iOS が決める。
+   * 待っている間に画面を離れた(フォーカスを失った・アカウントが変わった)場合は呼ばない。
+   * 呼び出しが失敗しても画面には影響させない(握りつぶす)。
+   */
+  const scheduleReviewRequest = (uid: string) => {
+    setTimeout(() => {
+      void (async () => {
+        if (homeContext.current.owner !== uid || !homeContext.current.active) return;
+        try {
+          const available = await StoreReview.isAvailableAsync();
+          if (!available || homeContext.current.owner !== uid || !homeContext.current.active) return;
+          await StoreReview.requestReview();
+        } catch {
+          // 失敗してもホーム画面の表示・操作には影響させない(記録だけにとどめる)
+        }
+      })();
+    }, REVIEW_REQUEST_DELAY_MS);
+  };
+
   const closeWeeklySummary = async () => {
     if (!canOperateHomeAction() || weeklySummaryLock.current || weeklySummary.status !== 'show') return;
     const { uid, summary } = weeklySummary;
     weeklySummaryLock.current = true;
+    let isFirstSummary = false;
     try {
-      // 戻り値(isFirstSummary)は 9-2c が初回だけレビューのお願いを出す判断に使う(このタスクでは呼ばない)
-      await markWeeklySummaryShown(uid, summary.weekStart);
+      ({ isFirstSummary } = await markWeeklySummaryShown(uid, summary.weekStart));
     } catch {
       // 端末への記録に失敗しても「閉じる」操作自体は進める(次回開いたときにまた出る可能性がある)
     } finally {
@@ -143,6 +173,9 @@ export default function HomeScreen() {
     }
     if (getCurrentUid() === uid) {
       setWeeklySummary({ status: 'hidden' });
+    }
+    if (isFirstSummary) {
+      scheduleReviewRequest(uid);
     }
   };
 

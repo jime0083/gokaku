@@ -143,6 +143,17 @@ jest.mock('expo-apple-authentication', () => {
 // 登録する」の重ねた表示(pace.tsx。3-11c)が常にこのモジュールを使うため、expo-apple-authentication と
 // 同じ形で全テストで共通の最小モックに差し替える(ボタンは testID・onPress をそのまま伝える
 // Pressable にする)。signIn 等の挙動を確かめるテスト(googleSignIn.test.ts 等)は個別にさらに上書きする
+// expo-store-review はネイティブの StoreKit(SKStoreReviewController)の API を直接呼ぶため、
+// Jest 環境ではそのまま import・呼び出しできない(9-2 の前の制約確認)。
+// requestReview を呼んだこと自体を確かめたいテストのための最小モック。
+// 既定値は「使える」にし、個別のテストは必要に応じて各 jest.fn() の戻り値を上書きする
+jest.mock('expo-store-review', () => ({
+  isAvailableAsync: jest.fn().mockResolvedValue(true),
+  hasAction: jest.fn().mockResolvedValue(true),
+  requestReview: jest.fn().mockResolvedValue(undefined),
+  storeUrl: jest.fn(() => null),
+}));
+
 jest.mock('@react-native-google-signin/google-signin', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');

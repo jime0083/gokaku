@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-rou
 
 import type { HomeData, HomeDataResult } from '@/features/home/homeDataRepository';
 import type { GoalDisplayName } from '@/features/goals/goalDisplayName';
+import * as StoreReview from 'expo-store-review';
 import * as WebBrowser from 'expo-web-browser';
 import type { OpenSession } from '@/features/xLink/authBrowser';
 import { xLinkApi, type XLinkPending } from '@/features/xLink/xLinkApi';
@@ -1107,5 +1108,105 @@ describe('9-2b 先週のまとめポップアップ(requirements 11「9-2 の詳
     await renderHomeRouter();
     await waitFor(() => screen.getByTestId('home-goal-not-set-text'));
     expect(screen.queryByTestId('weekly-summary-popup')).toBeNull();
+  });
+});
+
+describe('9-2c 初めての「先週のまとめ」閉じたあとのレビューのお願い(requirements 11「9-2 の詳しい仕様」)', () => {
+  // 2026-10-12(月)〜10-18(日)が「今週」。先週は 2026-10-05(月)〜10-11(日)。
+  const WEEK_GOAL = { targetHours: 10, startDate: '2026-10-05', examDate: '2026-10-20' };
+  // home.tsx の REVIEW_REQUEST_DELAY_MS(「閉じる」から少し間を置いて呼ぶまでの待ち時間)と同じ値。
+  const REVIEW_REQUEST_DELAY_MS = 1_000;
+
+  async function openAndCloseWeeklySummary(): Promise<void> {
+    await waitFor(() => screen.getByTestId('weekly-summary-popup'));
+    await fireEvent.press(screen.getByTestId('weekly-summary-close'));
+    await waitFor(() => expect(screen.queryByTestId('weekly-summary-popup')).toBeNull());
+  }
+
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('初めて閉じたときは、少し間を置いてから1回だけ requestReview を呼ぶ', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+
+    // 閉じた直後(ボタン操作への応答として)は呼ばない
+    expect(StoreReview.requestReview).not.toHaveBeenCalled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS - 1); });
+    expect(StoreReview.requestReview).not.toHaveBeenCalled();
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+    expect(StoreReview.isAvailableAsync).toHaveBeenCalledTimes(1);
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('同じアカウントの2回目(次の週)のまとめを閉じても呼ばない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
+
+    // 翌週の月曜(先週は10-12〜10-18。期間内)にもう一度出る
+    jest.setSystemTime(new Date('2026-10-19T10:00:00+09:00'));
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
+    await openAndCloseWeeklySummary();
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('別のアカウントでは、そのアカウントの初回で改めて1回呼ぶ', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
+
+    await cleanup();
+    jest.mocked(firebaseConfig.getCurrentUid).mockReturnValue('other-owner');
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+    expect(await loadWeeklySummaryNotice('other-owner')).toEqual({
+      version: 1, uid: 'other-owner', lastShownWeekStart: '2026-10-05',
+    });
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.requestReview).toHaveBeenCalledTimes(2);
+  });
+
+  it('isAvailableAsync が false(TestFlight 等)のときは呼ばない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    jest.mocked(StoreReview.isAvailableAsync).mockResolvedValueOnce(false);
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.isAvailableAsync).toHaveBeenCalledTimes(1);
+    expect(StoreReview.requestReview).not.toHaveBeenCalled();
+  });
+
+  it('待っている間に画面を離れる(バックグラウンドになる)と呼ばない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await openAndCloseWeeklySummary();
+
+    await act(async () => { triggerAppStateChange('background'); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
+    expect(StoreReview.isAvailableAsync).not.toHaveBeenCalled();
+    expect(StoreReview.requestReview).not.toHaveBeenCalled();
   });
 });
