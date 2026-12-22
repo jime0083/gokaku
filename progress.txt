@@ -1768,7 +1768,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       内容: fetchAndApplyLatestSubscriptionStatus で 9-P1 の計算を使い、deps(VerifyApplePurchaseDeps・AppleServerNotificationDeps)に許可リストを渡す。延ばしたときは uid を含めずに記録を1行
       完了条件: (1) Emulator のテスト: 許可した uid のテスト環境の購入で users.subscription と履歴の after.expiresAt が購入+30日・active (2) 延ばしたあとに DID_RENEW・EXPIRED の通知が来ても戻らない、取り消しはすぐ切れる (3) 許可していない uid・本番の購入は今どおり、既存のテストが通る (4) 延ばした履歴を持つ人が翌日 0:00 に判定される(judgeUserDay) (5) review の後 security
       ※完了(2026-12-22): review・security PASS(test:functions 64/1999、typecheck・lint・npm test)。resolveEffectiveExpiry には署名を確かめた後の値とサーバーが決めた API の環境だけを渡す。所有権の確認は延長の前。延ばしたときの記録は環境だけ(uid・取引の ID なし)。アプリの変更なし
-  [ ] 9-P3 本番への反映(ユーザーの承認を得てから): ユーザーが教えた uid を functions/.env.syuchyuchyu に書き、verifyApplePurchase・appleServerNotification をデプロイ。ユーザーが Xcode のアプリで購入し直し、日をまたいで再起動・0:00 の投稿(自分の X アカウント)を確かめる
+  [ ] 9-P3 本番への反映(ユーザーの承認を得てから)  ※2026-12-22 ユーザー承認。テスト用アカウントの uid を functions/.env.syuchyuchyu の SANDBOX_TEST_EXTENSION_UIDS に書き、verifyApplePurchase・appleServerNotification を本番にデプロイ済み(成功)。残り: ユーザーの確認(購入し直し → 日をまたいで再起動・0:00 の投稿): ユーザーが教えた uid を functions/.env.syuchyuchyu に書き、verifyApplePurchase・appleServerNotification をデプロイ。ユーザーが Xcode のアプリで購入し直し、日をまたいで再起動・0:00 の投稿(自分の X アカウント)を確かめる
 
 [ ] 9-2 毎週月曜の初回起動時の先週まとめポップアップ
 [ ] 9-3 勉強日「週○日以上」の設定と休みの曜日指定
