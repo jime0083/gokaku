@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { Keyboard } from 'react-native';
+import { Keyboard, StyleSheet } from 'react-native';
+import type { ReactTestRendererJSON } from 'react-test-renderer';
 
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
@@ -13,6 +14,7 @@ import type { HomeData, HomeDataResult } from '@/features/home/homeDataRepositor
 import type { ActiveGoalForEditing } from '@/features/goals/activeGoalRepository';
 import { xLinkApi } from '@/features/xLink/xLinkApi';
 import { loadLocalSessions, startLocalSession } from '@/features/timer/storage';
+import { spacing } from '@/theme/spacing';
 
 /**
  * 設定タブ(3-15 → 9-0f で縦2×横2の4つのボタンに変更。requirements 4-6「設定」, 4-7,
@@ -162,8 +164,63 @@ it('設定タブは縦2×横2の4つのボタン(左上・右上・左下・右�
   expect(screen.getByText('目標数値の変更')).toBeTruthy();
   expect(screen.getByText('目標そのものの変更')).toBeTruthy();
   expect(screen.getByText('設定')).toBeTruthy();
-  expect(screen.getByText('お問い合わせ・利用規約')).toBeTruthy();
+  // 9-0j: 「お問い合わせ・利用規約」→「お問い合わせ」(requirements 11「設定画面の修正」6)
+  expect(screen.getByText('お問い合わせ')).toBeTruthy();
   expect(screen.queryByText('キャンセル')).toBeNull();
+});
+
+/**
+ * react-native-svg の Svg は host component "RNSVGSvgView" になる(width・height を持つ)。
+ * settingsIcons.test.tsx の collectByType と同じ方法で、画面(screen.toJSON())から拾う
+ */
+function collectByType(node: ReactTestRendererJSON | null, type: string): ReactTestRendererJSON[] {
+  if (!node) return [];
+  const self = node.type === type ? [node] : [];
+  const children = (node.children ?? []).flatMap((child) =>
+    typeof child === 'string' ? [] : collectByType(child, type));
+  return [...self, ...children];
+}
+
+it('9-0j: 4つのボタンのアイコンの実際の大きさが150%の60になる(requirements 11「設定画面の修正」6)', async () => {
+  mockFetchActiveGoalForEditing.mockResolvedValue(null);
+  await renderSettingsRouter();
+  await waitFor(() => screen.getByTestId('settings-screen'));
+  // settingsIcons.tsx の本物のアイコン(Svg)が4つとも IconTileButton から渡される
+  // ICON_SIZE(=60。40 の150%)で描かれていることを確かめる。各ボタンのまとまり
+  // (${testID}-content)に絞って拾う(タブバー自身の Svg(下線等)を含めないため)
+  const tileTestIds = ['settings-edit-numbers', 'settings-replace-goal', 'settings-open-settings', 'settings-open-contact'];
+  tileTestIds.forEach((testID) => {
+    const content = screen.getByTestId(`${testID}-content`);
+    const svgs = collectByType(content.toJSON(), 'RNSVGSvgView');
+    expect(svgs).toHaveLength(1);
+    expect(svgs[0].props.width).toBe(60);
+    expect(svgs[0].props.height).toBe(60);
+  });
+});
+
+it('9-0j: 4つのボタンはアイコン・文字の並べ方(スタイル)が同じ(requirements 11「設定画面の修正」6)', async () => {
+  mockFetchActiveGoalForEditing.mockResolvedValue(null);
+  await renderSettingsRouter();
+  await waitFor(() => screen.getByTestId('settings-screen'));
+  const tileTestIds = ['settings-edit-numbers', 'settings-replace-goal', 'settings-open-settings', 'settings-open-contact'];
+  // 外枠(正方形。aspectRatio・flexBasis)は4つとも同じ値であること
+  const tileStyles = tileTestIds.map((testID) => {
+    const flattened = StyleSheet.flatten(screen.getByTestId(testID).props.style) as Record<string, unknown>;
+    const { flexBasis, aspectRatio } = flattened;
+    return { flexBasis, aspectRatio };
+  });
+  expect(tileStyles[0]).toEqual({ flexBasis: '48%', aspectRatio: 1 });
+  tileStyles.forEach((style) => expect(style).toEqual(tileStyles[0]));
+  // アイコン・文字を実際に上下中央に置く内側のまとまり(styles.content)も4つとも同じ値であること。
+  // aspectRatio を持つ外枠に直接 justifyContent を付けると上下の空白が同じにならない(実機測定で確認
+  // 済み。IconTileButton.tsx のコメント参照)ため、内側の View を flex: 1 で広げてから中央に置く作り
+  const contentStyles = tileTestIds.map((testID) => {
+    const flattened = StyleSheet.flatten(screen.getByTestId(`${testID}-content`).props.style) as Record<string, unknown>;
+    const { flex, alignSelf, alignItems, justifyContent, gap } = flattened;
+    return { flex, alignSelf, alignItems, justifyContent, gap };
+  });
+  expect(contentStyles[0]).toEqual({ flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', gap: spacing.sm });
+  contentStyles.forEach((style) => expect(style).toEqual(contentStyles[0]));
 });
 
 it('「設定」ボタンを押すと設定のポップアップが開き、いちばん下にログアウト・アカウント削除がある(requirements 11)', async () => {
@@ -188,15 +245,18 @@ it('「設定」ボタンを押すと設定のポップアップが開き、い�
   expect(screen.queryByTestId('settings-license')).toBeNull();
 });
 
-it('「お問い合わせ・利用規約」ボタンを押すとポップアップが開き、4つのボタンがある(requirements 11)', async () => {
+it('「お問い合わせ」ボタンを押すとポップアップが開き、見出しも「お問い合わせ」で4つのボタンがある(9-0j。requirements 11)', async () => {
   mockFetchActiveGoalForEditing.mockResolvedValue(null);
   await renderSettingsRouter();
   await waitFor(() => screen.getByTestId('settings-screen'));
   await fireEvent.press(screen.getByTestId('settings-open-contact'));
   await waitFor(() => screen.getByTestId('contact-popup'));
+  // タイル(IconTileButton)・見出し(Text)・ポップアップ内の「お問い合わせ」ボタン(PrimaryButton)の
+  // 3つが「お問い合わせ」になる
+  expect(screen.getAllByText('お問い合わせ')).toHaveLength(3);
   expect(screen.getByText('利用規約')).toBeTruthy();
   expect(screen.getByText('プライバシーポリシー')).toBeTruthy();
-  expect(screen.getByText('お問い合わせ')).toBeTruthy();
+  expect(screen.getByTestId('settings-contact')).toBeTruthy();
   expect(screen.getByText('ライセンス')).toBeTruthy();
   expect(screen.queryByTestId('settings-check-toggle')).toBeNull();
   await fireEvent.press(screen.getByTestId('contact-close'));

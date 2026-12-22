@@ -22,8 +22,9 @@ import { spacing } from '@/theme/spacing';
 
 /**
  * 設定タブ(3-15 で5項目の一覧として作成 → 9-0f で縦2×横2の4つのボタンに変更。
- * requirements 4-6「設定」, 4-7, requirements 11「設定画面の修正(2026-12-16 ユーザー決定)」)。
- * 左上「目標数値の変更」・右上「目標そのものの変更」・左下「設定」・右下「お問い合わせ・利用規約」。
+ * requirements 4-6「設定」, 4-7, requirements 11「設定画面の修正(2026-12-16 ユーザー決定。
+ * 2026-12-22 に 9-0j でアイコンの大きさ・配置・右下のボタンの文字を修正)」)。
+ * 左上「目標数値の変更」・右上「目標そのものの変更」・左下「設定」・右下「お問い合わせ」。
  * 押した後の重ねる表示(GoalEditPopup・SettingsPopup・ContactPopup・目標そのものの変更の確認)は
  * 今までと同じものを使う(ログアウト・アカウント削除は SettingsPopup の中のいちばん下に移した。
  * 利用規約・プライバシーポリシー・お問い合わせ・ライセンスは ContactPopup に移した)。
@@ -113,7 +114,7 @@ export default function SettingsScreen() {
           onPress={openReplacement}
         />
         <IconTileButton title="設定" Icon={SettingsIcon} testID="settings-open-settings" onPress={() => setSettingsOpen(true)} />
-        <IconTileButton title="お問い合わせ・利用規約" Icon={ContactIcon} testID="settings-open-contact" onPress={() => setContactOpen(true)} />
+        <IconTileButton title="お問い合わせ" Icon={ContactIcon} testID="settings-open-contact" onPress={() => setContactOpen(true)} />
       </View>
       <ErrorText message={!replacementConfirm ? replacementError : null} testID="settings-replace-start-error" />
       {replacementConfirm ? <View testID="settings-replace-dialog" style={settingsPopupStyles.backdrop}>
@@ -161,12 +162,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.lg,
+    // 9-0j(requirements 11「設定画面の修正」6): 4つのボタンのまとまりを、タブバー・上の
+    // 安全領域を除いた範囲の横・縦とも中央に置く。横方向は grid の左右対称な余白(space-between)
+    // で既に中央になっているため、ここでは縦方向を中央にする
+    justifyContent: 'center',
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: spacing.md,
-    paddingVertical: spacing.lg,
   },
 });

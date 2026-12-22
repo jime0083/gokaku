@@ -10,7 +10,8 @@ import { openSettingsLink, type SettingsLink } from './settingsLinks';
 type LinkAction = Exclude<SettingsLink, 'subscription'>;
 
 /**
- * 設定タブの「お問い合わせ・利用規約」のポップアップ(9-0f。requirements 11「設定画面の修正」)。
+ * 設定タブの「お問い合わせ」のポップアップ(9-0f。requirements 11「設定画面の修正」。
+ * 9-0j でボタンの文字・見出しを「お問い合わせ・利用規約」から「お問い合わせ」に変更)。
  * 「利用規約」「プライバシーポリシー」「お問い合わせ」「ライセンス」の4つ(開く先・ライセンスの表示は
  * 今までの SettingsPopup にあったものと同じ)。トグルや保存を持たないため「保存/キャンセル」ではなく
  * 「閉じる」のみ。同じ画面の上に重ねる(React Native の Modal は使わない)
@@ -46,7 +47,7 @@ export function ContactPopup({ onCancel }: { onCancel: () => void }) {
     <>
       <View testID="contact-popup" style={settingsPopupStyles.backdrop}>
         <View style={settingsPopupStyles.popup} accessibilityViewIsModal>
-          <Text style={settingsPopupStyles.title}>お問い合わせ・利用規約</Text>
+          <Text style={settingsPopupStyles.title}>お問い合わせ</Text>
           <ScrollView testID="contact-scroll" contentContainerStyle={settingsPopupStyles.content}>
             <PrimaryButton title="利用規約" variant="secondary" testID="settings-terms"
               disabled={busy} onPress={() => void run('terms')} />

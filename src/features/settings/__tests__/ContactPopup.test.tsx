@@ -7,7 +7,8 @@ import { openSettingsLink } from '../settingsLinks';
 jest.mock('../settingsLinks', () => ({ openSettingsLink: jest.fn() }));
 
 /**
- * 設定タブの「お問い合わせ・利用規約」のポップアップ(9-0f。requirements 11「設定画面の修正」)。
+ * 設定タブの「お問い合わせ」のポップアップ(9-0f。requirements 11「設定画面の修正」。
+ * 9-0j でボタンの文字・見出しを「お問い合わせ・利用規約」から「お問い合わせ」に変更)。
  * 「利用規約」「プライバシーポリシー」「お問い合わせ」「ライセンス」の中身・開く先・ライセンスの表示は
  * 今までの SettingsPopup.test.tsx(3-11h・6-2b)にあったテストをそのまま移した(内容は弱めていない)
  */
@@ -30,7 +31,8 @@ it.each(['terms', 'privacy', 'contact'] as const)('retries requested %s link onl
 
 it('enables contact link and closes via 閉じる', async () => {
   await render(<ContactPopup onCancel={onCancel} />);
-  expect(screen.getByText('お問い合わせ')).toBeTruthy();
+  // 9-0j: 見出し(Text)もボタン(PrimaryButton)も「お問い合わせ」になる(requirements 11「設定画面の修正」6)
+  expect(screen.getAllByText('お問い合わせ')).toHaveLength(2);
   expect(screen.getByTestId('settings-contact')).toBeEnabled();
   await fireEvent.press(screen.getByTestId('settings-contact'));
   expect(openSettingsLink).toHaveBeenCalledWith('contact');

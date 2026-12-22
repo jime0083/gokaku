@@ -143,7 +143,7 @@ export function SettingsPopup({ onCancel, onSaved, onRelink, onLogout, onDelete 
 }
 
 /**
- * 「ライセンス」を押したときに「お問い合わせ・利用規約」ポップアップ(ContactPopup)の上に重ねる、
+ * 「ライセンス」を押したときに「お問い合わせ」ポップアップ(ContactPopup)の上に重ねる、
  * Google Sans の OFL 全文(著作権の表示を含む)。SettingsPopup から切り出した(3-11h 当時はここから
  * 開いていたが、9-0f で「ライセンス」は ContactPopup へ移った)のは、ログイン・目標登録を経ずに
  * 表示だけを確かめる dev-license-probe(開発ビルド専用)から直接マウントできるようにするため
