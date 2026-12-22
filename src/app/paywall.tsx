@@ -1,5 +1,6 @@
 import { deriveAppAccountToken } from '@shared/index';
 import * as Linking from 'expo-linking';
+import LottieView from 'lottie-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,7 +36,12 @@ import { typography } from '@/theme/typography';
  * 購入・復元の後は Cloud Functions の verifyApplePurchase でサーバーの確認を行い、
  * active と確認できた場合にだけ finishTransaction(購入の完了処理)をして次の画面へ進む。
  * それ以外(確認できない・別アカウント・不正な取引・期限切れ)は finishTransaction をせず、
- * 課金画面のまま requirements 3-4 の文言を表示する
+ * 課金画面のまま requirements 3-4 の文言を表示する。
+ *
+ * 購入する・購入を復元する(どちらも同じ processing 状態)を押してから、サーバーの確認が
+ * 終わる・やめる・失敗するまでの間は、画面全体を覆う表示(起動時のローディング画面と同じ
+ * Loading Dots Blue のアニメーション)を重ねる(requirements 11「課金画面の購入中の表示」。9-0i)。
+ * 既存の「処理中...」の表示・ボタンの disabled はそのまま残し、重ねた表示の下に隠れるだけにする
  */
 
 /** できることの3行(requirements 4-5 の 2 の例の文言をそのまま使う) */
@@ -44,6 +50,9 @@ const FEATURE_LINES: readonly string[] = [
   '最低時間に届かない日は X に自動投稿してサボれなくする',
   '試験日までの進み具合をひと目で確認',
 ];
+
+/** 起動時のローディング画面(src/app/index.tsx)と同じアニメーション(9-0i) */
+const loadingAnimation = require('../../assets/lottie/loading-dots-blue.json');
 
 /** requirements 3-4・4-5 の 2 の文言 */
 const PURCHASE_FAILED_MESSAGE = '購入できませんでした。時間をおいてもう一度お試しください';
@@ -309,6 +318,21 @@ export default function PaywallScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {processing ? (
+        <View testID="paywall-processing-overlay" style={[StyleSheet.absoluteFill, styles.processingOverlay]}>
+          <Text testID="paywall-processing-overlay-text" style={styles.processingOverlayText}>
+            購入を確認しています
+          </Text>
+          <LottieView
+            testID="paywall-processing-overlay-animation"
+            source={loadingAnimation}
+            autoPlay
+            loop
+            style={styles.processingOverlayLottie}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -467,5 +491,22 @@ const styles = StyleSheet.create({
   legalLinkText: {
     fontSize: typography.caption.fontSize,
     color: colors.primary,
+  },
+  processingOverlay: {
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  processingOverlayText: {
+    fontSize: typography.heading.fontSize,
+    fontWeight: 'bold',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  processingOverlayLottie: {
+    marginTop: spacing.lg,
+    width: 90,
+    height: 90,
   },
 });

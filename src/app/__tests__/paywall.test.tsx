@@ -222,12 +222,13 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
     expect(mockFinishTransaction).toHaveBeenCalledWith({ purchase: rawPurchase, isConsumable: false });
   });
 
-  it('購入をキャンセルすると何も表示せず課金画面のまま', async () => {
+  it('購入をキャンセルすると何も表示せず課金画面のまま、重ねた表示も消える(9-0i)', async () => {
     await renderPaywall();
     await waitFor(() => screen.getByTestId('paywall-monthly-card'));
     await fireEvent.press(screen.getByTestId('paywall-monthly-card'));
     await fireEvent.press(screen.getByTestId('paywall-purchase-button'));
     await waitFor(() => expect(mockRequestPurchase).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('paywall-processing-overlay')).toBeTruthy();
 
     errorListener?.({ code: 'user-cancelled', message: 'cancelled' });
 
@@ -237,14 +238,16 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
       ),
     );
     expect(screen.queryByTestId('paywall-action-error-text')).toBeNull();
+    expect(screen.queryByTestId('paywall-processing-overlay')).toBeNull();
   });
 
-  it('購入に失敗したら「購入できませんでした。時間をおいてもう一度お試しください」を表示する', async () => {
+  it('購入に失敗したら「購入できませんでした。時間をおいてもう一度お試しください」を表示し、重ねた表示は消える(9-0i)', async () => {
     await renderPaywall();
     await waitFor(() => screen.getByTestId('paywall-monthly-card'));
     await fireEvent.press(screen.getByTestId('paywall-monthly-card'));
     await fireEvent.press(screen.getByTestId('paywall-purchase-button'));
     await waitFor(() => expect(mockRequestPurchase).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('paywall-processing-overlay')).toBeTruthy();
 
     errorListener?.({ code: 'network-error', message: 'network' });
 
@@ -252,6 +255,7 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
     expect(screen.getByTestId('paywall-action-error-text').props.children).toBe(
       '購入できませんでした。時間をおいてもう一度お試しください',
     );
+    expect(screen.queryByTestId('paywall-processing-overlay')).toBeNull();
   });
 
   it('requestPurchase 自体が直接失敗し、どちらのリスナーも呼ばれない場合も「購入できませんでした...」を表示し処理中が解除される(P-023)', async () => {
@@ -431,7 +435,7 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
   });
 
   it.each(['purchase', 'restore'] as const)(
-    '%sはactive確認→finish完了→Boundary完了の順で進み、待機中は操作できない',
+    '%sはactive確認→finish完了→Boundary完了の順で進み、待機中は操作できず画面全体の重ねた表示を出す(9-0i)',
     async (action) => {
       const verification = deferred<{ status: 'active'; expiresAt: number }>();
       const finish = deferred<void>();
@@ -449,6 +453,7 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
 
       await renderPaywall();
       await waitFor(() => screen.getByTestId('paywall-monthly-card'));
+      expect(screen.queryByTestId('paywall-processing-overlay')).toBeNull();
       await fireEvent.press(screen.getByTestId('paywall-monthly-card'));
       if (action === 'purchase') {
         await fireEvent.press(screen.getByTestId('paywall-purchase-button'));
@@ -460,6 +465,10 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
       await waitFor(() => expect(mockVerifyApplePurchase).toHaveBeenCalledTimes(1));
       expect(mockFinishTransaction).not.toHaveBeenCalled();
       expect(mockAfterPurchase).not.toHaveBeenCalled();
+      expect(screen.getByTestId('paywall-processing-overlay-text').props.children).toBe(
+        '購入を確認しています',
+      );
+      expect(screen.getByTestId('paywall-processing-overlay-animation')).toBeTruthy();
 
       await act(async () => {
         verification.resolve({ status: 'active', expiresAt: Date.now() + 1000000 });
@@ -468,14 +477,17 @@ describe('PaywallScreen(4-1b・4-2c。requirements 3-4・4-5 の 2。expo-iap・
       expect(mockAfterPurchase).not.toHaveBeenCalled();
       expect(screen.getByTestId('paywall-purchase-button')).toBeDisabled();
       expect(screen.getByTestId('paywall-restore-button')).toBeDisabled();
+      expect(screen.getByTestId('paywall-processing-overlay')).toBeTruthy();
 
       await act(async () => { finish.resolve(undefined); });
       await waitFor(() => expect(mockAfterPurchase).toHaveBeenCalledTimes(1));
       expect(screen.getByTestId('paywall-processing-text')).toBeTruthy();
+      expect(screen.getByTestId('paywall-processing-overlay')).toBeTruthy();
       expect(screen.queryByTestId('paywall-test-x-link')).toBeNull();
 
       await act(async () => { boundary.resolve(undefined); });
       await waitFor(() => screen.getByTestId('paywall-test-x-link'));
+      expect(screen.queryByTestId('paywall-processing-overlay')).toBeNull();
     },
   );
 
