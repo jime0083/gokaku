@@ -61,7 +61,8 @@
     "test:rules": "node scripts/wait-for-ports.js && firebase emulators:exec --only firestore \"jest -c jest.rules.config.js\"",
     "test:e2e-login": "node scripts/wait-for-ports.js && firebase emulators:exec --only auth \"jest -c jest.e2eLogin.config.js\"",
     "test:swift": "swift test --package-path native-tests/gokaku-shared-tests; status=$?; node scripts/cleanup-swift-test-prefs.js; exit $status",
-    "e2e": "node scripts/e2e.js"
+    "e2e": "node scripts/e2e.js",
+    "dev:state": "node scripts/dev-state.js"
   },
   "private": true,
   "jest": {

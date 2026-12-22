@@ -1,0 +1,116 @@
+# タスク 9-T3「画面の確認用の状態を1つのコマンドで作る」(npm run dev:state -- home --route cert --cert <id>)。
+# 開発用ログイン → オンボーディング(資格ルート・一覧から選ぶ)→「OK、登録する」→ 課金画面。
+# CERT_SEARCH_TEXT(資格名。絞り込みで対象の行だけが出るようにする)・CERT_ROW_ID(資格ID。
+# cert-row-${CERT_ROW_ID} をタップする)は scripts/dev-state.js が -e で渡す
+# (shared/certifications.ts を唯一の正として、そこから引いた id・name を渡す。ここでは決め打ちしない)。
+appId: ${APP_ID}
+---
+- clearState
+- launchApp
+- openLink: ${DEV_CLIENT_URL}
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+
+# 0. 開発用ログイン → 受験/資格の選択 → 資格
+- openLink: "${APP_SCHEME}:///dev-e2e-login"
+- extendedWaitUntil:
+    visible:
+      id: "route-select-cert-button"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: "route-select-cert-button"
+- extendedWaitUntil:
+    visible:
+      id: "cert-search-input"
+    timeout: 8000
+
+# 1. 資格名で絞り込み、対象の資格をタップする
+- tapOn:
+    id: "cert-search-input"
+- inputText: "${CERT_SEARCH_TEXT}"
+- extendedWaitUntil:
+    visible:
+      id: "cert-row-${CERT_ROW_ID}"
+    timeout: 8000
+- tapOn:
+    id: "cert-row-${CERT_ROW_ID}"
+
+# 2. 目標勉強時間・試験日(資格ごとに概算の初期値が違うため、値は確かめない)
+- extendedWaitUntil:
+    visible:
+      id: "target-hours-input"
+    timeout: 8000
+- tapOn:
+    id: "exam-date-select-button"
+- extendedWaitUntil:
+    visible:
+      id: "exam-date-picker"
+    timeout: 8000
+- assertVisible:
+    id: "exam-date-display"
+- scrollUntilVisible:
+    element:
+      id: "target-next-button"
+    direction: DOWN
+- tapOn:
+    id: "target-next-button"
+
+# 3. 1日の最低・努力目標勉強時間
+- extendedWaitUntil:
+    visible:
+      id: "min-daily-time-row"
+    timeout: 8000
+- tapOn:
+    id: "min-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "min-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "min-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- tapOn:
+    id: "goal-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "goal-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "goal-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "daily-time-next-button"
+    enabled: true
+
+# 4. ペース確認 →「OK、登録する」
+- tapOn:
+    id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "pace-register-button"
+    timeout: 8000
+- tapOn:
+    id: "pace-register-button"
+- assertNotVisible:
+    id: "pace-login-google-button"
+
+# 5. 課金画面(未契約のため /paywall へ)
+- extendedWaitUntil:
+    notVisible:
+      id: "paywall-loading-text"
+    timeout: 15000
+- assertNotVisible:
+    id: "account-action-guard"
+- assertNotVisible:
+    id: "subscription-guard"
+- takeScreenshot: dev_state_register_01_paywall

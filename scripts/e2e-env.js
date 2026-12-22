@@ -557,6 +557,114 @@ async function waitForMetroReady(metroProcess, metroPort, timeoutMs) {
   throw new Error('Metro(開発サーバー)の起動を確認できませんでした(タイムアウト)');
 }
 
+/**
+ * app.json から bundleIdentifier・scheme を読む(タスク 9-T3。scripts/dev-state.js が使う。
+ * scripts/e2e.js は独自の loadAppConfig を持ち続けており、この関数はそちらとは独立している)
+ */
+function loadAppConfig() {
+  const appJsonPath = path.join(ROOT_DIR, 'app.json');
+  const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+  const bundleIdentifier = appJson?.expo?.ios?.bundleIdentifier;
+  const scheme = appJson?.expo?.scheme;
+  if (!bundleIdentifier || !scheme) {
+    throw new Error('app.json に expo.ios.bundleIdentifier または expo.scheme がありません');
+  }
+  return { bundleIdentifier, scheme };
+}
+
+/**
+ * 指定した UDID のシミュレータに bundleIdentifier のアプリがインストールされていれば、その .app の
+ * パスを返す(タスク 9-T3)。インストールされていなければ null(ビルド・インストールはしない前提のため、
+ * 呼び出し側はここで分かるメッセージを出して止まる)
+ */
+function findInstalledAppPath(udid, bundleIdentifier) {
+  const result = spawnSync('xcrun', ['simctl', 'get_app_container', udid, bundleIdentifier, 'app'], {
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) return null;
+  return result.stdout.trim();
+}
+
+/** 指定した UDID のシミュレータが存在し、Booted でなければ起動する(タスク 9-T3) */
+function bootSimulatorIfNeeded(udid) {
+  const raw = execFileSync('xcrun', ['simctl', 'list', 'devices', '-j'], { encoding: 'utf8' });
+  const json = JSON.parse(raw);
+  const device = Object.values(json.devices)
+    .flat()
+    .find((candidate) => candidate.udid === udid);
+  if (!device) {
+    throw new Error(`シミュレータ(UDID: ${udid})が見つかりません。xcrun simctl list devices で確かめてください`);
+  }
+  if (device.state === 'Booted') return;
+  execFileSync('xcrun', ['simctl', 'boot', udid], { stdio: 'ignore' });
+  execFileSync('xcrun', ['simctl', 'bootstatus', udid, '-b'], { stdio: 'ignore' });
+}
+
+/**
+ * アプリのデータとキーチェーンを消す(problem P-220 の対策と同じ考え方。タスク 9-T3)。
+ * scripts/e2e.js の resetAppState と違い uninstall はしない(9-T3 はビルド・インストール済みの
+ * アプリを使い回す前提のため)。アプリのローカルの保存内容は各フロー先頭の Maestro の `clearState` で消す
+ */
+function resetAppDataAndKeychain(udid, bundleIdentifier) {
+  spawnSync('xcrun', ['simctl', 'terminate', udid, bundleIdentifier], { stdio: 'ignore' });
+  execFileSync('xcrun', ['simctl', 'keychain', udid, 'reset'], { stdio: 'inherit' });
+}
+
+/** 自分が作ったプロセスグループ(-pid)に、まだプロセスが残っているか(タスク 9-T3。raw pid 版) */
+function processGroupExistsByPid(pid) {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    // ESRCH: グループにプロセスが残っていない。EPERM: 残っている(送れないだけ)
+    return err.code === 'EPERM';
+  }
+}
+
+/**
+ * ChildProcess オブジェクトを持たない別の node プロセスから、PID だけで起動済みのプロセスグループを
+ * 止める(タスク 9-T3。`npm run dev:state -- stop` が、`home` を起動したプロセスの終了後に使う)。
+ * stopOwnedProcess と同じ手順(signal → 待つ → 終わらなければ SIGKILL)
+ */
+async function stopProcessGroupByPid(pid, label, signal) {
+  if (!Number.isInteger(pid)) return;
+  if (!processGroupExistsByPid(pid)) {
+    console.log(`${label}(PID ${pid})はすでに終了しています`);
+    return;
+  }
+  console.log(`${label}(PID ${pid})を停止します...`);
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // すでに終了している
+  }
+  const stopDeadline = Date.now() + STOP_TIMEOUT_MS;
+  while (processGroupExistsByPid(pid) && Date.now() < stopDeadline) {
+    await delay(200);
+  }
+  if (!processGroupExistsByPid(pid)) return;
+  console.error(`${label}(PID ${pid})が ${STOP_TIMEOUT_MS / 1000} 秒で終わらないため、SIGKILL で止めます`);
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // すでに終了している
+  }
+  const killDeadline = Date.now() + STOP_TIMEOUT_MS;
+  while (processGroupExistsByPid(pid) && Date.now() < killDeadline) {
+    await delay(200);
+  }
+  if (processGroupExistsByPid(pid)) {
+    console.error(`${label}(PID ${pid})が残っています。ps -g ${pid} で確かめてください`);
+  }
+}
+
+/** scripts/e2e.js と同じ開発クライアントの接続先 URL を組み立てる(タスク 9-T3。problem P-191 対応込み) */
+function buildDevClientUrl(scheme, metroPort) {
+  return `${scheme}://expo-development-client/?url=${encodeURIComponent(
+    `http://localhost:${metroPort}`
+  )}&disableAutoLaunch=1`;
+}
+
 module.exports = {
   FIREBASE_BIN,
   EXPO_BIN,
@@ -579,4 +687,10 @@ module.exports = {
   resetE2ETestUser,
   writeSubscriptionActive,
   writeXLinked,
+  loadAppConfig,
+  findInstalledAppPath,
+  bootSimulatorIfNeeded,
+  resetAppDataAndKeychain,
+  stopProcessGroupByPid,
+  buildDevClientUrl,
 };

@@ -166,7 +166,7 @@ manual-work.txt(手動作業)に追加
 - **道具で止まらない(2026-12-22 ユーザー決定。振り返り)**:
   1. 終わらないコマンド(npx expo run:ios など、インストール後も Metro として動き続けるもの)は、完了のログ(「Opening ...」など)を確かめたら PID で止めて次へ進む。終了を待ち続けない
   2. ios/ を `APP_ENV=production` で作り直すと、Xcode のスキームの Run が Release・StoreKit Configuration が None に自動で設定される(9-T1。plugins/withStoreKitConfig.js)。ユーザーに手で直してもらう案内は不要
-  3. 画面の確認(スクショ)に使う「ログイン済み・登録済み・課金済みでホームにいる」などの状態は、担当ごとに手で組み立てず、9-T3 で作るコマンドを使う
+  3. 画面の確認(スクショ)に使う「ログイン済み・登録済み・課金済みでホームにいる」などの状態は、担当ごとに手で組み立てず、`npm run dev:state -- home --device <UDID> ...` を使い、終わったら `npm run dev:state -- stop`(9-T3)
   4. Emulator を使うスクリプト(test:functions・test:rules・test:e2e-login・e2e)は、ポートが空くまで待ってから動く(9-T2 で入れた。scripts/wait-for-ports.js。最大30分)。手で emulators:exec などを直接動かすときは、`node scripts/wait-for-ports.js` を先に流す
   5. 中断に強くする: タスクを小さく保ち、担当への依頼は「読むもの・済んでいること・やること・完了条件・注意」の形で要点だけを書く。中断されたら、新しい担当にこの形で残りだけを渡す
 - 担当を同時に動かすときの決まり(2026-11-18 追加。problem P-182・8-6i-2 のレビュー):
@@ -223,4 +223,6 @@ manual-work.txt(手動作業)に追加
 | npm run test:e2e-login | 開発用 E2E ログイン(dev-e2e-login)の試験用ユーザーで registerGoal がログインを飛ばして登録まで進むことの確認(Auth Emulator 上。jest.e2eLogin.config.js) |
 | npm run test:swift | targets/_shared の Swift の XCTest(native-tests/gokaku-shared-tests。macOS 上の swift test。ios/・prebuild の影響を受けない。ActivityKit を使うファイルは対象外) |
 | npm run e2e | Maestro E2E。.maestro/devices.json の各シミュレータで .maestro/flows/ を実行する(事前に `npm run ios` でビルド・インストール済みであること。実行中は Metro を自動起動・終了する) |
+| npm run dev:state -- home --device \<UDID\> [--route exam\|cert] [--cert \<資格のid\>] [--other-name \<名前\>] | 画面の確認用の状態を1つで作る(9-T3)。指定したシミュレータで「ログイン済み・登録済み・課金済み・X連携済みでホームにいる」状態を作る(ビルド・インストール済みであること。入っていなければ分かるメッセージで止まる)。route の既定は exam。route cert のときは --cert か --other-name のどちらかが必須。成功すると Firebase Emulator・Metro は動かしたまま残す(スクショ用)。スクショは .maestro/screenshots/dev-state/\<exam\|資格id\|other\>/ |
+| npm run dev:state -- stop | 上の home が残した Firebase Emulator・Metro を PID で止める(ポートが空くことを確認する) |
 ※ Phase 1 で導入するまでコマンドは存在しない

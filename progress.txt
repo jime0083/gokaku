@@ -1775,7 +1775,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       ※完了(2026-12-22): review・security PASS(test:functions 64/1999、typecheck・lint・npm test)。resolveEffectiveExpiry には署名を確かめた後の値とサーバーが決めた API の環境だけを渡す。所有権の確認は延長の前。延ばしたときの記録は環境だけ(uid・取引の ID なし)。アプリの変更なし
   [ ] 9-P3 本番への反映(ユーザーの承認を得てから)  ※2026-12-22 ユーザー承認。テスト用アカウントの uid を functions/.env.syuchyuchyu の SANDBOX_TEST_EXTENSION_UIDS に書き、verifyApplePurchase・appleServerNotification を本番にデプロイ済み(成功)。残り: ユーザーの確認(購入し直し → 日をまたいで再起動・0:00 の投稿): ユーザーが教えた uid を functions/.env.syuchyuchyu に書き、verifyApplePurchase・appleServerNotification をデプロイ。ユーザーが Xcode のアプリで購入し直し、日をまたいで再起動・0:00 の投稿(自分の X アカウント)を確かめる
 
-[ ] 9-T 道具で止まらないための準備(2026-12-22 ユーザー指示。振り返りの④の2〜5。CLAUDE.md「道具で止まらない」)
+[x] 9-T 道具で止まらないための準備(2026-12-22 ユーザー指示。振り返りの④の2〜5。CLAUDE.md「道具で止まらない」)
   [x] 9-T1 本番の prebuild のときに Xcode のスキームを自動で設定する  【普通】
       内容: APP_ENV=production の prebuild のとき、ios/ の gokaku のスキームの Run(LaunchAction)を Release、StoreKit Configuration を外す(None)ように config plugin(plugins/withStoreKitConfig.js の拡張か新しいプラグイン)で設定する。開発用(APP_ENV なし)のときは今のまま(Debug・StoreKit の設定ファイルあり)。アーカイブ(ArchiveAction)は今のまま Release
       完了条件: (1) プラグインのテスト(本番/開発それぞれでスキームの値) (2) リポジトリの写し(scratchpad)で APP_ENV=production の prebuild を行い、生成された .xcscheme の LaunchAction が Release で StoreKitConfigurationFileReference がないこと、開発用の prebuild では今どおりであること (3) npm test・typecheck・lint (4) docs/deploy/device-test.md の手順から手で直す手順を外す(または自動になったと書く)
@@ -1784,10 +1784,11 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       内容: test:functions・test:rules・test:e2e-login・e2e(scripts/e2e.js)の前に、Emulator のポート(8180・5101・9199・4100・4410・4510・9250。e2e は Metro の 8181 も)が空くまで待つ処理を入れる(数秒おきに確かめ、上限時間(例 30分)を超えたら分かるメッセージで止まる)。待っている間は何を待っているかを表示する
       完了条件: (1) 待つ処理のテスト(空いている・使用中から空く・上限を超える) (2) 実際にポートを使っている状態で npm run test:rules などを起動し、待ってから動くことを確かめる (3) npm test・typecheck・lint
       ※完了(2026-12-22): review PASS(npm test 136/2512・test:tz、typecheck・lint。8180 をふさいで test:rules が待ち、空いたら 634 件 PASS)。scripts/wait-for-ports.js(30分・5秒おき)。e2e.js は中で待つ。METRO_PORT は e2e-env.js に一本化
-  [ ] 9-T3 画面の確認用の状態を1つのコマンドで作る  【普通】
+  [x] 9-T3 画面の確認用の状態を1つのコマンドで作る  【普通】
       ※開始前確認: 9-T2 完了(Emulator を使うため)
       内容: scripts/e2e-env.js の部品と register_and_timer/01 のフローを使い、指定したシミュレータで「ログイン済み・登録済み(受験または資格)・課金済み・X 連携済みでホームにいる」状態を作るコマンド(例 npm run dev:state -- home --device <UDID> [--cert <資格の id>|--other-name <名前>])を作る。Emulator・Metro の起動と後片付け、アプリのデータとキーチェーンの消去(P-220 の対策と同じ)を含める。終わったら Emulator・Metro を動かしたままにするか止めるかを選べるようにする(スクショを撮るため)
       完了条件: (1) iPhone SE で受験・資格のそれぞれでホームまで進むこと(スクショ) (2) 動かしたままにした場合に、あとで止めるコマンドで後片付けできること (3) docs(CLAUDE.md のコマンドの表)に使い方を書く (4) npm test・typecheck・lint
+      ※完了(2026-12-22): review PASS(npm test 137/2535・test:tz、typecheck・lint。SE で資格 bookkeeping-3 のホーム到達、stop でポートが空く、stop なしの2回目は安全に拒否)。scripts/dev-state.js、.maestro/flows/dev_state/(サブディレクトリなので npm run e2e の対象外)
 
 [ ] 9-2 毎週月曜の初回起動時の先週まとめポップアップ
 [ ] 9-3 勉強日「週○日以上」の設定と休みの曜日指定

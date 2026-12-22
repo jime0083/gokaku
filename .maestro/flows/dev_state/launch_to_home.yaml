@@ -1,0 +1,20 @@
+# タスク 9-T3「画面の確認用の状態を1つのコマンドで作る」。
+# scripts/dev-state.js が、課金済み・X連携済みを Firestore に書き込んだ後にこのフローを流す。
+# register_and_timer/03_home_timer.yaml の冒頭(アプリを起動し直してホームへ進むこと)と同じ考え方:
+# launchApp(stopApp の既定 = true)で完全に再起動すると、起動時の判定(SubscriptionBoundary)が
+# 契約中・xLinked=true を見て直接ホームへ進む(課金画面・X連携画面は経由しない)。
+appId: ${APP_ID}
+---
+- launchApp
+- openLink: ${DEV_CLIENT_URL}
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 20000
+- takeScreenshot: dev_state_home

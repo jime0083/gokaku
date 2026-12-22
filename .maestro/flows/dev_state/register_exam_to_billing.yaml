@@ -1,0 +1,135 @@
+# タスク 9-T3「画面の確認用の状態を1つのコマンドで作る」(npm run dev:state -- home --route exam)。
+# .maestro/flows/register_and_timer/01_register_to_billing.yaml と同じ手順(開発用ログイン →
+# オンボーディング(受験ルート)→「OK、登録する」→ 課金画面)。scripts/dev-state.js が、課金画面に
+# 着いた後に Firestore へ課金済み・X連携済みを書き込み、launch_to_home.yaml でホームまで進める。
+#
+# register_and_timer/ のフローは npm run e2e(タスク 8-6f-2)が使うため、別の用途(dev:state)で
+# 重複して使い回さず、このフォルダに専用のコピーを置く(npm run e2e の動きを変えないため)。
+appId: ${APP_ID}
+---
+- clearState
+- launchApp
+- openLink: ${DEV_CLIENT_URL}
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
+
+# 0. 開発用ログイン(gokaku:///dev-e2e-login)。register_and_timer/01 と同じ理由で、
+#    受験/資格の選択画面が出ることをサインイン成功の確認とする
+- openLink: "${APP_SCHEME}:///dev-e2e-login"
+- extendedWaitUntil:
+    visible:
+      id: "route-select-exam-button"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+
+# 1. 受験/資格の選択(受験ルート)
+- tapOn:
+    id: "route-select-exam-button"
+
+# 2. 目標大学
+- extendedWaitUntil:
+    visible:
+      id: "university-input"
+    timeout: 8000
+- tapOn:
+    id: "university-input"
+- inputText: "確認用大学"
+- tapOn:
+    id: "university-next-button"
+
+# 3. 偏差値(受験科目数は既定の3のまま進める)
+- extendedWaitUntil:
+    visible:
+      id: "target-deviation-input"
+    timeout: 8000
+- tapOn:
+    id: "target-deviation-input"
+- inputText: "60.0"
+- tapOn:
+    id: "current-deviation-input"
+- inputText: "50.0"
+- tapOn:
+    id: "current-deviation-done-button"
+- tapOn:
+    id: "deviation-next-button"
+
+# 4. 目標勉強時間(初期値のまま)・試験日
+- extendedWaitUntil:
+    visible:
+      id: "target-hours-input"
+    timeout: 8000
+- tapOn:
+    id: "exam-date-select-button"
+- extendedWaitUntil:
+    visible:
+      id: "exam-date-picker"
+    timeout: 8000
+- tapOn:
+    text: "8"
+- assertVisible:
+    id: "exam-date-display"
+- scrollUntilVisible:
+    element:
+      id: "target-next-button"
+    direction: DOWN
+- tapOn:
+    id: "target-next-button"
+
+# 5. 1日の最低・努力目標勉強時間
+- extendedWaitUntil:
+    visible:
+      id: "min-daily-time-row"
+    timeout: 8000
+- tapOn:
+    id: "min-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "min-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "min-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- tapOn:
+    id: "goal-daily-time-row"
+- extendedWaitUntil:
+    visible:
+      id: "goal-hour-picker"
+    timeout: 8000
+- tapOn:
+    id: "goal-hour-picker"
+    point: "50%,75%"
+- tapOn:
+    id: "daily-time-sheet-done-button"
+- assertVisible:
+    id: "daily-time-next-button"
+    enabled: true
+
+# 6. ペース確認 →「OK、登録する」(すでにログイン中のため、ログイン方法を選ぶ重なる表示は出ない)
+- tapOn:
+    id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "pace-register-button"
+    timeout: 8000
+- tapOn:
+    id: "pace-register-button"
+- assertNotVisible:
+    id: "pace-login-google-button"
+
+# 7. 課金画面(未契約のため /paywall へ)
+- extendedWaitUntil:
+    notVisible:
+      id: "paywall-loading-text"
+    timeout: 15000
+- assertNotVisible:
+    id: "account-action-guard"
+- assertNotVisible:
+    id: "subscription-guard"
+- takeScreenshot: dev_state_register_01_paywall
