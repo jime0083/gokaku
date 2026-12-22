@@ -192,35 +192,36 @@ describe('ホーム画面(6-1。requirements 4-6)', () => {
     expect(screen.queryByTestId('home-notice-banner')).toBeNull();
   });
 
-  it('資格名・日数の数字だけ今の150%、「まであと」「日」は今のまま(requirements 4-6「文字の大きさ」2026-12-15 決定。8-17)', async () => {
+  it('資格名・日数の数字だけ今の150%、「まであと」「日」は今のまま(requirements 4-6「文字の大きさ」2026-12-15 決定。8-17・9-0g)', async () => {
     mockFetchHomeData.mockResolvedValue(okResult({
       targetHours: 10, goalName: { type: 'cert', name: '宅地建物取引士' },
     }));
     await renderHomeRouter();
     await waitFor(() => screen.getByTestId('home-percent-text'));
 
-    const countdown = screen.getByTestId('home-days-until-exam-text');
-    const baseFontSize = flattenStyle(countdown.props.style).fontSize;
-    expect(baseFontSize).toBe(typography.heading.fontSize);
-
-    // 「○○まであと○日」は Fragment(入れ子の Text)1つを子として持つ。
-    const fragment = countdown.props.children as { props: { children: unknown[] } };
-    const children = fragment.props.children as [
+    // 「○○」と「まであと○日」は別の Text(横並びで折り返す View の flex item)に分かれる(9-0g)。
+    const wrap = screen.getByTestId('home-days-until-exam-text');
+    const [nameNode, suffixNode] = wrap.props.children as [
       { props: { children: unknown; style: unknown } },
+      { props: { children: unknown[]; style: unknown } },
+    ];
+
+    expect(nameNode.props.children).toBe('宅地建物取引士');
+    expect(flattenStyle(nameNode.props.style).fontSize).toBe(typography.heading.fontSize * 1.5);
+    // 実機で太字が引き継がれなかった問題(P-223)の修正確認。fontWeight・color を直接指定している
+    expect(flattenStyle(nameNode.props.style).fontWeight).toBe('bold');
+    expect(flattenStyle(nameNode.props.style).color).toBe(colors.text);
+
+    // 「まであと○日」のまとまり自体(入れ子の Text)は今の大きさ・太さのまま。
+    expect(flattenStyle(suffixNode.props.style).fontSize).toBe(typography.heading.fontSize);
+    const [middleText, dayNode, suffixText] = suffixNode.props.children as [
       string,
       { props: { children: unknown; style: unknown } },
       string,
     ];
-    const [nameNode, middleText, dayNode, suffixText] = children;
-
-    expect(nameNode.props.children).toBe('宅地建物取引士');
-    expect(flattenStyle(nameNode.props.style).fontSize).toBe((baseFontSize as number) * 1.5);
-    // 実機で太字が引き継がれなかった問題(P-223)の修正確認。fontWeight・color を直接指定している
-    expect(flattenStyle(nameNode.props.style).fontWeight).toBe('bold');
-    expect(flattenStyle(nameNode.props.style).color).toBe(colors.text);
     expect(middleText).toBe('まであと');
     expect(dayNode.props.children).toBe(10);
-    expect(flattenStyle(dayNode.props.style).fontSize).toBe((baseFontSize as number) * 1.5);
+    expect(flattenStyle(dayNode.props.style).fontSize).toBe(typography.heading.fontSize * 1.5);
     expect(flattenStyle(dayNode.props.style).fontWeight).toBe('bold');
     expect(flattenStyle(dayNode.props.style).color).toBe(colors.text);
     expect(suffixText).toBe('日');
@@ -593,7 +594,36 @@ describe('8-14 画面の上部「○○まであと○日」(requirements 4-6、
     await renderHomeRouter();
     await waitFor(() =>
       expect(screen.getByTestId('home-days-until-exam-text')).toHaveTextContent(`${longName}まであと10日`));
-    expect(screen.getByTestId('home-days-until-exam-text').props.numberOfLines).toBeUndefined();
+
+    // 名前そのものが1行に収まらないほど長いときは、名前の中で折り返してよい(省略しない。9-0g)。
+    const wrap = screen.getByTestId('home-days-until-exam-text');
+    const [nameNode, suffixNode] = wrap.props.children as [
+      { props: { numberOfLines?: number } },
+      { props: { numberOfLines?: number } },
+    ];
+    expect(nameNode.props.numberOfLines).toBeUndefined();
+    expect(suffixNode.props.numberOfLines).toBeUndefined();
+  });
+
+  it('「○○」と「まであと○日」は横並びで折り返す View の flex item(「まであと○日」は縮めない。requirements 11, 9-0g)', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10, goalName: { type: 'cert', name: '宅地建物取引士' },
+    }));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+
+    const wrap = screen.getByTestId('home-days-until-exam-text');
+    expect(flattenStyle(wrap.props.style).flexDirection).toBe('row');
+    expect(flattenStyle(wrap.props.style).flexWrap).toBe('wrap');
+
+    const [nameNode, suffixNode] = wrap.props.children as [
+      { props: { style: unknown } },
+      { props: { style: unknown } },
+    ];
+    // 名前側は収まらないときに自身の中で折り返せるよう flexShrink:1。
+    expect(flattenStyle(nameNode.props.style).flexShrink).toBe(1);
+    // 「まであと○日」側は縮めず、収まらないときはまとめて2行目へ送る(flexShrink:0)。
+    expect(flattenStyle(suffixNode.props.style).flexShrink).toBe(0);
   });
 
   it('試験日以降は資格名・受験によらず同じ場所に「お疲れさまでした」と表示する', async () => {

@@ -58,6 +58,10 @@ function summarizeHomeData(data: HomeData, now: number): LoadState {
  *
  * 試験日当日以降は「○○まであと○日」を「お疲れさまでした」に切り替え、既存の目標変更確認への
  * ボタンを表示する(6-3b。他の数値は通常どおり表示する)。
+ * 「○○まであと○日」は「○○」と「まであと○日」を別の Text(横並びで折り返す View の
+ * flex item)にし、1行に収まるときは今どおり1行、収まらないときだけ「まであと○日」を
+ * まとめて2行目に送る(requirements 11, 9-0g。名前自体が1行に収まらないほど長いときは
+ * 名前の中で折り返す)。
  * X通知は最新未読1件を表示し、閉じる操作は既読API成功後にだけ反映する。
  * 再連携の既読化はサーバーの確定transactionに任せ、ホーム復帰時に再取得する。
  */
@@ -308,18 +312,29 @@ function HomeContent({
   return (
     <>
       <View style={styles.countdownArea}>
-        <Text testID="home-days-until-exam-text" style={styles.countdownText}>
-          {summary.exam.status === 'before_exam'
-            ? (
-              <>
-                <Text style={styles.countdownTextEmphasis}>{examCountdownLabel}</Text>
+        {summary.exam.status === 'before_exam'
+          ? (
+            // 「○○」と「まであと○日」を別の Text(flex item)にし、1行に収まるときは
+            // 横並び、収まらないときだけ後者をまとめて2行目へ送る(requirements 11, 9-0g)。
+            // 名前側は flexShrink:1 で自身の中で折り返し、「まであと○日」側は
+            // flexShrink:0 で縮めず、途中で改行させない(View の flexWrap による
+            // ブロック単位の折り返しに任せる)。
+            <View testID="home-days-until-exam-text" style={styles.countdownWrap}>
+              <Text style={[styles.countdownTextEmphasis, styles.countdownNameText]}>
+                {examCountdownLabel}
+              </Text>
+              <Text style={[styles.countdownText, styles.countdownSuffixText]}>
                 まであと
                 <Text style={styles.countdownTextEmphasis}>{summary.exam.daysUntilExam}</Text>
                 日
-              </>
-            )
-            : 'お疲れさまでした'}
-        </Text>
+              </Text>
+            </View>
+          )
+          : (
+            <Text testID="home-days-until-exam-text" style={styles.countdownText}>
+              お疲れさまでした
+            </Text>
+          )}
       </View>
 
       {notice ? (
@@ -424,6 +439,12 @@ const styles = StyleSheet.create({
     // requirements 4-6「文字の大きさ」(2026-12-15 決定): このまとまりの上に20の空白を足す。
     marginTop: spacing.sm + 20,
   },
+  // 「○○」と「まであと○日」を横並びで折り返す(requirements 11, 9-0g)。
+  countdownWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+  },
   countdownText: {
     fontSize: typography.heading.fontSize,
     fontWeight: 'bold',
@@ -436,6 +457,15 @@ const styles = StyleSheet.create({
     fontSize: typography.heading.fontSize * 1.5,
     fontWeight: 'bold',
     color: colors.text,
+  },
+  // 名前側は幅が足りないときに自身の中で折り返す(requirements 11, 9-0g)。
+  countdownNameText: {
+    flexShrink: 1,
+  },
+  // 「まであと○日」側は縮めず、途中で改行しない。収まらなければ View の flexWrap で
+  // ブロックごと2行目へ送る(requirements 11, 9-0g)。
+  countdownSuffixText: {
+    flexShrink: 0,
   },
   centerArea: {
     flex: 1,
