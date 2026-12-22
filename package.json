@@ -57,9 +57,9 @@
     "test": "jest && npm run test:tz",
     "test:tz": "TZ=America/Los_Angeles jest shared && TZ=UTC jest shared",
     "emulators": "npm --prefix functions run build && firebase emulators:start",
-    "test:functions": "npm --prefix functions run build && firebase emulators:exec --only functions,firestore,auth \"npm --prefix functions test\"",
-    "test:rules": "firebase emulators:exec --only firestore \"jest -c jest.rules.config.js\"",
-    "test:e2e-login": "firebase emulators:exec --only auth \"jest -c jest.e2eLogin.config.js\"",
+    "test:functions": "node scripts/wait-for-ports.js && npm --prefix functions run build && firebase emulators:exec --only functions,firestore,auth \"npm --prefix functions test\"",
+    "test:rules": "node scripts/wait-for-ports.js && firebase emulators:exec --only firestore \"jest -c jest.rules.config.js\"",
+    "test:e2e-login": "node scripts/wait-for-ports.js && firebase emulators:exec --only auth \"jest -c jest.e2eLogin.config.js\"",
     "test:swift": "swift test --package-path native-tests/gokaku-shared-tests; status=$?; node scripts/cleanup-swift-test-prefs.js; exit $status",
     "e2e": "node scripts/e2e.js"
   },
@@ -69,7 +69,8 @@
     "roots": [
       "<rootDir>/src",
       "<rootDir>/shared",
-      "<rootDir>/tests/lint"
+      "<rootDir>/tests/lint",
+      "<rootDir>/scripts"
     ],
     "setupFiles": [
       "<rootDir>/jest.setup.ts"

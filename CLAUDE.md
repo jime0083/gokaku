@@ -167,7 +167,7 @@ manual-work.txt(手動作業)に追加
   1. 終わらないコマンド(npx expo run:ios など、インストール後も Metro として動き続けるもの)は、完了のログ(「Opening ...」など)を確かめたら PID で止めて次へ進む。終了を待ち続けない
   2. ios/ を `APP_ENV=production` で作り直したときは、Xcode のスキームの Run を Release・StoreKit Configuration を None に自動で設定する(9-T1 で作る。それまではユーザーに手で直してもらう)
   3. 画面の確認(スクショ)に使う「ログイン済み・登録済み・課金済みでホームにいる」などの状態は、担当ごとに手で組み立てず、9-T3 で作るコマンドを使う
-  4. Emulator を使うスクリプト(test:functions・test:rules・test:e2e-login・e2e)は、ポートが空くまで待ってから動く(9-T2 で入れる)。それまでは各担当が lsof で確かめる
+  4. Emulator を使うスクリプト(test:functions・test:rules・test:e2e-login・e2e)は、ポートが空くまで待ってから動く(9-T2 で入れた。scripts/wait-for-ports.js。最大30分)。手で emulators:exec などを直接動かすときは、`node scripts/wait-for-ports.js` を先に流す
   5. 中断に強くする: タスクを小さく保ち、担当への依頼は「読むもの・済んでいること・やること・完了条件・注意」の形で要点だけを書く。中断されたら、新しい担当にこの形で残りだけを渡す
 - 担当を同時に動かすときの決まり(2026-11-18 追加。problem P-182・8-6i-2 のレビュー):
   1. Firebase Emulator を使う担当(npm run test:functions・test:rules・emulators:exec など)は、同時に2つ動かさない。

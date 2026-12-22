@@ -297,18 +297,27 @@ function writeXLinked(projectId, uid) {
   return patchUserFields(projectId, uid, { xLinked: { booleanValue: true } });
 }
 
-/** 確かめるポートの一覧(Metro と、firebase.json の Emulator のポート) */
-function listRequiredPorts(metroPort) {
+/**
+ * gokaku の Metro のポート。別プロジェクトの Metro(既定の 8081)と重ならない番号にしている(problem P-190)。
+ * package.json の start・ios(expo run:ios の --port)・scripts/e2e.js と同じ値にすること
+ */
+const METRO_PORT = 8181;
+
+/** 確かめるポートの一覧(firebase.json の Emulator のポートのみ。Metro は含まない) */
+function listEmulatorPorts() {
   const emulators = readEmulatorsConfig();
-  const ports = [{ label: 'Metro', port: metroPort }];
-  for (const { label, keys } of EMULATOR_PORT_KEYS) {
+  return EMULATOR_PORT_KEYS.map(({ label, keys }) => {
     const port = keys.reduce((value, key) => value?.[key], emulators);
     if (typeof port !== 'number') {
       throw new Error(`firebase.json に emulators.${keys.join('.')} がありません`);
     }
-    ports.push({ label, port });
-  }
-  return ports;
+    return { label, port };
+  });
+}
+
+/** 確かめるポートの一覧(Metro と、firebase.json の Emulator のポート) */
+function listRequiredPorts(metroPort) {
+  return [{ label: 'Metro', port: metroPort }, ...listEmulatorPorts()];
 }
 
 /** ポートで待ち受けているプロセス(PID・コマンド)を返す。空いていれば空配列 */
@@ -551,7 +560,9 @@ async function waitForMetroReady(metroProcess, metroPort, timeoutMs) {
 module.exports = {
   FIREBASE_BIN,
   EXPO_BIN,
+  METRO_PORT,
   readEmulatorProjectId,
+  listEmulatorPorts,
   listRequiredPorts,
   findBusyPorts,
   formatBusyPorts,

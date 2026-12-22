@@ -6,8 +6,9 @@
  *   変わるため、実行時に `xcrun simctl list devices` から解決する(ハードコードしない)
  * - appId・接続先 URL は app.json(expo.ios.bundleIdentifier / expo.scheme)から読み、
  *   .maestro/flows/ のフローには `-e` で渡す(フロー側に直書きしない)
- * - 始める前に Metro・Emulator のポートが空いていることを確かめる。使われていれば、使っているプロセス
- *   (PID・コマンド)を表示し、何も変えずに止まる(別プロジェクトの Metro・Emulator を自分のものと取り違えない)
+ * - 始める前に Metro・Emulator のポートが空くまで待つ(scripts/wait-for-ports.js。タスク 9-T2)。
+ *   待っている間は使っているプロセス(PID・コマンド)を表示し、上限時間(30分)を超えても空かなければ
+ *   何も変えずに止まる(別プロジェクトの Metro・Emulator を自分のものと取り違えない)
  * - 各シミュレータ(devices.json のものだけ)の gokaku のアプリを消してキーチェーンを初期化し、ビルド済みの
  *   .app を入れ直す(iOS はアプリを消してもキーチェーンに Firebase Auth のログインが残るため)
  * - gokaku の Firebase Emulator(Emulator 専用 projectId。データは読み込まない)と Metro を自分で起動し、
@@ -38,6 +39,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const env = require('./e2e-env');
+const { waitUntilPortsFree } = require('./wait-for-ports');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_JSON_PATH = path.join(ROOT_DIR, 'app.json');
@@ -52,11 +54,8 @@ const EMULATOR_LOG_PATH = path.join(ROOT_DIR, '.maestro', 'output', 'firebase-em
 /** 実行ごとの Maestro の出力の置き場所の接頭辞(os.tmpdir() の下に作る。problem P-016) */
 const MAESTRO_OUTPUT_PREFIX = 'gokaku-e2e-maestro-';
 
-/**
- * gokaku の Metro のポート。別プロジェクトの Metro(既定の 8081)と重ならない番号にしている(problem P-190)。
- * package.json の start・ios(expo start / expo run:ios の --port)と同じ値にすること
- */
-const METRO_PORT = 8181;
+/** gokaku の Metro のポート(scripts/e2e-env.js の METRO_PORT と同じ値。problem P-190) */
+const METRO_PORT = env.METRO_PORT;
 const METRO_READY_TIMEOUT_MS = 60_000;
 
 function readJson(filePath) {
@@ -343,14 +342,13 @@ function isCommandAvailable(command) {
  * フローを流す前の前提を確かめる。整っていなければ理由を返す(何も変えずに止まるため、
  * シミュレータ・プロセスに触れる前に呼ぶ)
  */
-function checkPrerequisites(bundleIdentifier, devices) {
-  const busyPorts = env.findBusyPorts(env.listRequiredPorts(METRO_PORT));
-  if (busyPorts.length > 0) {
+async function checkPrerequisites(bundleIdentifier, devices) {
+  try {
+    await waitUntilPortsFree(env.listRequiredPorts(METRO_PORT));
+  } catch (err) {
     return {
       error:
-        'Metro・Emulator のポートが使われています。別のプロジェクトのものを取り違えないよう、フローを流さずに止まります。\n' +
-        '使っているプロセスを止めてから、もう一度実行してください:\n' +
-        env.formatBusyPorts(busyPorts),
+        '別のプロジェクトのものを取り違えないよう、フローを流さずに止まります。\n' + err.message,
     };
   }
   for (const [label, file] of [
@@ -391,7 +389,7 @@ async function main() {
   const { bundleIdentifier, scheme } = loadAppConfig();
   const devices = loadDevices();
 
-  const prerequisites = checkPrerequisites(bundleIdentifier, devices);
+  const prerequisites = await checkPrerequisites(bundleIdentifier, devices);
   if (prerequisites.error) {
     console.error(prerequisites.error);
     process.exitCode = 1;

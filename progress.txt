@@ -1779,9 +1779,10 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-T1 本番の prebuild のときに Xcode のスキームを自動で設定する  【普通】
       内容: APP_ENV=production の prebuild のとき、ios/ の gokaku のスキームの Run(LaunchAction)を Release、StoreKit Configuration を外す(None)ように config plugin(plugins/withStoreKitConfig.js の拡張か新しいプラグイン)で設定する。開発用(APP_ENV なし)のときは今のまま(Debug・StoreKit の設定ファイルあり)。アーカイブ(ArchiveAction)は今のまま Release
       完了条件: (1) プラグインのテスト(本番/開発それぞれでスキームの値) (2) リポジトリの写し(scratchpad)で APP_ENV=production の prebuild を行い、生成された .xcscheme の LaunchAction が Release で StoreKitConfigurationFileReference がないこと、開発用の prebuild では今どおりであること (3) npm test・typecheck・lint (4) docs/deploy/device-test.md の手順から手で直す手順を外す(または自動になったと書く)
-  [ ] 9-T2 Emulator を使うスクリプトに「空くまで待つ」を入れる  【普通】
+  [x] 9-T2 Emulator を使うスクリプトに「空くまで待つ」を入れる  【普通】
       内容: test:functions・test:rules・test:e2e-login・e2e(scripts/e2e.js)の前に、Emulator のポート(8180・5101・9199・4100・4410・4510・9250。e2e は Metro の 8181 も)が空くまで待つ処理を入れる(数秒おきに確かめ、上限時間(例 30分)を超えたら分かるメッセージで止まる)。待っている間は何を待っているかを表示する
       完了条件: (1) 待つ処理のテスト(空いている・使用中から空く・上限を超える) (2) 実際にポートを使っている状態で npm run test:rules などを起動し、待ってから動くことを確かめる (3) npm test・typecheck・lint
+      ※完了(2026-12-22): review PASS(npm test 136/2512・test:tz、typecheck・lint。8180 をふさいで test:rules が待ち、空いたら 634 件 PASS)。scripts/wait-for-ports.js(30分・5秒おき)。e2e.js は中で待つ。METRO_PORT は e2e-env.js に一本化
   [ ] 9-T3 画面の確認用の状態を1つのコマンドで作る  【普通】
       ※開始前確認: 9-T2 完了(Emulator を使うため)
       内容: scripts/e2e-env.js の部品と register_and_timer/01 のフローを使い、指定したシミュレータで「ログイン済み・登録済み(受験または資格)・課金済み・X 連携済みでホームにいる」状態を作るコマンド(例 npm run dev:state -- home --device <UDID> [--cert <資格の id>|--other-name <名前>])を作る。Emulator・Metro の起動と後片付け、アプリのデータとキーチェーンの消去(P-220 の対策と同じ)を含める。終わったら Emulator・Metro を動かしたままにするか止めるかを選べるようにする(スクショを撮るため)

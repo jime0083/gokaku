@@ -91,6 +91,14 @@ module.exports = defineConfig([
     },
   },
   {
+    // scripts/ 配下の Jest テスト(タスク 9-T2)。.ts と違い no-undef が効いたままなので、
+    // describe・it・expect・jest 等の Jest のグローバル変数を定義する
+    files: ['scripts/**/*.test.{js,cjs,mjs}'],
+    languageOptions: {
+      globals: globals.jest,
+    },
+  },
+  {
     // shared/ はアプリと Cloud Functions で共有する純粋な TypeScript。shared/ の外(外部パッケージ・別名パス・src/ 等)の import を禁止する
     // .ts 以外のファイルを置かれても制限を抜けられないよう、ESLint が解析する全ての拡張子を対象にする(problem P-005)
     files: ['shared/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
