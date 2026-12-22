@@ -59,7 +59,7 @@ APP_ENV=production npx expo prebuild --platform ios --clean
 
 ---
 
-## 3. Xcode でスキームの Run を Release にする
+## 3. Xcode でスキームの Run が Release になっていることを確かめる
 
 `Debug` のままだと本番の設定にならない。理由(コードで確認済み):
 
@@ -75,24 +75,32 @@ APP_ENV=production npx expo prebuild --platform ios --clean
   ローカル Emulator 宛てのまま実機では動かない**。本番の設定で動かすには、Build Configuration を
   `Release` にする必要がある
 
-手順:
+**9-T1(2026-12-22)で自動化済み**: 「2. 本番の設定で Xcode プロジェクトを作り直す」の
+`APP_ENV=production npx expo prebuild --platform ios --clean` を行うと、`plugins/withStoreKitConfig.js`
+(config plugin)が `ios/gokaku.xcodeproj/xcshareddata/xcschemes/gokaku.xcscheme` の `LaunchAction`
+(Run に対応)の `buildConfiguration` を自動的に `Release` にする(あわせて6章の StoreKit Configuration も
+自動で `None` になる)。手で Edit Scheme を直す必要はない。**確認だけ**しておく:
 
 1. `ios/gokaku.xcworkspace` を Xcode で開く(`.xcodeproj` ではなく **`.xcworkspace`**。
    CocoaPods を使っているため)
 2. メニュー **Product > Scheme > Edit Scheme...**(または左上のスキーム名をクリックして
    「Edit Scheme...」)を開く
-3. 左側の一覧で **Run** を選び、**Info** タブの **Build Configuration** を `Debug` から
-   `Release` に変更する
+3. 左側の一覧で **Run** を選び、**Info** タブの **Build Configuration** が `Release` に
+   なっていることを確認する(なっていなければ、`APP_ENV=production` を付け忘れて
+   `npx expo prebuild` した可能性が高い。「2. 本番の設定で Xcode プロジェクトを作り直す」をやり直す)
 4. 「Close」で閉じる
 
-(確認済み: `ios/gokaku.xcodeproj/xcshareddata/xcschemes/gokaku.xcscheme` の `LaunchAction`
-(Run に対応)は、生成直後は `buildConfiguration = "Debug"` になっている。これは Expo の
-既定のテンプレートの値で、このリポジトリのどの config plugin も Run の Build Configuration 自体は
-変更していない。手動でこの手順を行う必要がある)
+**`ios/` を自分で prebuild せず、すでにある `ios/gokaku.xcworkspace` をそのまま Xcode で開くだけの場合
+(このドキュメントの冒頭の注記のとおり)は、直前に `ios/` を作ったときの `APP_ENV` 次第で
+`Release`/`Debug` のどちらにもなり得る点に注意する**。上記の手順3で実際の値を必ず確認し、
+`Debug` のままだった場合は「2. 本番の設定で Xcode プロジェクトを作り直す」から
+`APP_ENV=production` を付けてやり直すこと。
 
-**注意(2026-12-16 実機で発生)**: `npx expo prebuild --clean` で ios/ を作り直すと、この設定(Release)と
-6章の StoreKit Configuration(None)は元に戻る。作り直したあとは毎回この手順をやり直す。戻し忘れて
-Debug のまま入れると、起動時に開発用の画面(「Development Build」「Local Network Access Disabled」)が出る
+**注意(2026-12-16 実機で発生。9-T1 で自動化)**: `npx expo prebuild --clean` で ios/ を作り直すと、
+この設定(Release)と6章の StoreKit Configuration(None)は `APP_ENV` の値に応じて
+config plugin が設定し直す。`APP_ENV=production` を付け忘れて prebuild すると、この章の設定は
+開発用(Debug・StoreKit 設定ファイルあり)のままになる。戻し忘れて Debug のまま入れると、
+起動時に開発用の画面(「Development Build」「Local Network Access Disabled」)が出る
 
 ---
 
@@ -146,10 +154,9 @@ iPhone 側で「信頼されていないデベロッパー」の警告が出て�
 ## 6. アプリ内課金(IAP)を Sandbox で試すときの注意(重要)
 
 **コードを確認して分かった、見落としやすい点**: このリポジトリの Xcode スキームには、
-`config/gokaku.storekit`(4-1a で作った、Emulator 向けの StoreKit テスト用の設定ファイル)が
-`plugins/withStoreKitConfig.js` によって **常に**(`APP_ENV` に関わらず)Run の
-`StoreKitConfigurationFileReference` として結び付けられている(`ios/gokaku.xcodeproj/.../gokaku.xcscheme`
-の `LaunchAction` 内で確認済み)。
+`config/gokaku.storekit`(4-1a で作った、Emulator 向けの StoreKit テスト用の設定ファイル)を
+`plugins/withStoreKitConfig.js` によって Run の `StoreKitConfigurationFileReference` として
+結び付ける仕組みがある(`ios/gokaku.xcodeproj/.../gokaku.xcscheme` の `LaunchAction` 内)。
 
 Xcode の StoreKit テストの仕組みでは、スキームの Run にローカルの `.storekit` 設定ファイルが
 結び付いている場合、**Xcode から Run したアプリは実際の App Store(Sandbox 環境)ではなく、
@@ -158,16 +165,24 @@ Xcode の Scheme Editor の Run > Options タブにある「StoreKit Configurati
 そのままでは、manual-work.txt W12 の「Sandbox の購入・復元・取り消しを本物の流れで確かめる」が
 実際には行えず、ローカルのテスト環境での購入になってしまう。
 
-**Sandbox での購入を試すときは、Run の前に次を行うこと**:
+**9-T1(2026-12-22)で自動化済み**: 「2. 本番の設定で Xcode プロジェクトを作り直す」の
+`APP_ENV=production npx expo prebuild --platform ios --clean` を行うと、`plugins/withStoreKitConfig.js`
+が `StoreKitConfigurationFileReference` を結び付けない(`None` 相当)。手で Options タブを直す必要はない。
+**確認だけ**しておく:
 
-1. **Product > Scheme > Edit Scheme...** を開く
+1. **Product > Scheme > Edit Scheme...** を開く(「3.」の Edit Scheme と同じ画面)
 2. 左側で **Run** を選び、**Options** タブを開く
-3. **StoreKit Configuration** の項目を `gokaku.storekit`(または `None`)から **`None`** に変更する
-   (「3. Xcode でスキームの Run を Release にする」と同じ Edit Scheme の画面。Info タブと
-   Options タブを両方設定する)
+3. **StoreKit Configuration** の項目が **`None`** になっていることを確認する(`gokaku.storekit`に
+   なっていた場合は、`APP_ENV=production` を付け忘れて `npx expo prebuild` した可能性が高い。
+   「2. 本番の設定で Xcode プロジェクトを作り直す」をやり直す)
 4. この状態で Run すると、Apple の実際の Sandbox 環境(App Store Connect で登録した
    テスト用アカウント)で購入処理が行われる見込み(**実際に Sandbox 環境が使われることそのものは
    未確認**。Xcode の Scheme Editor の UI 説明に基づく理解)
+
+**`ios/` を自分で prebuild せず、すでにある `ios/gokaku.xcworkspace` をそのまま Xcode で開くだけの場合は、
+「3.」の注意と同様、直前に `ios/` を作ったときの `APP_ENV` 次第で `gokaku.storekit`/`None` のどちらにも
+なり得る**。上記の手順3で実際の値を必ず確認し、`gokaku.storekit` のままだった場合は
+「2. 本番の設定で Xcode プロジェクトを作り直す」から `APP_ENV=production` を付けてやり直すこと。
 
 **Sandbox のテスト用アカウントについて**: Sandbox のテスターは App Store Connect の
 「ユーザーとアクセス」→「Sandbox」→「テスター」で管理される、**アプリごとではなくチーム全体で
@@ -206,23 +221,21 @@ iPhone 側でテスト用アカウントを使うには、設定アプリでサ�
 
 ## 8. 終わったら開発用に戻す
 
-実機テストが終わったら、次の両方を元に戻す(戻し忘れると、次に `npm run ios` 等で開発ビルドを
-動かしたときに本番の Firebase につながってしまう):
+実機テストが終わったら、リポジトリのルートで(`APP_ENV` を指定せずに)実行する(戻し忘れると、
+次に `npm run ios` 等で開発ビルドを動かしたときに本番の Firebase につながってしまう):
 
-1. リポジトリのルートで(`APP_ENV` を指定せずに)実行する:
+```sh
+npx expo prebuild --platform ios --clean
+```
 
-   ```sh
-   npx expo prebuild --platform ios --clean
-   ```
+(`app.json` の既定の Emulator 用 `GoogleService-Info.plist` に戻る。testflight.md の
+「8. 今回確認した Release ビルドの結果」の手順5と同じ)
 
-   (`app.json` の既定の Emulator 用 `GoogleService-Info.plist` に戻る。testflight.md の
-   「8. 今回確認した Release ビルドの結果」の手順5と同じ)
-
-2. Xcode の **Product > Scheme > Edit Scheme...** で、**Run** の **Info** タブの
-   **Build Configuration** を `Debug` に戻す
-3. 「6. アプリ内課金(IAP)を Sandbox で試すときの注意」で **StoreKit Configuration** を
-   `None` に変更していた場合は、`gokaku.storekit` に戻す(Emulator 向けの開発での動作確認に
-   この設定ファイルが使われているため)
+**9-T1(2026-12-22)で自動化済み**: この prebuild(`APP_ENV` なし)で `ios/` が作り直されると、
+`plugins/withStoreKitConfig.js` が Run の **Build Configuration** を `Debug`、
+**StoreKit Configuration** を `gokaku.storekit`(Emulator 向けの開発での動作確認に使う設定ファイル)の
+状態で作る。Xcode で手動で Edit Scheme を直す必要はない(以前はここで Build Configuration・
+StoreKit Configuration をそれぞれ手で戻す手順だったが、3章・6章と同じ理由で不要になった)。
 
 ---
 
@@ -241,10 +254,10 @@ manual-work.txt(147〜148行目)・progress.txt 8-4 のとおり、審査提出�
 
 ## 10. 見つかった未確認点・懸念点のまとめ(自分では変更していない)
 
-1. **StoreKit Configuration を `None` にしないと、Sandbox ではなくローカルの StoreKit
-   テスト環境で購入処理が行われる**(「6.」。コードで `StoreKitConfigurationFileReference` が
-   常にスキームに結び付いていることは確認済みだが、`None` に変更した場合に実際に Sandbox が
-   使われることそのものは未確認)
+1. **StoreKit Configuration が `None` でないと、Sandbox ではなくローカルの StoreKit
+   テスト環境で購入処理が行われる**(「6.」。`APP_ENV=production` の prebuild なら
+   `plugins/withStoreKitConfig.js`(9-T1)が自動で `None` にするが、`None` に変更した場合に
+   実際に Sandbox が使われることそのものは未確認)
 2. ~~Sandbox のテスト用アカウントが作成済みかどうか~~: 解決済み。App Store Connect に
    既存のテスターが2件登録済み(2026-12-11 ユーザー確認済み。Sandbox のテスターはアプリごとではなく
    チーム全体のものなので、このアプリ専用に新規作成する必要はない。「6.」参照)
