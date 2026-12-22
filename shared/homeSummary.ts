@@ -111,7 +111,7 @@ function assertDailyResult(result: HomeDailyResult): void {
  * 対象の目標の dailyResults(開始日〜今日の前日のみ)を日付ごとにする。同じ日付が重複したら RangeError。
  * 範囲外の日付のものも形式の検証はする(不正なら RangeError)
  */
-function collectDailyResults(
+export function collectDailyResults(
   results: readonly HomeDailyResult[],
   goalId: string,
   startDate: DateKey,
