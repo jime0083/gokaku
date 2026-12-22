@@ -1790,6 +1790,12 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) iPhone SE で受験・資格のそれぞれでホームまで進むこと(スクショ) (2) 動かしたままにした場合に、あとで止めるコマンドで後片付けできること (3) docs(CLAUDE.md のコマンドの表)に使い方を書く (4) npm test・typecheck・lint
       ※完了(2026-12-22): review PASS(npm test 137/2535・test:tz、typecheck・lint。SE で資格 bookkeeping-3 のホーム到達、stop でポートが空く、stop なしの2回目は安全に拒否)。scripts/dev-state.js、.maestro/flows/dev_state/(サブディレクトリなので npm run e2e の対象外)
 
+[ ] 9-X Xcode 27(iOS 27 SDK)でビルドできるようにする(2026-12-22 ユーザー指示。Apple の ITMS-90725。2027年4月から必須。manual-work W21)
+    ※開始前確認: W21 の 1・2(macOS 26.6 以降・Xcode 27.3 を 26.5 と並べて入れる)が完了
+    内容: app.json の expo-build-properties に ios.enableSceneSupport: true を入れ(expo 57.0.27・expo-build-properties 57.0.22 で条件を満たす)、Xcode 27.3 でビルドする。iOS 27 のシミュレータと実機で、起動・ディープリンク(gokaku://・X 連携の戻り)・Apple/Google のログイン・課金・通知・ライブアクティビティ・ロック画面のコントロールが今どおり動くことを確かめる。Xcode 26.5 でも今どおりビルドできること。E2E を2機種
+    完了条件: (1) Xcode 27.3 で開発用・本番用のビルドが通る (2) iOS 27 のシミュレータで起動して落ちない・主な流れ(npm run dev:state と E2E) (3) ユーザーの実機の確認 (4) npm test・typecheck・lint
+    ※作業の前に、scene の対応で変わる点(AppDelegate・ディープリンクの受け取り)を Expo の文書で確かめる小さな調べを入れる
+
 [ ] 9-2 毎週月曜の初回起動時の先週まとめポップアップ(2026-12-22 仕様決定。requirements 11「9-2 の詳しい仕様」。できたら 1.0.2 として出し、そのあと 9-3)
   [x] 9-2a 先週のまとめの計算(shared。画面なし)  【普通】
       内容: 判定の結果(dailyResults)など今のデータから、先週(日本時間の月〜日)の合計時間・最低/努力目標に届いた日数と分母(開始日からの日だけ)・先々週との合計の差を求める純粋な関数。出すかどうか(先週に期間の日があるか・比較を出すか)も返す。元のデータ(dailyResults の studiedMinutes か、計測の記録の集計か)は、ホームの数え方と同じになるものを選び、理由を報告

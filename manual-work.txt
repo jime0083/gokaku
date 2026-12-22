@@ -320,7 +320,12 @@ Work 20: 外部のサービスのアプリ名を「合格タイマー」に変�
 =====================================
 Work 21: Xcode 27(iOS 27 SDK)への更新(Apple の通知 ITMS-90725)
 =====================================
-[ ] 状態: 未着手(2026-12-22 記録)
+[ ] 状態: 着手(2026-12-22 ユーザー指示で今から)
 最終ライン: 2027年4月より前に出す最初のビルドの前
+調べたこと(2026-12-22): Xcode 27.x(最新 27.3)は macOS Tahoe 26.6 以降が必要(https://developer.apple.com/xcode/system-requirements/)。今の Mac は macOS 26.5・Xcode 26.5。Expo SDK 57 のアプリを Xcode 27 でビルドすると、scene の対応(expo-build-properties の ios.enableSceneSupport)をしないと iOS 27 で起動時に落ちる(expo 57.0.23 以降・expo-build-properties 57.0.20 以降が必要。今は 57.0.27・57.0.22 で条件を満たす)→ アプリ側の対応は progress 9-X
+手順(ユーザー):
+  1. macOS を Tahoe 26.7.5 に更新する(システム設定 > 一般 > ソフトウェアアップデート。macOS 27 ではなく Tahoe の更新を選ぶ)
+  2. Xcode 27.3 を、今の Xcode 26.5 を残したまま入れる(https://developer.apple.com/download/all/ から Xcode 27.3 の .xip を落として展開し、/Applications/Xcode-27.3.app に置く。App Store から入れると 26.5 が置き換わるので使わない)。初回起動で追加の部品と iOS 27 のシミュレータを入れる
+  3. 終わったら Claude に伝える(9-X で、アプリを Xcode 27 でビルドできるようにする。それが済むまで、提出用のビルドは今の Xcode 26.5 で作る)
 内容: 2026-12-22 に 1.0.1 (2) のアップロードで Apple から ITMS-90725 の通知(警告)。「iOS 26.5 SDK でビルドされている。2027年4月から、アップロード・提出には iOS 27 SDK(Xcode 27 以降)が必要」。今回の提出には影響なし(ビルドの受け付けは成功)。2027年4月より前に Xcode 27 に更新し、ビルドが通ることを確かめる(Expo SDK の対応も確かめる)
 
