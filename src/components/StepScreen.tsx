@@ -29,6 +29,10 @@ type StepScreenProps = {
   errorTestID?: string;
   /** 見出しの上に置くアニメーション等(9-0c: Lottie のアニメーション) */
   headerAnimation?: ReactNode;
+  /** ScrollView の実際の表示範囲(ビューポート)の高さが分かったときに呼ぶ(9-0h: アニメーションの大きさ調整用) */
+  onScrollViewportHeightChange?: (height: number) => void;
+  /** ScrollView の中身(見出し・アニメーション・本文)全体の高さが分かったときに呼ぶ(9-0h) */
+  onScrollContentHeightChange?: (height: number) => void;
 };
 
 /**
@@ -51,6 +55,8 @@ export function StepScreen({
   titleTestID,
   errorTestID,
   headerAnimation,
+  onScrollViewportHeightChange,
+  onScrollContentHeightChange,
 }: StepScreenProps) {
   const insets = useSafeAreaInsets();
 
@@ -64,6 +70,16 @@ export function StepScreen({
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          onLayout={
+            onScrollViewportHeightChange
+              ? (e) => onScrollViewportHeightChange(e.nativeEvent.layout.height)
+              : undefined
+          }
+          onContentSizeChange={
+            onScrollContentHeightChange
+              ? (_width, height) => onScrollContentHeightChange(height)
+              : undefined
+          }
         >
           {headerAnimation ? <View style={styles.headerAnimation}>{headerAnimation}</View> : null}
           <Text testID={titleTestID} style={styles.title}>

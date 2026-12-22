@@ -7,12 +7,13 @@ import {
 import { useRouter } from 'expo-router';
 import LottieView from 'lottie-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Card } from '@/components/Card';
 import { ErrorText } from '@/components/ErrorText';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { StepScreen } from '@/components/StepScreen';
+import { useFittedAnimationSize } from '@/features/onboarding/animationLayout';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
 import { OTHER_CERTIFICATION_ID, type OnboardingDraft } from '@/features/onboarding/types';
@@ -23,6 +24,8 @@ import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
 const workFromHomeAnimation = require('../../../assets/lottie/work-from-home.json');
+/** アニメーションの縦横比(9-0h: 画面幅の80%・assets/lottie/work-from-home.json の w・h から求める) */
+const WORK_FROM_HOME_NATURAL_SIZE = { width: workFromHomeAnimation.w, height: workFromHomeAnimation.h };
 
 /** 時間の選択肢(0〜16) */
 const HOUR_OPTIONS = Array.from({ length: 17 }, (_, i) => i);
@@ -166,6 +169,9 @@ export default function DailyTimeScreen() {
   const [editing, setEditing] = useState<FieldKey | null>(null);
   const [pendingHour, setPendingHour] = useState(DEFAULT_DISPLAY.hour);
   const [pendingMinute, setPendingMinute] = useState(DEFAULT_DISPLAY.minute);
+  const { width: screenWidth } = useWindowDimensions();
+  const { size: animationSize, onScrollViewportHeightChange, onScrollContentHeightChange } =
+    useFittedAnimationSize(WORK_FROM_HOME_NATURAL_SIZE, screenWidth);
 
   const estimateDisplay = resolveEstimateDisplay(draft);
 
@@ -216,13 +222,15 @@ export default function DailyTimeScreen() {
         nextDisabled={!canProceed}
         backTestID="daily-time-back-button"
         nextTestID="daily-time-next-button"
+        onScrollViewportHeightChange={onScrollViewportHeightChange}
+        onScrollContentHeightChange={onScrollContentHeightChange}
         headerAnimation={
           <LottieView
             testID="daily-time-work-from-home-animation"
             source={workFromHomeAnimation}
             autoPlay
             loop
-            style={styles.lottie}
+            style={animationSize}
           />
         }
       >
@@ -292,10 +300,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
-  },
-  lottie: {
-    width: 196,
-    height: 110,
   },
   estimateCard: {
     marginTop: spacing.lg,

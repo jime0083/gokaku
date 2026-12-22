@@ -1,15 +1,18 @@
 import LottieView from 'lottie-react-native';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { StepScreen } from '@/components/StepScreen';
+import { useFittedAnimationSize } from '@/features/onboarding/animationLayout';
 import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext';
 import { REPLACEMENT_COMMUNICATION_ERROR } from '@/features/goals/goalReplacementFlow';
 import { spacing } from '@/theme/spacing';
 
 const relaxAnimation = require('../../../assets/lottie/relax.json');
+/** アニメーションの縦横比(9-0h: 画面幅の80%・assets/lottie/relax.json の w・h から求める) */
+const RELAX_NATURAL_SIZE = { width: relaxAnimation.w, height: relaxAnimation.h };
 
 /**
  * オンボーディング 1歩目: 受験 / 資格勉強の選択(requirements 4-2・4-3)。
@@ -23,6 +26,9 @@ export default function RouteSelectScreen() {
   const router = useRouter();
   const { updateDraft, replacement, cancelReplacement } = useOnboardingDraft();
   const [error, setError] = useState<string | null>(null);
+  const { width: screenWidth } = useWindowDimensions();
+  const { size: animationSize, onScrollViewportHeightChange, onScrollContentHeightChange } =
+    useFittedAnimationSize(RELAX_NATURAL_SIZE, screenWidth);
   const goBack = async () => {
     try {
       await cancelReplacement();
@@ -48,13 +54,15 @@ export default function RouteSelectScreen() {
       errorTestID="route-select-replacement-error"
       showNext={false}
       backTestID="route-select-back-button"
+      onScrollViewportHeightChange={onScrollViewportHeightChange}
+      onScrollContentHeightChange={onScrollContentHeightChange}
       headerAnimation={
         <LottieView
           testID="route-select-relax-animation"
           source={relaxAnimation}
           autoPlay
           loop
-          style={styles.lottie}
+          style={animationSize}
         />
       }
     >
@@ -78,9 +86,5 @@ const styles = StyleSheet.create({
   },
   spacer: {
     height: spacing.md,
-  },
-  lottie: {
-    width: 150,
-    height: 150,
   },
 });
