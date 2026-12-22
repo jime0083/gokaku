@@ -3383,3 +3383,10 @@
 - 発生: 9-R1 の E2E。iPhone SE・Pro Max とも onboarding_exam_route で「id: launch-screen is visible」が失敗。失敗時のスクショは目標の種類の画面(ローディング画面はすでに過ぎていた)
 - 原因: 9-0b でローディング画面は最低1秒で自動で次へ進むようになった。このフローは openLink のあと待ち時間なしで launch-screen を確かめており、Metro につながってから確かめるまでに画面が先へ進んでいる。同じ流れの onboarding_exam_route_back は extendedWaitUntil(route-select-exam-button)で待っていて成功。アプリの問題ではない。このフローが落ちると scripts/e2e.js は同じ機種の register_and_timer を流さない
 - 対応: launch-screen の確かめをやめ(または消えていてもよい形にし)、extendedWaitUntil で目標の種類の画面を待つ(onboarding_exam_route_back と同じ)
+
+## P-230: 全体の npm test で、画面テスト(renderRouter)がときどき時間切れ(5秒)で落ちる
+- 記録日: 2026-12-22
+- 状態: 記録のみ(様子見。頻度が上がるなら原因を調べる)
+- 発生: 9-T1・9-T2 の実装担当が、npm test を全体で流したときに、onboarding(targetHoursAutoFill・replacement・decisionChangeAutoFill・registration)・timer の画面テストが既定の 5000ms で時間切れになることを、それぞれ1〜2回観測。そのファイルだけを --runInBand で流すと毎回通り、全体を流し直すと通る。同じ時間帯に別の担当が Emulator・prebuild などの重い処理を動かしていた
+- 見立て(未確認): 並列で動く Jest と、同時に動くほかの重い処理によるマシンの負荷。P-222(decisionChangeAutoFill の1回だけの失敗)と同じ種類の可能性
+- 対応の案: 頻度が上がるなら、画面テストの時間切れの値・並列の数の見直し、重い処理と npm test を同時に流さない、を検討する
