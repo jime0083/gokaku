@@ -50,6 +50,7 @@ const DEV_ROUTES = [
   'dev-lockscreen-spike',
   'dev-e2e-login',
   'dev-achievement-notice-probe',
+  'dev-weekly-summary-probe',
 ] as const;
 
 const NORMAL_ROUTES = [

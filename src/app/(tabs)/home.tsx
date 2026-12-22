@@ -1,4 +1,4 @@
-import { calculateHomeSummary, formatWithThousandsSeparator, splitHoursMinutes, toJstDateKey, type HomeSummary } from '@shared/index';
+import { calculateHomeSummary, formatWithThousandsSeparator, splitHoursMinutes, toJstDateKey, type HomeSummary, type WeeklySummaryOk } from '@shared/index';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -15,6 +15,9 @@ import { ErrorText } from '@/components/ErrorText';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ProgressBar } from '@/components/ProgressBar';
 import { fetchHomeData, type HomeData, type HomeNotice } from '@/features/home/homeDataRepository';
+import { resolveWeeklySummaryToShow } from '@/features/home/weeklySummaryGate';
+import { markWeeklySummaryShown } from '@/features/home/weeklySummaryNoticeStorage';
+import { WeeklySummaryPopup } from '@/features/home/WeeklySummaryPopup';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
 import { settingsPopupStyles } from '@/features/settings/SettingsPopup';
 import { colors } from '@/theme/colors';
@@ -33,6 +36,11 @@ type LoadState =
   | { status: 'no_goal' }
   | { status: 'error' }
   | { status: 'ok'; data: HomeData; summary: HomeSummary };
+
+/** 9-2b「先週のまとめ」ポップアップの表示状態(requirements 11「9-2 の詳しい仕様」) */
+type WeeklySummaryPopupState =
+  | { status: 'hidden' }
+  | { status: 'show'; uid: string; summary: WeeklySummaryOk };
 
 function summarizeHomeData(data: HomeData, now: number): LoadState {
   try {
@@ -79,19 +87,21 @@ export default function HomeScreen() {
   const noticeLock = useRef<number | null>(null);
   const [noticeBusy, setNoticeBusy] = useState(false);
   const [noticeError, setNoticeError] = useState<{ id: string; message: string } | null>(null);
+  const [weeklySummary, setWeeklySummary] = useState<WeeklySummaryPopupState>({ status: 'hidden' });
+  const weeklySummaryLock = useRef(false);
 
-  const canOperateNotice = () => {
+  const canOperateHomeAction = () => {
     const context = homeContext.current;
     return context.active && context.owner !== null && context.owner === getCurrentUid() && isReady();
   };
 
   const closeNotice = async () => {
-    if (!canOperateNotice() || noticeLock.current !== null || state.status !== 'ok' || !state.data.notice) return;
+    if (!canOperateHomeAction() || noticeLock.current !== null || state.status !== 'ok' || !state.data.notice) return;
     const noticeId = state.data.notice.id;
     const uid = homeContext.current.owner;
     const generation = homeContext.current.generation;
     const valid = () => homeContext.current.generation === generation
-      && homeContext.current.owner === uid && canOperateNotice();
+      && homeContext.current.owner === uid && canOperateHomeAction();
     noticeLock.current = generation;
     setNoticeBusy(true);
     setNoticeError(null);
@@ -114,9 +124,26 @@ export default function HomeScreen() {
   };
 
   const relinkNotice = () => {
-    if (!canOperateNotice() || noticeLock.current !== null || state.status !== 'ok'
+    if (!canOperateHomeAction() || noticeLock.current !== null || state.status !== 'ok'
       || state.data.notice?.kind !== 'relink_required') return;
     router.push({ pathname: '/x-link', params: { mode: 'relink' } });
+  };
+
+  const closeWeeklySummary = async () => {
+    if (!canOperateHomeAction() || weeklySummaryLock.current || weeklySummary.status !== 'show') return;
+    const { uid, summary } = weeklySummary;
+    weeklySummaryLock.current = true;
+    try {
+      // 戻り値(isFirstSummary)は 9-2c が初回だけレビューのお願いを出す判断に使う(このタスクでは呼ばない)
+      await markWeeklySummaryShown(uid, summary.weekStart);
+    } catch {
+      // 端末への記録に失敗しても「閉じる」操作自体は進める(次回開いたときにまた出る可能性がある)
+    } finally {
+      weeklySummaryLock.current = false;
+    }
+    if (getCurrentUid() === uid) {
+      setWeeklySummary({ status: 'hidden' });
+    }
   };
 
   const openReplacement = async () => {
@@ -181,6 +208,20 @@ export default function HomeScreen() {
       setState(result.status === 'ok'
         ? summarizeHomeData(result.data, Date.now())
         : { status: result.status });
+      if (result.status !== 'ok' || !uid) {
+        setWeeklySummary({ status: 'hidden' });
+        return;
+      }
+      // 9-2b: 先週のまとめポップアップ(登録済み・課金有効でホームが表示される人だけここに来る)。
+      const { goalId, goal, dailyResults, sessions } = result.data;
+      const summary = await resolveWeeklySummaryToShow({
+        uid, goalId, goal, dailyResults, sessions, now: Date.now(),
+      }).catch(() => null);
+      if (!focused || !foreground || id !== requestId
+        || generation !== homeContext.current.generation || getCurrentUid() !== uid) {
+        return;
+      }
+      setWeeklySummary(summary ? { status: 'show', uid, summary } : { status: 'hidden' });
     };
 
     if (foreground) {
@@ -278,6 +319,9 @@ export default function HomeScreen() {
           </View>
         </View>
       </View> : null}
+      {state.status === 'ok' && weeklySummary.status === 'show' ? (
+        <WeeklySummaryPopup summary={weeklySummary.summary} onClose={() => { void closeWeeklySummary(); }} />
+      ) : null}
     </View>
   );
 }

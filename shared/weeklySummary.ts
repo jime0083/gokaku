@@ -79,6 +79,9 @@ export type WeeklySummary =
       excludedSessions: readonly ExcludedSession[];
     };
 
+/** calculateWeeklySummary の結果のうち「出す」場合(9-2b がポップアップに使う) */
+export type WeeklySummaryOk = Extract<WeeklySummary, { status: 'ok' }>;
+
 function assertGoal(goal: WeeklySummaryGoal): void {
   if (!isValidDateKey(goal.startDate) || !isValidDateKey(goal.examDate)) {
     throw new RangeError(
@@ -173,4 +176,39 @@ export function calculateWeeklySummary(input: WeeklySummaryInput): WeeklySummary
     comparison,
     excludedSessions: excluded,
   };
+}
+
+/** 月曜 1:00(日本時間)までの猶予(9-2b。progress.txt 9-2b 2026-12-22 メインの判断) */
+const JUDGEMENT_GRACE_MS = 60 * 60 * 1000;
+
+/**
+ * 「先週のまとめ」ポップアップを出してよいか(9-2b)。
+ * 月曜 0:00 の判定が終わる前に出さないための判定: 先週の期間の最後の日
+ * (試験日前日と weekEnd の早い方)の判定の結果(dailyResults にその日の記録があるか)が
+ * まだなく、かつ今(now)が月曜 1:00(日本時間。weekEnd の翌日の 1:00)より前なら、
+ * まだ判定が終わっていない(false)とみなす。1:00 を過ぎたら判定の結果がなくても
+ * true とみなす(課金切れなどで判定されない日があるため)。
+ */
+export function isWeeklySummaryJudgementReady(input: {
+  goalId: string;
+  examDate: DateKey;
+  summary: WeeklySummaryOk;
+  dailyResults: readonly HomeDailyResult[];
+  now: number;
+}): boolean {
+  const { goalId, examDate, summary, dailyResults, now } = input;
+  if (!isValidDateKey(examDate)) {
+    throw new RangeError(`examDate は実在する 'YYYY-MM-DD' である必要があります: ${examDate}`);
+  }
+  if (!Number.isFinite(now)) {
+    throw new RangeError(`now は有限の数値(epoch ミリ秒)である必要があります: ${now}`);
+  }
+  const periodEnd = addDays(examDate, -1);
+  const lastPeriodDate = diffDays(summary.weekEnd, periodEnd) <= 0 ? periodEnd : summary.weekEnd;
+  const judged = dailyResults.some((result) => result.goalId === goalId && result.date === lastPeriodDate);
+  if (judged) {
+    return true;
+  }
+  const readyAt = jstStartOfDay(addDays(summary.weekEnd, 1)) + JUDGEMENT_GRACE_MS;
+  return now >= readyAt;
 }

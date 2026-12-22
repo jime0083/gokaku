@@ -2,9 +2,11 @@ import type { JudgementSession } from '../dailyJudgement';
 import type { HomeDailyResult } from '../homeSummary';
 import {
   calculateWeeklySummary,
+  isWeeklySummaryJudgementReady,
   type WeeklyComparison,
   type WeeklySummaryGoal,
   type WeeklySummaryInput,
+  type WeeklySummaryOk,
 } from '../weeklySummary';
 
 const jst = (iso: string): number => Date.parse(`${iso}+09:00`);
@@ -239,5 +241,67 @@ describe('calculateWeeklySummary', () => {
     expect(() => calculateWeeklySummary(input({ dailyResults: [result('2024-01-01', -1)] }))).toThrow(
       RangeError,
     );
+  });
+});
+
+describe('isWeeklySummaryJudgementReady(9-2b)', () => {
+  // 先週 2024-01-01(月)〜01-07(日)。月曜(01-08)1:00(日本時間)が猶予の境目。
+  const summaryOf = (overrides: Partial<WeeklySummaryInput> = {}): WeeklySummaryOk => {
+    const summary = calculateWeeklySummary(input(overrides));
+    if (summary.status !== 'ok') throw new Error('status ok のテストのはず');
+    return summary;
+  };
+
+  it('先週の期間の最後の日(weekEnd)が判定済みなら、1:00 前でも ready', () => {
+    const summary = summaryOf({ dailyResults: [result('2024-01-07', 60)] });
+    expect(isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: GOAL.examDate, summary,
+      dailyResults: [result('2024-01-07', 60)], now: jst('2024-01-08T00:30:00'),
+    })).toBe(true);
+  });
+
+  it('weekEnd が未判定で、月曜1:00(日本時間)より前なら not ready', () => {
+    const summary = summaryOf();
+    expect(isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: GOAL.examDate, summary,
+      dailyResults: [], now: jst('2024-01-08T00:59:59'),
+    })).toBe(false);
+  });
+
+  it('weekEnd が未判定でも、月曜1:00(日本時間)以降なら ready(課金切れ等で判定されない日があるため)', () => {
+    const summary = summaryOf();
+    expect(isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: GOAL.examDate, summary,
+      dailyResults: [], now: jst('2024-01-08T01:00:00'),
+    })).toBe(true);
+  });
+
+  it('試験日をまたぐ週は、期間の最後の日(試験日前日)の判定を見る(weekEnd ではない)', () => {
+    // 試験日前日(01-03)までが期間。期間の最後の日(01-03)は判定済み、weekEnd(01-07)は未判定
+    const goal: WeeklySummaryGoal = { startDate: '2023-12-01', examDate: '2024-01-04' };
+    const summary = summaryOf({ goal, dailyResults: [result('2024-01-03', 60)] });
+    expect(isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: goal.examDate, summary,
+      dailyResults: [result('2024-01-03', 60)], now: jst('2024-01-08T00:30:00'),
+    })).toBe(true);
+  });
+
+  it('他の目標の dailyResults は判定済みとして数えない', () => {
+    const summary = summaryOf();
+    expect(isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: GOAL.examDate, summary,
+      dailyResults: [result('2024-01-07', 60, { goalId: 'other-goal' })],
+      now: jst('2024-01-08T00:30:00'),
+    })).toBe(false);
+  });
+
+  it('不正な examDate・now は RangeError', () => {
+    const summary = summaryOf();
+    expect(() => isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: 'x', summary, dailyResults: [], now: NOW,
+    })).toThrow(RangeError);
+    expect(() => isWeeklySummaryJudgementReady({
+      goalId: GOAL_ID, examDate: GOAL.examDate, summary, dailyResults: [], now: NaN,
+    })).toThrow(RangeError);
   });
 });

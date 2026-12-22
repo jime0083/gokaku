@@ -6,6 +6,7 @@ import {
 } from '../localAccountData';
 import { INITIAL_ONBOARDING_DRAFT } from '../../onboarding/types';
 import { SUBSCRIPTION_CACHE_PREFIX } from '../../billing/subscriptionCache';
+import { weeklySummaryNoticeKey, WEEKLY_SUMMARY_NOTICE_PREFIX } from '../../home/weeklySummaryNoticeData';
 
 const UID = 'owner-a';
 const OTHER = 'owner-b';
@@ -425,6 +426,72 @@ it('propagates relink cleanup read and delete failures without changing foreign 
     await cleanupLocalAccountData(UID, h.store, h.guard);
     expect([...h.data]).toEqual([[foreignKey, foreignRaw]]);
   }
+});
+
+const weeklySummaryNotice = (uid = UID, lastShownWeekStart = '2026-12-14') =>
+  ({ version: 1, uid, lastShownWeekStart });
+
+describe('weekly summary notice cleanup (9-2b)', () => {
+  it('removes only the target UID weekly summary notice, including encoded UID keys', async () => {
+    const uid = 'owner/a:% 日本';
+    const key = weeklySummaryNoticeKey(uid);
+    const h = harness([entry(key, weeklySummaryNotice(uid))]);
+    expect(await inspectLocalAccountData(uid, h.store, h.guard)).toEqual({
+      ownership: 'known', measuring: false, pendingRecords: false, unknownKeys: [],
+    });
+    await cleanupLocalAccountData(uid, h.store, h.guard);
+    expect(h.store.removeItem).toHaveBeenCalledWith(key);
+    expect(h.data.size).toBe(0);
+  });
+
+  it('preserves a valid other UID weekly summary notice byte-for-byte', async () => {
+    const otherKey = weeklySummaryNoticeKey(OTHER);
+    const otherRaw = JSON.stringify(weeklySummaryNotice(OTHER, '2026-12-21'), null, 2);
+    const h = harness([
+      entry(weeklySummaryNoticeKey(UID), weeklySummaryNotice()),
+      [otherKey, otherRaw],
+    ]);
+    await cleanupLocalAccountData(UID, h.store, h.guard);
+    expect([...h.data]).toEqual([[otherKey, otherRaw]]);
+    expect(h.store.setItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    WEEKLY_SUMMARY_NOTICE_PREFIX,
+    WEEKLY_SUMMARY_NOTICE_PREFIX + '%ZZ',
+    weeklySummaryNoticeKey(OTHER),
+  ])('blocks all cleanup for malformed or mismatched weekly summary notice keys: %s', async (key) => {
+    const h = harness([entry(META, { uid: UID, expiresAt: 500 }), entry(key, weeklySummaryNotice())]);
+    const before = [...h.data];
+    expect(await inspectLocalAccountData(UID, h.store, h.guard)).toMatchObject({
+      ownership: 'unknown', unknownKeys: [key],
+    });
+    await expect(cleanupLocalAccountData(UID, h.store, h.guard)).rejects.toThrow('local-account-data-unknown');
+    expect([...h.data]).toEqual(before);
+    expect(h.store.removeItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {},
+    { version: 2, uid: UID, lastShownWeekStart: '2026-12-14' },
+    { version: 1, uid: UID, lastShownWeekStart: '2026-02-30' },
+    { version: 1, uid: '', lastShownWeekStart: '2026-12-14' },
+  ])('rejects invalid weekly summary notice value: %j', async (value) => {
+    const key = weeklySummaryNoticeKey(UID);
+    const h = harness([entry(META, { uid: UID, expiresAt: 500 }), entry(key, value)]);
+    expect(await inspectLocalAccountData(UID, h.store, h.guard)).toMatchObject({
+      ownership: 'unknown', unknownKeys: [key],
+    });
+  });
+
+  it('purgeForeignLocalAccountData removes other-UID notices and keeps the logged-in UID\'s own', async () => {
+    const h = harness([
+      entry(weeklySummaryNoticeKey(UID), weeklySummaryNotice()),
+      entry(weeklySummaryNoticeKey(OTHER), weeklySummaryNotice(OTHER)),
+    ]);
+    await purgeForeignLocalAccountData(UID, h.store, h.guard);
+    expect([...h.data.keys()]).toEqual([weeklySummaryNoticeKey(UID)]);
+  });
 });
 
 describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {

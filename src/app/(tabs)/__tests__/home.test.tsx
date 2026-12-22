@@ -15,6 +15,7 @@ import type { OpenSession } from '@/features/xLink/authBrowser';
 import { xLinkApi, type XLinkPending } from '@/features/xLink/xLinkApi';
 import { loadRelinkIntent } from '@/features/xLink/relinkIntentStorage';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
+import { loadWeeklySummaryNotice } from '@/features/home/weeklySummaryNoticeStorage';
 import * as AccountActionBoundaryModule from '@/features/account/AccountActionBoundary';
 import { startLocalSession } from '@/features/timer/storage';
 import { colors } from '@/theme/colors';
@@ -1020,5 +1021,91 @@ describe('7-3c home notice display and operations', () => {
     expect(ack).not.toHaveBeenCalled();
     expect(await loadRelinkIntent('owner')).toBe(false);
     expect(screen.getByTestId('home-percent-text')).toHaveTextContent('0.0%');
+  });
+});
+
+describe('9-2b 先週のまとめポップアップ(requirements 11「9-2 の詳しい仕様」)', () => {
+  // 2026-10-12(月)〜10-18(日)が「今週」。先週は 2026-10-05(月)〜10-11(日)。
+  const WEEK_GOAL = { targetHours: 10, startDate: '2026-10-05', examDate: '2026-10-20' };
+
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('その週に初めて開くと出て、「閉じる」で消え、同じ週の2回目は出ない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+
+    await waitFor(() => screen.getByTestId('weekly-summary-popup'));
+    expect(screen.getByTestId('weekly-summary-total')).toHaveTextContent('0時間0分');
+    expect(screen.getByTestId('weekly-summary-met-min-days')).toHaveTextContent('0日/7日');
+    expect(screen.getByTestId('weekly-summary-met-goal-days')).toHaveTextContent('0日/7日');
+    // 先々週(09-28〜10-04)は開始日(10-05)より前なので期間の日が1日もなく、比較は出さない
+    expect(screen.queryByTestId('weekly-summary-comparison')).toBeNull();
+    expect(screen.getByTestId('home-percent-text')).toBeTruthy(); // ホーム本体の下に重ねて出る
+
+    await fireEvent.press(screen.getByTestId('weekly-summary-close'));
+    await waitFor(() => expect(screen.queryByTestId('weekly-summary-popup')).toBeNull());
+    expect(await loadWeeklySummaryNotice('owner')).toEqual({
+      version: 1, uid: 'owner', lastShownWeekStart: '2026-10-05',
+    });
+
+    // 前面に戻っても(同じ週のため)もう出ない
+    await act(async () => { triggerAppStateChange('background'); });
+    await act(async () => { triggerAppStateChange('active'); });
+    await waitFor(() => expect(mockFetchHomeData).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('weekly-summary-popup')).toBeNull();
+  });
+
+  it('次の週になるとまた出る', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('weekly-summary-popup'));
+    await fireEvent.press(screen.getByTestId('weekly-summary-close'));
+    await waitFor(() => expect(screen.queryByTestId('weekly-summary-popup')).toBeNull());
+
+    // 翌週の月曜(先週は10-12〜10-18。期間内)
+    jest.setSystemTime(new Date('2026-10-19T10:00:00+09:00'));
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+    await waitFor(() => screen.getByTestId('weekly-summary-popup'));
+    expect(screen.getByTestId('weekly-summary-met-min-days')).toHaveTextContent('0日/7日');
+    expect(await loadWeeklySummaryNotice('owner')).toMatchObject({ lastShownWeekStart: '2026-10-05' });
+  });
+
+  it('先週に目標の期間の日が1日もなければ出さない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult({
+      ...WEEK_GOAL, startDate: '2026-09-01', examDate: '2026-10-01', // 試験日前日(09-30)が先週より前
+    }));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('weekly-summary-popup')).toBeNull();
+  });
+
+  it('月曜1:00(日本時間)より前で、先週の最後の日が未判定なら出さない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-12T00:30:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult(WEEK_GOAL));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('weekly-summary-popup')).toBeNull();
+    expect(await loadWeeklySummaryNotice('owner')).toBeNull();
+  });
+
+  it('登録前・課金切れ(ホームが表示されない)では出ない', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-14T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue({ status: 'no_goal' } satisfies HomeDataResult);
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-goal-not-set-text'));
+    expect(screen.queryByTestId('weekly-summary-popup')).toBeNull();
   });
 });
