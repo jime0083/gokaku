@@ -24,40 +24,24 @@ appId: ${APP_ID}
     optional: true
 
 # 0. 開発用ログイン(gokaku:///dev-e2e-login。CLAUDE.md の dev-* 画面の開き方)。
-#    dev-e2e-login は Emulator へのサインインが終わるとすぐ index(オンボーディングの入口)へ
-#    router.replace するため、「サインイン成功」の表示は一瞬で消えることがある(確認済み。
-#    最初に id: dev-e2e-login-status の表示を待つ書き方では、Emulator が速いとその一瞬を
-#    取りこぼして FAILED になった)。失敗していれば dev-e2e-login にとどまり index へは進まないため、
-#    index の「はじめる」(onboarding-start-button)が出ることだけをサインイン成功の確認とする。
-#    ログイン中(uid あり)でこの画面を開くと、src/app/index.tsx の checkingReplacement
-#    (loadGoalReplacement・loadRelinkIntent の読み込み中)の間はボタンが visible のまま
-#    disabled になる(problem レビュー指摘。実機で再現)。visible だけで押すと見た目は
-#    成功(COMPLETED)でも実際には押せておらず、次の画面に進まず後続の assert が落ちるため、
-#    enabled になるまで待ってから押す。
-#    差し戻し(8-6f-2 レビュー FAIL): enabled になった直後の画面は、タップの瞬間だけ
-#    ボタンのアクセシビリティ上の bounds が実際の表示より左にずれる(x が負になる)ことがある
-#    (iPhone 16 Pro Max で実測。タップ直後のスクリーンショットでは画面の横幅が一時的に縮んで
-#    二重に描画された状態になっており、150ms 後には正しい表示に戻っていた。bounds のずれ幅も
-#    その縮みの比率とほぼ一致した)。これは router.replace 直後のレイアウトが一瞬確定し切って
-#    いないことによる表示側の遅れで、P-015(push 直後のスライド遷移中のタップ)と同種の問題のため、
-#    同じ waitForAnimationToEnd で画面が落ち着くのを待ってからタップする
+#    dev-e2e-login は Emulator へのサインインが終わるとすぐオンボーディングの入口
+#    (受験/資格の選択画面)へ router.replace するため(9-0b: index は「はじめる」ボタンの
+#    無いローディング画面になり、ログイン中の人はここから自動で進まないため、この開発用の
+#    サインイン画面は index を経由せず直接オンボーディングの入口へ進む)、「サインイン成功」の
+#    表示は一瞬で消えることがある(確認済み。最初に id: dev-e2e-login-status の表示を待つ書き方では、
+#    Emulator が速いとその一瞬を取りこぼして FAILED になった)。失敗していれば dev-e2e-login に
+#    とどまりオンボーディングの入口へは進まないため、受験/資格の選択画面が出ることだけを
+#    サインイン成功の確認とする
 - openLink: "${APP_SCHEME}:///dev-e2e-login"
 - extendedWaitUntil:
     visible:
-      id: "onboarding-start-button"
-      enabled: true
+      id: "route-select-exam-button"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: register_and_timer_00_login
-- tapOn:
-    id: "onboarding-start-button"
 
 # 1. 受験/資格の選択(受験ルート)
-- extendedWaitUntil:
-    visible:
-      id: "route-select-exam-button"
-    timeout: 8000
 - tapOn:
     id: "route-select-exam-button"
 

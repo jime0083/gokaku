@@ -24,7 +24,8 @@ import { xLinkApi } from '@/features/xLink/xLinkApi';
  * 課金画面(locked)/ホーム・X連携画面(allowed)のつなぎの確認。
  *
  * register.test.tsx は saveOnboardingDraft で入力を作ってペース確認の画面から始めるが、
- * このファイルは初回起動画面(index.tsx)の「はじめる」から実際の入力(タップ・入力)で
+ * このファイルは初回起動画面(index.tsx)の自動遷移(9-0b: 未ログインの人は、端末の確認が終わり
+ * 最低1秒経ったら自動で次へ進む。「はじめる」ボタンは無くなった)から実際の入力(タップ・入力)で
  * オンボーディングの画面を1つずつ進め、行き先(pathname)・入力値・概算の値を確かめる。
  * 課金状態が allowed のときに home・x-link まで進むことの確認は、P-188 の修正
  * (3-5c-3a。課金画面にいて利用できると分かったら mode に関わらず進める)を、
@@ -201,15 +202,15 @@ function sessionAfterRegistration(access: 'allowed' | 'locked', xLinked = false)
 }
 
 /**
- * 初回起動画面から「はじめる」を押してオンボーディングの選択画面まで進む。
+ * 初回起動画面(ローディング画面)が自動で進み、オンボーディングの選択画面に着くのを待つ
+ * (9-0b: 未ログインの人は、端末の確認が終わり最低1秒経ったら自動で進む。「はじめる」ボタンは
+ * 無くなった。最低表示時間の分、既定の待ち時間より長めに待つ)。
  * renderApp() の戻り値は `{ result }` に包まれているため、分解して受け取る
  * (renderApp.ts のコメント参照。Result 自体を return すると getPathname 等が失われる)
  */
 async function startOnboarding(): Promise<{ result: RenderAppResult }> {
   const { result } = await renderApp('/');
-  await waitFor(() => screen.getByTestId('onboarding-start-button'));
-  await fireEvent.press(screen.getByTestId('onboarding-start-button'));
-  await waitFor(() => screen.getByTestId('route-select-exam-button'));
+  await waitFor(() => screen.getByTestId('route-select-exam-button'), { timeout: 2500 });
   return { result };
 }
 

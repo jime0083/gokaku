@@ -195,7 +195,6 @@ it.each(['logout', 'delete'] as const)('Home→%s確認→実launchで初回画�
   expect(screen.getByText(action === 'logout' ? 'ログアウトしますか？' : 'アカウントを削除しますか？')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('account-action-submit'));
   await waitFor(() => expect(routerResult?.getPathname()).toBe('/'));
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
   expect(service.perform).toHaveBeenCalledWith(action, 'account-a', { launch: expect.any(Function) });
   expect(screen.queryByTestId('account-action-popup')).toBeNull();
   expect(service.resume).not.toHaveBeenCalled();
@@ -300,7 +299,7 @@ it('再起動CPがreplacement/draft復帰より優先しcloudを自動再送し�
   expect(routerResult?.getPathname()).toBe('/');
   succeed();
   await fireEvent.press(screen.getByTestId('account-action-submit'));
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
+  await waitFor(() => expect(routerResult?.getPathname()).toBe('/'));
   expect(service.perform).toHaveBeenCalledWith('logout', 'account-a', { launch: expect.any(Function) });
 });
 
@@ -316,10 +315,9 @@ it('cloud成功確定CPだけresumeへ配線しlaunch後に初回画面を解放
     return complete;
   });
   await open('/');
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
+  await waitFor(() => expect(routerResult?.getPathname()).toBe('/'));
   expect(service.resume).toHaveBeenCalledWith({ launch: expect.any(Function) });
   expect(service.perform).not.toHaveBeenCalled();
-  expect(routerResult?.getPathname()).toBe('/');
 });
 
 it('native-only blockをcloud成功と見なさず、明示performへ渡す', async () => {
@@ -450,19 +448,17 @@ it('P083 初回replacement確認が終わるまで開始できない', async () 
   expect(content.props.pointerEvents).toBe('none');
   expect(content.props.accessibilityElementsHidden).toBe(true);
   expect(content.props.importantForAccessibility).toBe('no-hide-descendants');
-  expect(screen.getByTestId('onboarding-start-button', { includeHiddenElements: true })).toBeDisabled();
-  await fireEvent.press(screen.getByTestId('onboarding-start-button', { includeHiddenElements: true }));
   expect(loadOnboardingDraft).not.toHaveBeenCalled();
 
   await act(async () => { replacement.resolve(null); });
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
+  await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
   expect(routerResult?.getPathname()).toBe('/');
 });
 
 it('P083 ready復帰後も新しいreplacement確認が終わるまで開始できない', async () => {
   setSubscriptionRegistered(false);
   await open('/');
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
+  await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
   expect(loadGoalReplacement).toHaveBeenCalledTimes(1);
 
   const inspection = deferred<Inspection>();
@@ -470,7 +466,6 @@ it('P083 ready復帰後も新しいreplacement確認が終わるまで開始で�
   service.inspectPending.mockReturnValueOnce(inspection.promise);
   await foreground();
   await waitFor(() => screen.getByTestId('account-action-guard'));
-  expect(screen.getByTestId('onboarding-start-button', { includeHiddenElements: true })).toBeDisabled();
 
   jest.mocked(loadGoalReplacement).mockReturnValueOnce(replacement.promise);
   await act(async () => { inspection.resolve(empty); });
@@ -480,12 +475,10 @@ it('P083 ready復帰後も新しいreplacement確認が終わるまで開始で�
   expect(content.props.pointerEvents).toBe('none');
   expect(content.props.accessibilityElementsHidden).toBe(true);
   expect(content.props.importantForAccessibility).toBe('no-hide-descendants');
-  expect(screen.getByTestId('onboarding-start-button', { includeHiddenElements: true })).toBeDisabled();
-  await fireEvent.press(screen.getByTestId('onboarding-start-button', { includeHiddenElements: true }));
   expect(loadOnboardingDraft).not.toHaveBeenCalled();
 
   await act(async () => { replacement.resolve(null); });
-  await waitFor(() => expect(screen.getByTestId('onboarding-start-button')).toBeEnabled());
+  await waitFor(() => expect(screen.queryByTestId('subscription-guard')).toBeNull());
   expect(routerResult?.getPathname()).toBe('/');
 });
 

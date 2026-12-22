@@ -23,11 +23,8 @@ appId: ${APP_ID}
     text: "Open"
     optional: true
 
-# 0. 通常の順送りでの「戻る」
-- assertVisible:
-    id: "onboarding-start-button"
-- tapOn:
-    id: "onboarding-start-button"
+# 0. 通常の順送りでの「戻る」(9-0b: 初回起動画面はローディング画面になり、未ログインの人は
+#    端末の確認が終わり最低1秒経ったら自動で受験/資格の選択画面へ進む。「はじめる」ボタンは無い)
 - extendedWaitUntil:
     visible:
       id: "route-select-exam-button"
@@ -75,15 +72,11 @@ appId: ${APP_ID}
 - takeScreenshot: onboarding_back_02_deviation_again
 
 # 1. 再起動からの再開での「戻る」(problem P-015)。大学は入力済み・偏差値は未入力のため、
-#    再起動後に「はじめる」を押すと偏差値画面から再開する(入れ子の Stack の履歴は偏差値画面のみ)
+#    再起動後は自動で偏差値画面から再開する(入れ子の Stack の履歴は偏差値画面のみ。9-0b:
+#    初回起動画面はローディング画面になり、未ログインの人は端末の確認が終わり最低1秒経ったら
+#    自動で再開先へ進む。「はじめる」ボタンは無い)
 - stopApp
 - launchApp
-- extendedWaitUntil:
-    visible:
-      id: "onboarding-start-button"
-    timeout: 8000
-- tapOn:
-    id: "onboarding-start-button"
 - extendedWaitUntil:
     visible:
       id: "target-deviation-input"

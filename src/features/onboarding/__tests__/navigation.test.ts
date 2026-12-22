@@ -207,10 +207,6 @@ describe('resolveOnboardingResumeRoute', () => {
 });
 
 describe('resolveOnboardingBackRoute(problem P-015: 戻る先をステップの並び順から決める)', () => {
-  it('最初のステップ(/onboarding)の戻り先は初回起動画面', () => {
-    expect(resolveOnboardingBackRoute('/onboarding', draft())).toBe('/');
-  });
-
   it('各ステップの戻り先は1つ前のステップ(ナビゲーション履歴には依存しない。受験ルート。' +
     '9-0e: 概算のページ(estimate)を削除したため、偏差値の次は目標入力画面)', () => {
     const examDraft = draft({ type: 'exam' });

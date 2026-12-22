@@ -34,7 +34,7 @@ describe('HomeScreen', () => {
   it('アプリ名「合格タイマー」を表示する', async () => {
     await render(<HomeScreen />);
     await waitFor(() =>
-      expect(screen.getByTestId('onboarding-start-button')).toBeEnabled(),
+      expect(screen.getByTestId('launch-screen')).toBeOnTheScreen(),
     );
 
     expect(screen.getByText('合格タイマー')).toBeOnTheScreen();

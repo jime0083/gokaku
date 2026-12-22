@@ -20,8 +20,12 @@ import { getFirebaseEmulatorConfig } from '../config/firebase-emulator';
  * 到達そのものは src/app/_layout.tsx の Stack.Protected guard={__DEV__} で防ぐ。
  * この画面も dev-firebase-probe.tsx と同じ理由で @react-native-firebase/* は関数の中でだけ require する)
  *
- * サインインに成功したら index(オンボーディングの入口)へ戻る。以降は通常の画面遷移
- * (「はじめる」→...→「OK、登録する」)で、すでにログイン中のため registerGoal
+ * サインインに成功したらオンボーディングの入口(受験/資格の選択画面)へ進む。
+ * 9-0b で初回起動画面(index.tsx)は「はじめる」ボタンが無いローディング画面になり、
+ * 未ログインの人だけ自動で次へ進む(登録済み・未登録に関わらずログイン中の人は、SubscriptionBoundary
+ * の行き先の決め方のまま変わらないため、この画面からは自動で進めない)。この画面はログイン直後の
+ * 開発用ツールのため、index を経由せず直接オンボーディングの入口へ router.replace する。
+ * 以降は通常の画面遷移(...→「OK、登録する」)で、すでにログイン中のため registerGoal
  * (src/features/goals/registerGoalFlow.ts の getCurrentUid の判定)がログインを飛ばして登録まで進む
  */
 
@@ -54,7 +58,7 @@ export default function DevE2ELoginScreen() {
         require('@react-native-firebase/auth') as typeof RNFBAuth;
       const credential = await signInWithEmailAndPassword(getAuth(getApp()), TEST_EMAIL, TEST_PASSWORD);
       setStatus({ kind: 'success', uid: credential.user.uid });
-      router.replace('/');
+      router.replace('/onboarding');
     } catch (error) {
       setStatus({ kind: 'error', message: String(error) });
     }

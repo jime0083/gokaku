@@ -34,6 +34,13 @@ export type SubscriptionAccess = Readonly<{
    * /paywall へ移さない。効果は「/paywall へ移さない」だけで、ほかの行き先は作らない
    */
   holdPaywallForRegistration: () => () => void;
+  /**
+   * 指定した uid の登録状況(起動時の確認。problem P-226)。
+   * サーバーから session を読み込み終わるまでは 'unknown'(呼び出し側は進めない)。
+   * 読み込み終わったら、登録済みなら 'registered'、途中(ログイン中だが users/{uid} に
+   * 目標の登録が終わっていない)なら 'unregistered' を返す
+   */
+  registrationStatus: (uid: string) => 'unknown' | 'registered' | 'unregistered';
 }>;
 
 /** Paywallの単体テストでも、実routerを保ったProviderを使用できる。 */
@@ -364,9 +371,21 @@ export function SubscriptionBoundary({
   }, []);
 
   const afterPurchase = useCallback(() => check('purchase'), [check]);
+  // 起動時のローディング画面(LaunchScreen)が、ログイン中だが未登録(registered: false)の人も
+  // 自動で先へ進められるようにするための読み取り専用の問い合わせ(problem P-226)。
+  // 関数自体は安定させ(publish() が都度更新する current.current を読む)、呼ばれた時点の
+  // 最新の session を返す。value が Boundary の再描画のたびに作り直されるため、呼び出し側
+  // (LaunchScreen)は Boundary の状態が変わるたびに新しい結果で再評価できる
+  const registrationStatus = useCallback((expectedUid: string): 'unknown' | 'registered' | 'unregistered' => {
+    const snapshot = current.current;
+    if (snapshot.uid !== expectedUid || !snapshot.session || snapshot.session.uid !== expectedUid) {
+      return 'unknown';
+    }
+    return snapshot.session.registered ? 'registered' : 'unregistered';
+  }, []);
   // Contextの更新でLaunchScreenも最新UIDを観測する。
   // メソッド自体は安定しているため、canonical再読込ではlookupを再実行しない。
-  const value = { afterPurchase, reportLaunchInspection, holdPaywallForRegistration };
+  const value = { afterPurchase, reportLaunchInspection, holdPaywallForRegistration, registrationStatus };
   const blocked = !ready || Boolean(destination && pathname !== destinationPath);
 
   // 子を確認中にアンマウントしない。タイマー・記録・nativeへの操作は行わない。

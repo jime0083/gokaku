@@ -13,11 +13,14 @@ jest.mock('@/config/firebase-emulator', () => ({
   getFirebaseEmulatorConfig: jest.fn(),
 }));
 
-function IndexScreen() {
-  return <Text testID="index-screen">index</Text>;
+function OnboardingIndexScreen() {
+  return <Text testID="onboarding-index-screen">onboarding</Text>;
 }
 
-const ROUTER_CONTEXT = { index: IndexScreen, 'dev-e2e-login': DevE2ELoginScreen };
+const ROUTER_CONTEXT = {
+  'onboarding/index': OnboardingIndexScreen,
+  'dev-e2e-login': DevE2ELoginScreen,
+};
 
 describe('DevE2ELoginScreen', () => {
   beforeEach(() => {
@@ -41,7 +44,7 @@ describe('DevE2ELoginScreen', () => {
     expect(signInWithEmailAndPassword).not.toHaveBeenCalled();
   });
 
-  it('Emulatorに接続しているときは固定の試験用ユーザーでサインインし、成功後にindexへ戻る', async () => {
+  it('Emulatorに接続しているときは固定の試験用ユーザーでサインインし、成功後にオンボーディングの入口へ進む', async () => {
     jest.mocked(getFirebaseEmulatorConfig).mockReturnValue(FIREBASE_EMULATOR_CONFIG);
     jest.mocked(signInWithEmailAndPassword).mockResolvedValue({
       user: { uid: 'dev-e2e-login-uid' },
@@ -60,8 +63,8 @@ describe('DevE2ELoginScreen', () => {
       );
     });
     await waitFor(() => {
-      expect(result.getPathname()).toBe('/');
-      expect(screen.getByTestId('index-screen')).toBeTruthy();
+      expect(result.getPathname()).toBe('/onboarding');
+      expect(screen.getByTestId('onboarding-index-screen')).toBeTruthy();
     });
   });
 

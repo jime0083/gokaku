@@ -218,9 +218,6 @@ it.each([
     await waitFor(() => expect(loadGoalReplacement).toHaveBeenCalledTimes(1));
     expect(result?.getPathname()).toBe('/');
     expect(screen.getByTestId('subscription-guard')).toBeTruthy();
-    expect(screen.getByTestId('onboarding-start-button', {
-      includeHiddenElements: true,
-    })).toBeDisabled();
     await act(async () => { inspection.resolve(null); });
   }
   await settled(destination);
@@ -237,7 +234,6 @@ it('未ログインは既存launchを維持して契約・購入確認を呼ば�
   jest.mocked(getCurrentUid).mockReturnValue(null);
   await open();
   await settled('/');
-  expect(screen.getByTestId('onboarding-start-button')).toBeEnabled();
   expect(loadSubscriptionSession).not.toHaveBeenCalled();
   expect(recoverStartupPurchases).not.toHaveBeenCalled();
 });
@@ -324,9 +320,6 @@ it('UID変更後は前UIDの契約応答・Launch再開結果を採用しない'
   });
   expect(result?.getPathname()).toBe('/');
   expect(screen.getByTestId('subscription-guard')).toBeTruthy();
-  expect(screen.getByTestId('onboarding-start-button', {
-    includeHiddenElements: true,
-  })).toBeDisabled();
   await act(async () => { nextDraft.resolve(null); });
   await settled('/home');
   expect(loadGoalReplacement).toHaveBeenNthCalledWith(1, UID);
@@ -383,9 +376,6 @@ it('CP待機中はlookupせず、旧ownerの契約応答・再開報告でも解
   });
   expect(result?.getPathname()).toBe('/');
   expect(screen.getByTestId('subscription-guard')).toBeTruthy();
-  expect(screen.getByTestId('onboarding-start-button', {
-    includeHiddenElements: true,
-  })).toBeDisabled();
   await accountReady(true);
   await settled('/home');
   expect(loadGoalReplacement).toHaveBeenCalledTimes(2);
@@ -518,9 +508,6 @@ it.each([
     await open();
     await waitFor(() => expect(screen.getByText('再開データを読み込めませんでした')).toBeTruthy());
     expect(result?.getPathname()).toBe('/');
-    expect(screen.getByTestId('onboarding-start-button', {
-      includeHiddenElements: true,
-    })).toBeDisabled();
     // 同じ描画のハンドラが連続で呼ばれても、同期的に重複を排除する。
     const press = retryOnPress;
     expect(press).toEqual(expect.any(Function));
@@ -560,7 +547,6 @@ it('P107 未登録でも読込失敗を表示し、成功まで開始できな�
   expect(result?.getPathname()).toBe('/');
   await fireEvent.press(screen.getByTestId('launch-inspection-retry'));
   await settled('/');
-  expect(screen.getByTestId('onboarding-start-button')).toBeEnabled();
 });
 
 it.each(['startup', 'foreground'] as const)(
@@ -588,9 +574,6 @@ it.each(['startup', 'foreground'] as const)(
     expect(content.props.pointerEvents).toBe('none');
     expect(content.props.accessibilityElementsHidden).toBe(true);
     expect(content.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(screen.getByTestId('onboarding-start-button', {
-      includeHiddenElements: true,
-    })).toBeDisabled();
     expect(loadGoalReplacement).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByTestId('launch-inspection-retry'));
     expect(loadGoalReplacement).toHaveBeenCalledTimes(2);

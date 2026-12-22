@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { cleanup, fireEvent, screen, waitFor } from 'expo-router/testing-library';
+import { act, cleanup, fireEvent, screen, waitFor } from 'expo-router/testing-library';
 
 import { renderApp } from '@/test-utils/renderApp';
 
@@ -16,8 +16,10 @@ import { renderApp } from '@/test-utils/renderApp';
  *
  * 「アプリの終了・再開」は、src/test-utils/renderApp.ts の renderApp を使って本物の RootLayout を
  * 一度 cleanup() で完全にアンマウントし、もう一度 renderApp('/') で描画し直す(AsyncStorage は
- * クリアしない)ことで再現する。初回起動画面の「はじめる」(index.tsx の handleStart)は、端末の
- * 一時保存から resolveOnboardingResumeRoute で再開先を決めるため、本物の再開の仕組みをそのまま使う
+ * クリアしない)ことで再現する。初回起動画面(index.tsx)は、未ログインの人は端末の確認が終わり
+ * 最低1秒経ったら自動で次へ進む(9-0b。「はじめる」ボタンは無くなった)。この自動遷移は
+ * resolveOnboardingResumeRoute で端末の一時保存から再開先を決めるため、本物の再開の仕組みを
+ * そのまま使う
  */
 jest.mock('@/features/billing/subscriptionRepository', () => ({
   loadSubscriptionSession: jest.fn(async (uid: string) => ({
@@ -36,21 +38,39 @@ jest.mock('@/features/account/accountActionService', () => ({
   },
 }), { virtual: true });
 
-/** 初回起動画面から「はじめる」を押し、続きの画面(初回は受験/資格の選択画面)へ進む */
+/**
+ * 初回起動画面(ローディング画面)から自動で進むのを待つ(9-0b: 未ログインの人は、端末の確認が
+ * 終わり最低1秒経ったら自動で進む。「はじめる」ボタンは無くなった)。再開先は端末の一時保存の
+ * 内容次第(受験/資格の選択画面とは限らない)で変わるため、特定の画面を待たず、最低表示時間
+ * (1秒)を確実に超える時間を進めてから、呼び出し側で再開先の画面を待つ。
+ * 実時間の待ち(real timers)は本物の RootLayout を描画したこのテストでは進まなくなることがある
+ * (実測。3-10・9-0b の調査)ため、画面を描画する前に偽の時計(fake timers。startApp・restartApp
+ * 側で有効にする)に切り替えておき、この関数で進める。進め終えたら実時間の計測に戻す
+ */
 async function pressStart(): Promise<void> {
-  await waitFor(() => screen.getByTestId('onboarding-start-button'));
-  await fireEvent.press(screen.getByTestId('onboarding-start-button'));
+  await act(async () => { await jest.advanceTimersByTimeAsync(1500); });
+  jest.useRealTimers();
+}
+
+/**
+ * 初回起動画面を描画する(pressStart の最低表示時間(1秒)を実時間で待たずに進められるよう、
+ * 描画の前に偽の時計に切り替える。9-0b の調査: 本物の RootLayout を描画したこのテストでは
+ * 実時間の setTimeout が進まなくなることがある)
+ */
+async function startApp(url = '/'): Promise<void> {
+  jest.useFakeTimers();
+  await renderApp(url);
 }
 
 /** アプリの終了・再開を模す(本物の RootLayout を一度アンマウントし、もう一度描画し直す) */
 async function restartApp(): Promise<void> {
   await cleanup();
-  await renderApp('/');
+  await startApp();
 }
 
 /** 受験ルート: 大学入力まで進め、偏差値 60.0/50.0・科目数3(初期値)で初めて概算の上限(1800)を見る */
 async function startExamAndReachTargetHours(): Promise<void> {
-  await renderApp('/');
+  await startApp();
   await pressStart();
 
   await waitFor(() => screen.getByTestId('route-select-exam-button'));
@@ -154,7 +174,7 @@ describe('決め手を変えて目標入力画面を通らずに終了・再開(
   });
 
   it('資格を選び直した直後(目標入力画面を待たずに)終了・再開しても、新しい概算の上限になる', async () => {
-    await renderApp('/');
+    await startApp();
     await pressStart();
 
     await waitFor(() => screen.getByTestId('route-select-cert-button'));
@@ -180,7 +200,7 @@ describe('決め手を変えて目標入力画面を通らずに終了・再開(
   });
 
   it('資格から「その他」に変えて(概算がそもそもない)終了・再開しても、空欄のまま', async () => {
-    await renderApp('/');
+    await startApp();
     await pressStart();
 
     await waitFor(() => screen.getByTestId('route-select-cert-button'));

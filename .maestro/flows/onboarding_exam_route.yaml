@@ -34,12 +34,11 @@ appId: ${APP_ID}
     text: "Open"
     optional: true
 
-# 0. 初回起動画面
+# 0. 初回起動画面(ローディング画面。9-0b: 未ログインの人は、端末の確認が終わり最低1秒経ったら
+#    自動で受験/資格の選択画面へ進む。「はじめる」ボタンは無い)
 - assertVisible:
-    id: "onboarding-start-button"
+    id: "launch-screen"
 - takeScreenshot: onboarding_exam_00_launch
-- tapOn:
-    id: "onboarding-start-button"
 
 # 1. 受験/資格の選択(資格は 3-2 まで押せない)
 - extendedWaitUntil:

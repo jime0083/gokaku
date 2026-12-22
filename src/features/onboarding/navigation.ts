@@ -72,18 +72,16 @@ function resolveRouteOrder(
 
 /**
  * 「戻る」の行き先を、現在の画面のステップの並び順から決める(requirements 4-1, problem P-015)。
- * 最初のステップ(/onboarding。受験/資格の選択)の戻り先は初回起動画面('/')
+ * 最初のステップ(/onboarding。受験/資格の選択)には「戻る」がなく(9-0c)、この関数は呼ばれない
+ * ため、current が最初のステップになることはない(呼び出し側は必ず1つ目より後のステップを渡す)
  */
 export function resolveOnboardingBackRoute(
   current: OnboardingRoute,
   draft: OnboardingDraft,
-): '/' | OnboardingRoute {
+): OnboardingRoute {
   const order = resolveRouteOrder(current, draft);
   const index = order.indexOf(current);
-  if (index <= 0) {
-    return '/';
-  }
-  return order[index - 1];
+  return order[index > 0 ? index - 1 : 0];
 }
 
 /** 1日の最低・努力目標勉強時間が両方確定し、入力チェックを通っているか(ペース確認画面へ進めるか) */
