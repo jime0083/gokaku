@@ -168,6 +168,7 @@ manual-work.txt(手動作業)に追加
   2. ios/ を `APP_ENV=production` で作り直すと、Xcode のスキームの Run が Release・StoreKit Configuration が None に自動で設定される(9-T1。plugins/withStoreKitConfig.js)。ユーザーに手で直してもらう案内は不要
   3. 画面の確認(スクショ)に使う「ログイン済み・登録済み・課金済みでホームにいる」などの状態は、担当ごとに手で組み立てず、`npm run dev:state -- home --device <UDID> ...` を使い、終わったら `npm run dev:state -- stop`(9-T3)
   4. Emulator を使うスクリプト(test:functions・test:rules・test:e2e-login・e2e)は、ポートが空くまで待ってから動く(9-T2 で入れた。scripts/wait-for-ports.js。最大30分)。手で emulators:exec などを直接動かすときは、`node scripts/wait-for-ports.js` を先に流す
+  6. シミュレータに入れるビルドは、必ず開発用(APP_ENV なし)の prebuild の ios/ で作る。ios/ が本番の設定(PROJECT_ID が syuchyuchyu)なら、先に `npx expo prebuild --platform ios --clean` で開発用に作り直し、終わったらメインに報告する(メインが本番の設定に戻すか判断する)。本番の設定のままシミュレータに入れない(2026-12-22 追加。problem P-231)
   5. 中断に強くする: タスクを小さく保ち、担当への依頼は「読むもの・済んでいること・やること・完了条件・注意」の形で要点だけを書く。中断されたら、新しい担当にこの形で残りだけを渡す
 - 担当を同時に動かすときの決まり(2026-11-18 追加。problem P-182・8-6i-2 のレビュー):
   1. Firebase Emulator を使う担当(npm run test:functions・test:rules・emulators:exec など)は、同時に2つ動かさない。
