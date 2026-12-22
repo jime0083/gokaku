@@ -102,3 +102,51 @@ Apple の条件: 実機・最新の iOS・アプリの起動から始める・�
    → 「アカウント削除」→ 本人確認 → 削除が終わって最初の画面に戻る
 5. 録画を止め、写真アプリから動画を App Store Connect の返信に添付する
    (添付できる動画の大きさの上限は未確認。大きすぎる場合は編集で短くする)
+
+---
+
+## Notes 欄に入れる英文(4000文字以内に1本にまとめたもの。2026-12-22 追加。1.0.1 から)
+
+App Store Connect の「App Review に関する情報」のメモ(Notes)の欄は4000文字まで。今までの英文(app-review-notes.md)と上の 2〜7 を足すと超えるため、両方の内容を1本にまとめた。**この欄の中身を全部消して、下の英文だけを貼る。** 約3,500文字。1.0.1 で変わった設定画面(「設定」の中にアカウント削除)と通知(9-1)も反映した。X のテストアカウントの ID・パスワードは今までどおりサインイン情報の欄にだけ書く。
+
+```
+GOKAKU TIMER (合格タイマー) - App Review Notes
+
+1) PURPOSE / AUDIENCE
+A study-time tracker for people in Japan preparing for a university entrance exam or a certification exam. The user sets a goal (total hours, exam date, daily minimum and target time) and records study time with an in-app timer. To fight procrastination, if the daily minimum is not met, the server posts a short fixed message to the user's own linked X account at 00:00 JST (public accountability). The post is a fixed template (no free text, no URL). Users cannot see other users' content in the app.
+
+2) SIGN-IN
+Only "Sign in with Apple" and "Sign in with Google" (no app-specific password). Please use your own Apple ID or Google account.
+
+3) HOW TO USE
+Launch the app -> choose "受験" (entrance exam) or "資格" (certification) -> enter the goal and daily times -> "OK、登録する" (Register) -> sign in -> purchase the subscription -> link an X account -> Home. Timer tab: start/stop study. Settings tab: goal numbers, change goal, settings (notification/post switches, re-link X, manage subscription, log out, delete account), contact/terms.
+
+4) SUBSCRIPTION (SANDBOX)
+An active auto-renewable subscription is required after goal setup (no free trial). One group "合格タイマー プレミアム":
+- Monthly JPY 300 (com.jime0083.gokakuwatch.premium.monthly)
+- Yearly JPY 3,000 (com.jime0083.gokakuwatch.premium.yearly)
+Please use a Sandbox account. "購入を復元する" restores purchases. No other purchasable content.
+
+5) X ACCOUNT LINK
+After subscribing, the app opens X OAuth 2.0 (PKCE) in ASWebAuthenticationSession. This step cannot be skipped because public accountability is the core concept. A test X account is provided in Sign-In Information. After linking, the user allows or denies auto-posting; both lead to Home. Denying does not remove any paid feature (timer, progress and daily judgement keep working), so this is not a condition for using what was purchased (3.1.2(a)).
+
+6) WHAT IS POSTED
+At 00:00 JST the server judges the previous day. Only if study time was below the minimum AND posting is allowed AND X is linked AND the subscription is active, it posts:
+"本日の最低目標学習時間を達成できませんでした / また明日から頑張ります / 勉強時間をフォロワーがチェック！ / 勉強をサボれなくするアプリ / #合格タイマー / #今月{N}回目 / #累計{M}回目"
+(English: "I did not reach today's minimum study goal. I'll do my best again tomorrow. ... #GokakuTimer #ThisMonth N times #Total M times"). There is no manual post button, so a live post appears only after the scheduled time.
+
+7) ACCOUNT DELETION (5.1.1(v))
+Settings tab > "設定" > "アカウント削除". After re-authentication, the account and all data are deleted and the X token is revoked. The Apple subscription is not cancelled automatically; the screen says so and links to Apple's subscription management.
+
+8) NOTIFICATIONS (local only)
+"Are you studying?" check while the timer runs; a streak message every 5 consecutive days of meeting the minimum; a reminder in the evening if the minimum is not yet met (can be turned off in Settings).
+
+9) LOCK SCREEN (iOS 18+)
+A "合格タイマー" control can start the timer from the Lock Screen/Control Center; a Live Activity shows elapsed time with a stop button.
+
+10) EXTERNAL SERVICES
+Firebase Authentication, Cloud Firestore, Cloud Functions + Cloud Scheduler, Apple StoreKit 2 / App Store Server API / Server Notifications V2, X API. No AI services or third-party data providers.
+
+11) REGION / REGULATION
+Distributed in Japan only; Japanese UI; same features for all users. Not a regulated industry; no protected third-party material. Study-hour estimates are rough guidelines.
+```
