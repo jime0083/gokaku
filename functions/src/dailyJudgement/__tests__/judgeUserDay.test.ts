@@ -163,6 +163,16 @@ describe('judgeUserDay real Emulator: fixed historical day', () => {
     expect(await saved()).toBeUndefined();
   });
 
+  test('9-P2: requirements 11 テスト用アカウントの延長(購入+30日)の履歴を持つ人は翌日0:00も判定される(届いていなければ pending)', async () => {
+    // Apple の元の期限(Sandbox らしい短い期限)ならもう過ぎている想定だが、テスト用アカウントの延長の
+    // 結果 cutoff より後になっている(expiresAt の値は fetchAndApplyLatestSubscriptionStatus が
+    // resolveEffectiveExpiry で決めた値がそのまま history に残ることを前提にしている。sandboxTestExtension.test.ts・
+    // subscriptionHistory.integration.test.ts の 9-P2 のテストが、実際にその値が書き込まれることを確かめている)
+    const thirtyDaysMs = 30 * 24 * 60 * minute;
+    await snapshot('subscription', { expiresAt: cutoff - minute + thirtyDaysMs });
+    await expectCreated(0);
+  });
+
   test.each(['noAccount', 'deleting', 'noGoal', 'beforeCoverage'])('distinguishes %s with no result/parent creation', async (status) => {
     if (status === 'noAccount') await ref.delete();
     if (status === 'deleting') await ref.set({ deletionInProgress: true });

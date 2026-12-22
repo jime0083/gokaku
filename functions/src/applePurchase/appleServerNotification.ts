@@ -7,7 +7,7 @@ import { FUNCTIONS_REGION } from '../config';
 import { ensureAdminApp } from '../firebaseAdmin';
 import { PUBLIC_ENDPOINT_MAX_BODY_BYTES, PUBLIC_ENDPOINT_MAX_INSTANCES } from '../httpRequestLimits';
 import { createAppleApiClient, createAppleSignedDataVerifier, type AppleEnvironmentName } from './appleClients';
-import { APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_SIGNING_KEY } from './config';
+import { APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_SIGNING_KEY, parseSandboxTestUids, SANDBOX_TEST_EXTENSION_UIDS } from './config';
 import {
   fetchAndApplyLatestSubscriptionStatus,
   VerifyApplePurchaseError,
@@ -50,6 +50,12 @@ export type AppleServerNotificationDeps = {
   createApiClient: (environment: AppleEnvironmentName) => AppleApiClientLike;
   createVerifier: (environment: AppleEnvironmentName) => AppleNotificationVerifierLike;
   now: () => number;
+  /**
+   * 9-P2: requirements 11「テスト用アカウントの購入の扱い」。Sandbox の購入を30日有効とみなす
+   * uid の許可リスト(未指定なら空=誰も延長しない)。本番の依存(createProductionNotificationDeps)では
+   * SANDBOX_TEST_EXTENSION_UIDS を解析した値を渡す
+   */
+  allowedSandboxTestUids?: ReadonlySet<string>;
 };
 
 /** 本番の依存(実際の Apple API クライアント・検証器・現在時刻。鍵・appAppleId は 4-2a と共通) */
@@ -58,6 +64,7 @@ export function createProductionNotificationDeps(): AppleServerNotificationDeps 
     createApiClient: (environment) => createAppleApiClient(environment),
     createVerifier: (environment) => createAppleSignedDataVerifier(environment),
     now: () => Date.now(),
+    allowedSandboxTestUids: parseSandboxTestUids(SANDBOX_TEST_EXTENSION_UIDS.value()),
   };
 }
 
@@ -185,6 +192,7 @@ export async function handleAppleServerNotification(body: unknown, deps: AppleSe
       verifier,
       fallbackProductId: decodedTransaction.productId ?? '',
       now: deps.now,
+      allowedSandboxTestUids: deps.allowedSandboxTestUids,
     });
   } catch (error) {
     if (error instanceof VerifyApplePurchaseError) {

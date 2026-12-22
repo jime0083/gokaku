@@ -98,3 +98,15 @@ export function logVerifyPurchaseSuccess(status: 'active' | 'expired', environme
     // noop
   }
 }
+
+/**
+ * 9-P2: requirements 11「テスト用アカウントの購入の扱い」。resolveEffectiveExpiry が
+ * 延長した(extended: true)ときに1行だけ記録する。uid・取引ID(originalTransactionId)は含めない
+ */
+export function logVerifyPurchaseSandboxExtension(environment: AppleEnvironmentName): void {
+  try {
+    logInfo({ event: 'apple_verify_sandbox_test_extension', stage: 'verify-success', environment });
+  } catch {
+    // noop
+  }
+}

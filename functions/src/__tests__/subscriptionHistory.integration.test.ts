@@ -104,11 +104,19 @@ async function readState(ref: DocumentReference): Promise<State> {
   return { user: user.data(), updateTime: user.updateTime, history };
 }
 
-function apple(ref: DocumentReference, decoded = { expiresDate: EXPIRY } as {
-  expiresDate?: number;
-  revocationDate?: number;
-  productId?: string;
-}) {
+function apple(
+  ref: DocumentReference,
+  decoded = { expiresDate: EXPIRY } as {
+    expiresDate?: number;
+    revocationDate?: number;
+    productId?: string;
+    environment?: string;
+    purchaseDate?: number;
+  },
+  // 9-P2: requirements 11。未指定ならどちらも今までどおり(延長なし・API環境は SANDBOX)
+  allowedSandboxTestUids?: ReadonlySet<string>,
+  apiEnvironment: 'SANDBOX' | 'PRODUCTION' = 'SANDBOX',
+) {
   const originalTransactionId = `original-${ref.id}`;
   const client = {
     getTransactionInfo: jest.fn(async () => { throw new Error('Unexpected transaction lookup'); }),
@@ -120,8 +128,9 @@ function apple(ref: DocumentReference, decoded = { expiresDate: EXPIRY } as {
     verifyAndDecodeTransaction: jest.fn(async () => ({ productId: MONTHLY_PRODUCT_ID, ...decoded })),
   };
   return {
-    uid: ref.id, originalTransactionId, environment: 'SANDBOX' as const,
+    uid: ref.id, originalTransactionId, environment: apiEnvironment,
     client, verifier, fallbackProductId: MONTHLY_PRODUCT_ID, now: () => NOW,
+    allowedSandboxTestUids,
   };
 }
 
@@ -264,5 +273,88 @@ describe('7-2 subscription common save history', () => {
       name: VerifyApplePurchaseError.name, reason: 'verification-unavailable',
     });
     expect(await readState(ref)).toEqual(before);
+  });
+});
+
+describe('9-P2 requirements 11 テスト用アカウントの購入の扱い', () => {
+  const THIRTY_DAYS_MS = 30 * 86_400_000;
+
+  test('許可した uid の Sandbox 購入は 購入+30日・active になり、履歴の after.expiresAt も同じ値', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const purchaseDate = NOW - 1000;
+    const appleExpiresAt = NOW + 60 * 60 * 1000; // Sandbox らしい短い期限
+    const expectedExpiresAt = purchaseDate + THIRTY_DAYS_MS;
+    const params = apple(ref, { expiresDate: appleExpiresAt, environment: 'Sandbox', purchaseDate }, new Set([ref.id]));
+    await expect(fetchAndApplyLatestSubscriptionStatus(params)).resolves.toEqual({ status: 'active', expiresAt: expectedExpiresAt });
+    await assertSaved(ref, before, params, expectedExpiresAt);
+  });
+
+  test('延長後に短い期限の DID_RENEW 相当の取引が来ても戻らない', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const purchaseDate = NOW - 1000;
+    const allowed = new Set([ref.id]);
+    const extendedExpiresAt = purchaseDate + THIRTY_DAYS_MS;
+
+    const firstParams = apple(ref, { expiresDate: NOW + 60 * 60 * 1000, environment: 'Sandbox', purchaseDate }, allowed);
+    await fetchAndApplyLatestSubscriptionStatus(firstParams);
+    const afterFirst = await assertSaved(ref, before, firstParams, extendedExpiresAt);
+
+    // DID_RENEW: Apple がまた短い期限の取引を返す(購入日時はそのまま=いちばん新しい購入)
+    const renewParams = apple(ref, { expiresDate: NOW + 2 * 60 * 60 * 1000, environment: 'Sandbox', purchaseDate }, allowed);
+    await expect(fetchAndApplyLatestSubscriptionStatus(renewParams)).resolves.toEqual({ status: 'active', expiresAt: extendedExpiresAt });
+    await assertSaved(ref, afterFirst, renewParams, extendedExpiresAt);
+  });
+
+  test('延長後に EXPIRED 相当(Apple の期限が過去)の取引が来ても戻らない', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const purchaseDate = NOW - 1000;
+    const allowed = new Set([ref.id]);
+    const extendedExpiresAt = purchaseDate + THIRTY_DAYS_MS;
+
+    const firstParams = apple(ref, { expiresDate: NOW + 60 * 60 * 1000, environment: 'Sandbox', purchaseDate }, allowed);
+    await fetchAndApplyLatestSubscriptionStatus(firstParams);
+    const afterFirst = await assertSaved(ref, before, firstParams, extendedExpiresAt);
+
+    const expiredParams = apple(ref, { expiresDate: NOW - 1000, environment: 'Sandbox', purchaseDate }, allowed);
+    await expect(fetchAndApplyLatestSubscriptionStatus(expiredParams)).resolves.toEqual({ status: 'active', expiresAt: extendedExpiresAt });
+    await assertSaved(ref, afterFirst, expiredParams, extendedExpiresAt);
+  });
+
+  test('延長後でも取り消し(REVOKE)はすぐ切れる', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const purchaseDate = NOW - 1000;
+    const allowed = new Set([ref.id]);
+    const extendedExpiresAt = purchaseDate + THIRTY_DAYS_MS;
+
+    const firstParams = apple(ref, { expiresDate: NOW + 60 * 60 * 1000, environment: 'Sandbox', purchaseDate }, allowed);
+    await fetchAndApplyLatestSubscriptionStatus(firstParams);
+    const afterFirst = await assertSaved(ref, before, firstParams, extendedExpiresAt);
+
+    const revocationDate = NOW - 500;
+    const revokeParams = apple(ref, { expiresDate: NOW + 60 * 60 * 1000, revocationDate, environment: 'Sandbox', purchaseDate }, allowed);
+    await expect(fetchAndApplyLatestSubscriptionStatus(revokeParams)).resolves.toEqual({ status: 'expired', expiresAt: revocationDate });
+    await assertSaved(ref, afterFirst, revokeParams, revocationDate);
+  });
+
+  test('許可していない uid の Sandbox 購入は延長しない(今どおり)', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const appleExpiresAt = NOW + 1000; // 期限内だが短い
+    const params = apple(ref, { expiresDate: appleExpiresAt, environment: 'Sandbox', purchaseDate: NOW - 1000 }, new Set(['someone-else']));
+    await expect(fetchAndApplyLatestSubscriptionStatus(params)).resolves.toEqual({ status: 'active', expiresAt: appleExpiresAt });
+    await assertSaved(ref, before, params, appleExpiresAt);
+  });
+
+  test('許可した uid でも API の環境が Production なら延長しない(今どおり)', async () => {
+    const ref = await seed();
+    const before = await readState(ref);
+    const appleExpiresAt = NOW + 1000;
+    const params = apple(ref, { expiresDate: appleExpiresAt, environment: 'Sandbox', purchaseDate: NOW - 1000 }, new Set([ref.id]), 'PRODUCTION');
+    await expect(fetchAndApplyLatestSubscriptionStatus(params)).resolves.toEqual({ status: 'active', expiresAt: appleExpiresAt });
+    await assertSaved(ref, before, params, appleExpiresAt);
   });
 });

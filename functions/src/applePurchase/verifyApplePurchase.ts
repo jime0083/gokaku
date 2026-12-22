@@ -10,8 +10,14 @@ import { deriveAppAccountToken, isKnownAppleIapProductId } from '../domain';
 import { ensureAdminApp } from '../firebaseAdmin';
 import { enforceRateLimit, RateLimitExceededError } from '../rateLimit';
 import { createAppleApiClient, createAppleSignedDataVerifier, type AppleEnvironmentName } from './appleClients';
-import { APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_SIGNING_KEY } from './config';
-import { logVerifyPurchaseFailure, logVerifyPurchaseSandboxFallback, logVerifyPurchaseSuccess } from './verifyPurchaseLogging';
+import { APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_SIGNING_KEY, parseSandboxTestUids, SANDBOX_TEST_EXTENSION_UIDS } from './config';
+import { resolveEffectiveExpiry } from './sandboxTestExtension';
+import {
+  logVerifyPurchaseFailure,
+  logVerifyPurchaseSandboxExtension,
+  logVerifyPurchaseSandboxFallback,
+  logVerifyPurchaseSuccess,
+} from './verifyPurchaseLogging';
 
 /**
  * 4-2a: 購入の取引を Apple に確認し、users/{uid}.subscription を更新する(requirements 3-4)。
@@ -42,6 +48,12 @@ export type VerifyApplePurchaseDeps = {
   createApiClient: (environment: AppleEnvironmentName) => AppleApiClientLike;
   createVerifier: (environment: AppleEnvironmentName) => AppleTransactionVerifierLike;
   now: () => number;
+  /**
+   * 9-P2: requirements 11「テスト用アカウントの購入の扱い」。Sandbox の購入を30日有効とみなす
+   * uid の許可リスト(未指定なら空=誰も延長しない)。本番の依存(createProductionDeps)では
+   * SANDBOX_TEST_EXTENSION_UIDS を解析した値を渡す
+   */
+  allowedSandboxTestUids?: ReadonlySet<string>;
 };
 
 /** 確認に失敗した理由(クライアントが分岐できるよう、通信エラーと不正な取引を区別する) */
@@ -75,6 +87,7 @@ export function createProductionDeps(): VerifyApplePurchaseDeps {
     createApiClient: (environment) => createAppleApiClient(environment),
     createVerifier: (environment) => createAppleSignedDataVerifier(environment),
     now: () => Date.now(),
+    allowedSandboxTestUids: parseSandboxTestUids(SANDBOX_TEST_EXTENSION_UIDS.value()),
   };
 }
 
@@ -192,8 +205,10 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
   verifier: AppleTransactionVerifierLike;
   fallbackProductId: string;
   now: () => number;
+  /** 9-P2: requirements 11。未指定なら誰も延長しない(空集合として扱う) */
+  allowedSandboxTestUids?: ReadonlySet<string>;
 }): Promise<VerifyApplePurchaseResult> {
-  const { uid, originalTransactionId, environment, client, verifier, fallbackProductId, now } = params;
+  const { uid, originalTransactionId, environment, client, verifier, fallbackProductId, now, allowedSandboxTestUids } = params;
 
   let statusResponse: AppleStatusResponseLike;
   try {
@@ -219,15 +234,27 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
   }
 
   // 取り消された(返金等)場合は、取り消された時点で課金切れとして扱う(requirements 3-4, 2026-10-09 決定)
-  const expiresAt = latestDecoded.revocationDate ?? latestDecoded.expiresDate ?? null;
+  const hasExpiryInfo = latestDecoded.revocationDate != null || latestDecoded.expiresDate != null;
   const productId = latestDecoded.productId ?? fallbackProductId;
-  if (expiresAt === null || typeof productId !== 'string' || !isKnownAppleIapProductId(productId)) {
+  if (!hasExpiryInfo || typeof productId !== 'string' || !isKnownAppleIapProductId(productId)) {
     const err = new VerifyApplePurchaseError('verification-unavailable', COMMUNICATION_ERROR_MESSAGE);
     logVerifyPurchaseFailure('expiry-or-product', err, environment);
     throw err;
   }
 
-  const status: 'active' | 'expired' = now() < expiresAt ? 'active' : 'expired';
+  // 9-P2: requirements 11「テスト用アカウントの購入の扱い」。署名を確かめた後の latestDecoded
+  // (environment・revocationDate・expiresDate・purchaseDate)と、サーバーが決めた API の環境(environment)
+  // だけを渡す(確かめる前の値・アプリから来た値は渡さない)
+  const { expiresAt, status, extended } = resolveEffectiveExpiry({
+    apiEnvironment: environment,
+    signedEnvironment: latestDecoded.environment,
+    uid,
+    allowedSandboxTestUids: allowedSandboxTestUids ?? new Set(),
+    revocationDate: latestDecoded.revocationDate,
+    expiresDate: latestDecoded.expiresDate,
+    purchaseDate: latestDecoded.purchaseDate,
+    now: now(),
+  });
 
   ensureAdminApp();
   const db = getFirestore();
@@ -245,6 +272,9 @@ export async function fetchAndApplyLatestSubscriptionStatus(params: {
   });
 
   logVerifyPurchaseSuccess(status, environment);
+  if (extended) {
+    logVerifyPurchaseSandboxExtension(environment);
+  }
   return { status, expiresAt };
 }
 
@@ -291,6 +321,7 @@ export async function verifyApplePurchaseCore(uid: string, transactionId: string
     verifier,
     fallbackProductId: decoded.productId,
     now: deps.now,
+    allowedSandboxTestUids: deps.allowedSandboxTestUids,
   });
 }
 

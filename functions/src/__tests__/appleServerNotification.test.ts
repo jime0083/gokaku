@@ -194,7 +194,13 @@ function mockClient(client: AppStoreServerAPIClient, responses: EnvResponses): v
     });
 }
 
-function buildVerifyDeps(options: { production?: EnvResponses; sandbox?: EnvResponses; now?: number }): VerifyApplePurchaseDeps {
+function buildVerifyDeps(options: {
+  production?: EnvResponses;
+  sandbox?: EnvResponses;
+  now?: number;
+  /** 9-P2: requirements 11。未指定なら今までどおり(誰も延長しない) */
+  allowedSandboxTestUids?: ReadonlySet<string>;
+}): VerifyApplePurchaseDeps {
   return {
     createApiClient: (environment): AppleApiClientLike => {
       const client = createTestApiClient(environment);
@@ -206,10 +212,17 @@ function buildVerifyDeps(options: { production?: EnvResponses; sandbox?: EnvResp
     },
     createVerifier: (environment) => createTestVerifier(environment),
     now: () => options.now ?? Date.now(),
+    allowedSandboxTestUids: options.allowedSandboxTestUids,
   };
 }
 
-function buildNotificationDeps(options: { production?: EnvResponses; sandbox?: EnvResponses; now?: number }): AppleServerNotificationDeps {
+function buildNotificationDeps(options: {
+  production?: EnvResponses;
+  sandbox?: EnvResponses;
+  now?: number;
+  /** 9-P2: requirements 11。未指定なら今までどおり(誰も延長しない) */
+  allowedSandboxTestUids?: ReadonlySet<string>;
+}): AppleServerNotificationDeps {
   return {
     createApiClient: (environment): AppleApiClientLike => {
       const client = createTestApiClient(environment);
@@ -221,6 +234,7 @@ function buildNotificationDeps(options: { production?: EnvResponses; sandbox?: E
     },
     createVerifier: (environment) => createTestVerifier(environment),
     now: () => options.now ?? Date.now(),
+    allowedSandboxTestUids: options.allowedSandboxTestUids,
   };
 }
 
@@ -251,6 +265,47 @@ async function seedOwnedSubscription(options: {
         body: { data: [{ lastTransactions: [{ originalTransactionId: options.originalTransactionId, signedTransactionInfo: signed }] }] },
       },
     },
+  });
+
+  await seedUser(options.uid);
+  await verifyApplePurchaseCore(options.uid, transactionId, deps);
+}
+
+/**
+ * 9-P2: requirements 11。verifyApplePurchaseCore(4-2a)で、Sandbox の取引を許可リストの uid で
+ * 確認し、購入+30日まで延長された状態の users.subscription を用意する(Production には見つからない
+ * 想定で 404 を返し、Sandbox へフォールバックさせる)
+ */
+async function seedSandboxExtendedSubscription(options: {
+  uid: string;
+  originalTransactionId: string;
+  purchaseDate: number;
+  expiresDate: number;
+  allowedSandboxTestUids: ReadonlySet<string>;
+}): Promise<void> {
+  const transactionId = uniqueTransactionId();
+  const signed = signTestTransaction({
+    bundleId: BUNDLE_ID,
+    environment: Environment.SANDBOX,
+    transactionId,
+    originalTransactionId: options.originalTransactionId,
+    productId: MONTHLY_PRODUCT_ID,
+    appAccountToken: deriveAppAccountToken(options.uid),
+    purchaseDate: options.purchaseDate,
+    signedDate: Date.now(),
+    expiresDate: options.expiresDate,
+  });
+
+  const deps = buildVerifyDeps({
+    production: { transactionInfo: { ok: false, status: 404, errorCode: 4040010 } },
+    sandbox: {
+      transactionInfo: { ok: true, body: { signedTransactionInfo: signed } },
+      subscriptionStatuses: {
+        ok: true,
+        body: { data: [{ lastTransactions: [{ originalTransactionId: options.originalTransactionId, signedTransactionInfo: signed }] }] },
+      },
+    },
+    allowedSandboxTestUids: options.allowedSandboxTestUids,
   });
 
   await seedUser(options.uid);
@@ -557,6 +612,143 @@ describe('handleAppleServerNotification', () => {
 
     const userDoc = await getFirestoreDoc(`users/${uid}`);
     expect(userDoc?.subscription).toMatchObject({ status: 'active', expiresAt: latestExpiresDate });
+  });
+});
+
+describe('9-P2: requirements 11 テスト用アカウントの購入の扱い(通知)', () => {
+  it('延長後に DID_RENEW の通知(Apple の期限は短いまま)が来ても戻らない', async () => {
+    const uid = uniqueId('uid-sandbox-ext-renew');
+    const originalTransactionId = uniqueId('otxn-sandbox-ext-renew');
+    const purchaseDate = Date.now();
+    const allowed = new Set([uid]);
+    const extendedExpiresAt = purchaseDate + 1000 * 60 * 60 * 24 * 30;
+    await seedSandboxExtendedSubscription({
+      uid, originalTransactionId, purchaseDate, expiresDate: purchaseDate + 1000 * 60 * 60, allowedSandboxTestUids: allowed,
+    });
+
+    // DID_RENEW: いちばん新しい購入(purchaseDate)は変わらないまま、Apple がまた短い期限を返す
+    const renewedTransaction = signTestTransaction({
+      bundleId: BUNDLE_ID,
+      environment: Environment.SANDBOX,
+      transactionId: uniqueTransactionId(),
+      originalTransactionId,
+      productId: MONTHLY_PRODUCT_ID,
+      appAccountToken: deriveAppAccountToken(uid),
+      purchaseDate,
+      expiresDate: purchaseDate + 1000 * 60 * 60 * 2,
+    });
+    const notification = signTestNotification({
+      notificationType: NotificationTypeV2.DID_RENEW,
+      environment: 'Sandbox',
+      signedTransactionInfo: renewedTransaction,
+    });
+
+    const deps = buildNotificationDeps({
+      sandbox: {
+        subscriptionStatuses: {
+          ok: true,
+          body: { data: [{ lastTransactions: [{ originalTransactionId, signedTransactionInfo: renewedTransaction }] }] },
+        },
+      },
+      allowedSandboxTestUids: allowed,
+    });
+
+    const result = await handleAppleServerNotification({ signedPayload: notification }, deps);
+    expect(result).toEqual({ outcome: 'ok' });
+
+    const userDoc = await getFirestoreDoc(`users/${uid}`);
+    expect(userDoc?.subscription).toMatchObject({
+      status: 'active', expiresAt: extendedExpiresAt, originalTransactionId, environment: 'SANDBOX',
+    });
+  });
+
+  it('延長後に EXPIRED の通知(Apple の期限は過去)が来ても戻らない', async () => {
+    const uid = uniqueId('uid-sandbox-ext-expired');
+    const originalTransactionId = uniqueId('otxn-sandbox-ext-expired');
+    const purchaseDate = Date.now();
+    const allowed = new Set([uid]);
+    const extendedExpiresAt = purchaseDate + 1000 * 60 * 60 * 24 * 30;
+    await seedSandboxExtendedSubscription({
+      uid, originalTransactionId, purchaseDate, expiresDate: purchaseDate + 1000 * 60 * 60, allowedSandboxTestUids: allowed,
+    });
+
+    const expiredTransaction = signTestTransaction({
+      bundleId: BUNDLE_ID,
+      environment: Environment.SANDBOX,
+      transactionId: uniqueTransactionId(),
+      originalTransactionId,
+      productId: MONTHLY_PRODUCT_ID,
+      appAccountToken: deriveAppAccountToken(uid),
+      purchaseDate,
+      expiresDate: purchaseDate - 1000 * 60 * 60, // すでに過去
+    });
+    const notification = signTestNotification({
+      notificationType: NotificationTypeV2.EXPIRED,
+      environment: 'Sandbox',
+      signedTransactionInfo: expiredTransaction,
+    });
+
+    const deps = buildNotificationDeps({
+      sandbox: {
+        subscriptionStatuses: {
+          ok: true,
+          body: { data: [{ lastTransactions: [{ originalTransactionId, signedTransactionInfo: expiredTransaction }] }] },
+        },
+      },
+      allowedSandboxTestUids: allowed,
+    });
+
+    const result = await handleAppleServerNotification({ signedPayload: notification }, deps);
+    expect(result).toEqual({ outcome: 'ok' });
+
+    const userDoc = await getFirestoreDoc(`users/${uid}`);
+    expect(userDoc?.subscription).toMatchObject({
+      status: 'active', expiresAt: extendedExpiresAt, originalTransactionId, environment: 'SANDBOX',
+    });
+  });
+
+  it('延長後でも REVOKE の通知はすぐ切れる', async () => {
+    const uid = uniqueId('uid-sandbox-ext-revoke');
+    const originalTransactionId = uniqueId('otxn-sandbox-ext-revoke');
+    const purchaseDate = Date.now();
+    const allowed = new Set([uid]);
+    await seedSandboxExtendedSubscription({
+      uid, originalTransactionId, purchaseDate, expiresDate: purchaseDate + 1000 * 60 * 60, allowedSandboxTestUids: allowed,
+    });
+
+    const revocationDate = Date.now() - 1000 * 60;
+    const revokedTransaction = signTestTransaction({
+      bundleId: BUNDLE_ID,
+      environment: Environment.SANDBOX,
+      transactionId: uniqueTransactionId(),
+      originalTransactionId,
+      productId: MONTHLY_PRODUCT_ID,
+      appAccountToken: deriveAppAccountToken(uid),
+      purchaseDate,
+      expiresDate: purchaseDate + 1000 * 60 * 60 * 24 * 30,
+      revocationDate,
+    });
+    const notification = signTestNotification({
+      notificationType: NotificationTypeV2.REVOKE,
+      environment: 'Sandbox',
+      signedTransactionInfo: revokedTransaction,
+    });
+
+    const deps = buildNotificationDeps({
+      sandbox: {
+        subscriptionStatuses: {
+          ok: true,
+          body: { data: [{ lastTransactions: [{ originalTransactionId, signedTransactionInfo: revokedTransaction }] }] },
+        },
+      },
+      allowedSandboxTestUids: allowed,
+    });
+
+    const result = await handleAppleServerNotification({ signedPayload: notification }, deps);
+    expect(result).toEqual({ outcome: 'ok' });
+
+    const userDoc = await getFirestoreDoc(`users/${uid}`);
+    expect(userDoc?.subscription).toMatchObject({ status: 'expired', expiresAt: revocationDate, originalTransactionId });
   });
 });
 
