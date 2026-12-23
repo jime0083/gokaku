@@ -1840,6 +1840,13 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [x] 9-3d pace・weeklySummary・achievementNotification の休み対応(9-3a の後)
       ※完了(2026-12-23): review PASS(npm test 2705・test:tz、typecheck・lint)。差し戻し1回(先々週が全部休みなら比較しない、という決めていない動きを足していた → 今どおりに戻した)。ユーザー決定で、休みの日は連続の日数を +1 しない・途切れない・「○日連続達成」の通知も出さない(requirements 622)。pace は D=0 のとき no_study_days を返す(画面の文は 9-3f)。申し送り(9-3h): calculateAchievementNotificationTime・calculateMissedNotificationTime・calculateStreakDays に restSchedule を渡す
   [ ] 9-3e アプリの書き込み(buildGoalDocument・saveGoal・replaceGoal・editGoal・editGoalRepository)  【セキュリティ確認】(9-3a・9-3c の後)
+      内容(2026-12-23 メインが具体化): 画面は作らない(9-3f・9-3g)。書き込みの部品だけを作る。
+        - OnboardingDraft に restWeekdays(休みの曜日。初めは [])を足す。端末に保存した下書き(onboarding の storage)の読み書きも対応する。古い下書き(項目がない)は [] として読む。不正な値は今の不正な下書きと同じ扱い
+        - buildGoalDocument: restWeekdays が空でなければ restSchedule: [{ from: 開始日, weekdays }] を書く。空ならフィールドを書かない(休みなしの目標は今と同じ形=判定の履歴も5項目のまま)
+        - saveGoal: 判定の履歴(goal の記録)を、目標に restSchedule があるときだけ6項目にする(9-3c のルールと一致)
+        - replaceGoal: 新しい目標は休みなしで作る(requirements 627)。前の目標の restSchedule を引き継がない
+        - editGoal・editGoalRepository: GoalEditDraft に restWeekdays(開いたときは明日からの値)を足す。今の明日からの値と変わったときだけ、appendRestScheduleChange(今日)で作った restSchedule を patch に入れ、判定の履歴(数値の変更)の goal の記録も6項目にする。変わらなければ restSchedule は書かない。足した結果が上限(500件)を超えるなら保存しない(分かるエラー)
+      完了条件: (1) buildGoalDocument・editGoal のユニットテスト(空なら書かない・開始日から・明日から・置き換え・上限) (2) 下書きの保存・読み込み(古い下書き・不正な値) (3) Emulator での書き込みテスト(作成・数値の変更・置き換えが 9-3c のルールに通る。休みなしは今と同じ形) (4) replaceGoal が休みを引き継がない (5) npm test・test:tz・test:rules・typecheck・lint
   [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
   [ ] 9-3h 通知(JS)と先週のまとめのつなぎ(9-3d の後)
