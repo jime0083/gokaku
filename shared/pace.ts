@@ -1,8 +1,11 @@
 /**
- * ペース確認画面の計算(requirements 4-4)。
+ * ペース確認画面の計算(requirements 4-4、11「9-3 の詳しい仕様」)。
  *
- * - D = 今日から試験日の前日までの日数(今日を含む)。今日 = 登録日 = now の日本時間の日付。
- *   D = 試験日 − 今日(日数)。試験日が明日なら D = 1
+ * - D = 今日から試験日の前日までの日数(今日を含む)のうち、休みの曜日(restSchedule)を除いた日数。
+ *   今日 = 登録日 = now の日本時間の日付。休みの指定がなければ今までどおり D = 試験日 − 今日(日数)。
+ *   試験日が明日なら(休みでなければ) D = 1
+ * - D が 0(試験日の前日までの日がすべて休み。7曜日すべて休みなど)のときは警告を出さず
+ *   { status: 'no_study_days' } を返す(画面の案内文は呼び出し側(9-3f)が出す)
  * - 最低ペースの合計 = 1日の最低勉強時間 × D、努力目標ペースの合計 = 1日の努力目標勉強時間 × D
  *   (いずれも分。目標勉強時間に対する%は小数点1桁で切り捨て)
  * - 最低ペースの合計 < 目標勉強時間 の場合は警告を出し、
@@ -10,14 +13,16 @@
  * - 警告が出ていても登録できる(登録可否はここでは扱わない)
  *
  * 不正な入力:
- * - 試験日が今日以前(D ≤ 0。画面表示中に日付が変わった場合など)は例外にせず
- *   { status: 'exam_date_not_future' } を返す(UI は入力画面に戻して試験日を選び直させる)
- * - 目標勉強時間・1日の時間が整数でない/0 以下、試験日が実在しない日付、now が不正 → RangeError
+ * - 試験日が今日以前(今日を含む試験日の前日までの日数 ≤ 0。画面表示中に日付が変わった場合など)は
+ *   例外にせず { status: 'exam_date_not_future' } を返す(UI は入力画面に戻して試験日を選び直させる)
+ * - 目標勉強時間・1日の時間が整数でない/0 以下、試験日が実在しない日付、now が不正、
+ *   restSchedule が不正(shared/restDays.ts の isValidRestSchedule を満たさない) → RangeError
  *   (入力範囲(1〜20,000時間、10分〜16時間、努力目標 ≥ 最低)のチェックは入力画面の責務とし、ここでは行わない)
  */
 
-import { type DateKey, diffDays, isValidDateKey, toJstDateKey } from './date';
+import { addDays, type DateKey, diffDays, isValidDateKey, toJstDateKey } from './date';
 import { ceilDivToStep, floorPercent } from './displayNumber';
+import { countNonRestDays, isValidRestSchedule, type RestSchedule } from './restDays';
 
 /** 目標達成に必要な1日の時間の切り上げ単位(分) */
 export const REQUIRED_DAILY_MINUTES_STEP = 10;
@@ -54,6 +59,8 @@ export type PaceInput = {
   minDailyMinutes: number;
   /** 1日の努力目標勉強時間(分) */
   goalDailyMinutes: number;
+  /** 休みの曜日の設定(9-3。未指定なら休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 /** 1日の時間 × D の合計 */
@@ -66,6 +73,7 @@ export type PaceTotal = {
 
 export type PaceResult =
   | { status: 'exam_date_not_future'; today: DateKey }
+  | { status: 'no_study_days'; today: DateKey }
   | {
       status: 'ok';
       today: DateKey;
@@ -103,7 +111,7 @@ function paceTotal(dailyMinutes: number, days: number, targetMinutes: number): P
 
 /** ペース確認画面の数値を求める。now は epoch ミリ秒(登録する時点の現在時刻) */
 export function calculatePace(input: PaceInput, now: number): PaceResult {
-  const { targetHours, examDate, minDailyMinutes, goalDailyMinutes } = input;
+  const { targetHours, examDate, minDailyMinutes, goalDailyMinutes, restSchedule } = input;
   if (!Number.isFinite(now)) {
     throw new RangeError(`now は有限の数値(epoch ミリ秒)である必要があります: ${now}`);
   }
@@ -113,11 +121,18 @@ export function calculatePace(input: PaceInput, now: number): PaceResult {
   const targetMinutes = targetHoursToMinutes(targetHours);
   assertPositiveInteger(minDailyMinutes, 'minDailyMinutes');
   assertPositiveInteger(goalDailyMinutes, 'goalDailyMinutes');
+  if (restSchedule !== undefined && !isValidRestSchedule(restSchedule)) {
+    throw new RangeError(`restSchedule は undefined か、正しい restSchedule である必要があります: ${JSON.stringify(restSchedule)}`);
+  }
 
   const today = toJstDateKey(now);
-  const days = diffDays(today, examDate);
-  if (days <= 0) {
+  if (diffDays(today, examDate) <= 0) {
     return { status: 'exam_date_not_future', today };
+  }
+
+  const days = countNonRestDays(restSchedule, today, addDays(examDate, -1));
+  if (days === 0) {
+    return { status: 'no_study_days', today };
   }
 
   const minPace = paceTotal(minDailyMinutes, days, targetMinutes);

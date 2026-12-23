@@ -137,6 +137,23 @@ describe('calculateHomeSummary', () => {
     expect(summary).toMatchObject({ accumulatedMinutes: 160, elapsedDays: 1, metMinDays: 1 });
   });
 
+  it('休みの曜日(9-3)の日は dailyResults が作られない想定でも、勉強した時間は積み上げに含め、達成日数・経過日数の分母には数えない', () => {
+    // 9-3b: 休みの日は0:00の判定(dailyResults の作成)をしない。shared/homeSummary.ts 自体は
+    // restSchedule を扱わないが、判定していない日として今までどおり扱えば要件を満たすことを確認する
+    const summary = calculateHomeSummary(
+      input({
+        // 2026-10-05 は休みで判定されていない(dailyResults なし)が、勉強はした
+        dailyResults: [result('2026-10-06', 60)],
+        sessions: [studied('2026-10-05', 45), studied('2026-10-07', 10)],
+      }),
+    );
+    expect(summary).toMatchObject({
+      accumulatedMinutes: 45 + 60 + 10, // 休みの日(10-05)の45分も積み上げに含む
+      elapsedDays: 1, // 判定済みは10-06の1日だけ(休みの10-05は分母に数えない)
+      metMinDays: 1,
+    });
+  });
+
   it('開始日より前・今日より後の日付の計測と、今日以降の日付の dailyResults は数えない', () => {
     const summary = calculateHomeSummary(
       input({

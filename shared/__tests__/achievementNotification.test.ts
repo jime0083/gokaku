@@ -18,6 +18,7 @@ import {
   type StreakInput,
 } from '../achievementNotification';
 import { DAILY_MINUTES_RANGE } from '../pace';
+import type { RestSchedule } from '../restDays';
 
 /** 日本時間の ISO (+09:00) を epoch ミリ秒に(TZ に依存しない。dailyJudgement.test.ts と同じ考え方) */
 const jst = (iso: string): number => Date.parse(`${iso}+09:00`);
@@ -136,6 +137,69 @@ describe('calculateStreakDays', () => {
   });
 });
 
+describe('calculateStreakDays: 休みの曜日(9-3。2026-12-23 ユーザー決定で改める)', () => {
+  // TODAY(2026-10-10)は土曜。土日を休みにする(2026-10-04 日曜・2026-10-03 土曜も休み)
+  const RESTS_SAT_SUN: RestSchedule = [{ from: '2020-01-01', weekdays: [0, 6] }];
+
+  it('today が休みの日なら、届いていても届いていなくても +1 しない(途切れもせず前の日から数える)', () => {
+    const dailyResults = [
+      result('2026-10-09'), result('2026-10-08'), result('2026-10-07'),
+      result('2026-10-06'), result('2026-10-05'),
+    ];
+    // today(休み)が未達成でも5日(休みでない直近5日)
+    expect(calculateStreakDays(streakInput({
+      dailyResults, todayMetMin: false, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(5);
+    // today(休み)が達成していても、today 分の +1 はされず同じ5日のまま
+    expect(calculateStreakDays(streakInput({
+      dailyResults, todayMetMin: true, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(5);
+  });
+
+  it('過去の休みの日(結果の有無によらず)は +1 されず、途切れもせず前の日を調べ続ける', () => {
+    // 10-04(日)・10-03(土)は休みで結果がない。10-02(金)・10-01(木=開始日)は達成
+    const dailyResults = [
+      result('2026-10-09'), result('2026-10-08'), result('2026-10-07'),
+      result('2026-10-06'), result('2026-10-05'), result('2026-10-02'), result(START_DATE),
+    ];
+    // today(休み)は +1 されない。10-09〜10-05(5) + 10-02 + 10-01 = 7
+    expect(calculateStreakDays(streakInput({
+      dailyResults, todayMetMin: true, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(7);
+    expect(calculateStreakDays(streakInput({
+      dailyResults, todayMetMin: false, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(7);
+  });
+
+  it('休みの日に、結果があって届いていても +1 されない(休みの日は結果があっても数えない)', () => {
+    // 開始日を 10-04(休みの日曜)にし、10-04 に metMin: true の結果があっても +1 しない
+    const dailyResults = [
+      result('2026-10-09'), result('2026-10-08'), result('2026-10-07'),
+      result('2026-10-06'), result('2026-10-05'), result('2026-10-04', true),
+    ];
+    expect(calculateStreakDays(streakInput({
+      startDate: '2026-10-04', dailyResults, todayMetMin: true, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(5); // today(休み、+1されない) + 10-09〜10-05(5)。10-04(休み)は結果があっても+1しない
+  });
+
+  it('休みでない日に結果がなければ、そこで途切れる(休みの日は +1 されずに挟まっても)', () => {
+    // 10-06(火)は休みでないのに結果がない → そこで打ち切り
+    const dailyResults = [result('2026-10-09'), result('2026-10-08'), result('2026-10-07')];
+    expect(calculateStreakDays(streakInput({
+      dailyResults, todayMetMin: true, restSchedule: RESTS_SAT_SUN,
+    }))).toBe(3); // today(休み、+1されない) + 10-09 + 10-08 + 10-07 で打ち切り(10-06に結果なし)
+  });
+
+  it('restSchedule を渡さなければ今までどおり(休みなし)', () => {
+    expect(calculateStreakDays(streakInput({ todayMetMin: false }))).toBe(0);
+  });
+
+  it('不正な restSchedule は RangeError', () => {
+    const invalid = [{ from: '2026-10-01', weekdays: [3, 1] }] as unknown as RestSchedule; // 昇順でない
+    expect(() => calculateStreakDays(streakInput({ restSchedule: invalid }))).toThrow(RangeError);
+  });
+});
+
 describe('shouldSendAchievementStreakNotification', () => {
   it('境界: 4日は出さず、5日は出す', () => {
     expect(shouldSendAchievementStreakNotification(4)).toBe(false);
@@ -250,6 +314,30 @@ describe('calculateAchievementNotificationTime', () => {
   it('shared/index から同じ API を公開する', () => {
     expect(exportedCalcAchievementTime).toBe(calculateAchievementNotificationTime);
   });
+
+  describe('休みの曜日(9-3)', () => {
+    // 2026-10-07 は水曜
+    const RESTS_WED: RestSchedule = [{ from: '2020-01-01', weekdays: [3] }];
+
+    it('計測を始めた日が休みの曜日なら null(9-3。休みの日には達成の通知を出さない)', () => {
+      expect(calculateAchievementNotificationTime({
+        sessionStartAt: jst('2026-10-07T09:00:00'),
+        todaySoFarMinutes: 30,
+        minDailyMinutes: 60,
+        restSchedule: RESTS_WED,
+      })).toBeNull();
+    });
+
+    it('休みの指定がなければ今までどおり', () => {
+      const sessionStartAt = jst('2026-10-07T09:00:00');
+      expect(calculateAchievementNotificationTime({
+        sessionStartAt,
+        todaySoFarMinutes: 30,
+        minDailyMinutes: 60,
+        restSchedule: [],
+      })).toBe(sessionStartAt + 30 * MIN);
+    });
+  });
 });
 
 describe('calculateMissedNotificationTime', () => {
@@ -334,6 +422,21 @@ describe('calculateMissedNotificationTime', () => {
 
   it('shared/index から同じ API を公開する', () => {
     expect(exportedCalcMissedTime).toBe(calculateMissedNotificationTime);
+  });
+
+  describe('休みの曜日(9-3)', () => {
+    // DATE(2026-10-07)は水曜
+    const RESTS_WED: RestSchedule = [{ from: '2020-01-01', weekdays: [3] }];
+
+    it('判定する日が休みの曜日なら null(時刻を過ぎていなくても)', () => {
+      expect(calculateMissedNotificationTime(missedInput({ restSchedule: RESTS_WED })))
+        .toBeNull();
+    });
+
+    it('休みの指定がなければ今までどおり', () => {
+      expect(calculateMissedNotificationTime(missedInput({ restSchedule: [] })))
+        .toBe(jst('2026-10-07T21:00:00'));
+    });
   });
 });
 

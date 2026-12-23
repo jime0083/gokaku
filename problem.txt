@@ -3390,6 +3390,7 @@
 - 発生: 9-T1・9-T2 の実装担当が、npm test を全体で流したときに、onboarding(targetHoursAutoFill・replacement・decisionChangeAutoFill・registration)・timer の画面テストが既定の 5000ms で時間切れになることを、それぞれ1〜2回観測。そのファイルだけを --runInBand で流すと毎回通り、全体を流し直すと通る。同じ時間帯に別の担当が Emulator・prebuild などの重い処理を動かしていた
 - 見立て(未確認): 並列で動く Jest と、同時に動くほかの重い処理によるマシンの負荷。P-222(decisionChangeAutoFill の1回だけの失敗)と同じ種類の可能性
 - 対応の案: 頻度が上がるなら、画面テストの時間切れの値・並列の数の見直し、重い処理と npm test を同時に流さない、を検討する
+- 2026-12-23 追記: 9-3d のレビューで replacement.test.tsx(pace-register-button・pace-replacement-retry の待ち)が13件時間切れ、再実行3回は全部通過。9-X1 でも Xcode のビルドと同時に流して home・timer・register・settings が5件時間切れ。同じ日に2回。続くなら原因の調査を切り出す
 
 ## P-231: シミュレータ用のビルドを、本番の設定の ios/ のまま作ってしまった(9-2b)
 - 記録日: 2026-12-22

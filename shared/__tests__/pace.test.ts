@@ -5,6 +5,7 @@ import {
   type PaceInput,
   targetHoursToMinutes,
 } from '../pace';
+import type { RestSchedule } from '../restDays';
 
 const jst = (iso: string): number => Date.parse(`${iso}+09:00`);
 
@@ -175,6 +176,46 @@ describe('calculatePace', () => {
 
   it('now が不正なら RangeError', () => {
     expect(() => calculatePace(input(), NaN)).toThrow(RangeError);
+  });
+});
+
+describe('calculatePace: 休みの曜日(9-3)', () => {
+  // D(今日〜試験日前日)の範囲: 2026-10-07(今日、火)〜2026-10-16(金の前日の木)。
+  // 範囲内の土(10-11)・日(10-12)を休みにすると D は 10 → 8 になる
+  const RESTS_SAT_SUN: RestSchedule = [{ from: '2020-01-01', weekdays: [0, 6] }];
+  const RESTS_ALL: RestSchedule = [{ from: '2020-01-01', weekdays: [0, 1, 2, 3, 4, 5, 6] }];
+
+  it('休みの曜日を除いて D を数える(ペースの合計・%もその D で計算する)', () => {
+    const result = calculatePace(input({ restSchedule: RESTS_SAT_SUN }), NOW);
+    expect(result).toMatchObject({
+      status: 'ok',
+      days: 8,
+      minPace: { totalMinutes: 480, percent: 80 },
+      goalPace: { totalMinutes: 960, percent: 160 },
+    });
+  });
+
+  it('休みの指定がなければ今までどおり(休みなし)', () => {
+    expect(calculatePace(input({ restSchedule: [] }), NOW)).toMatchObject({ status: 'ok', days: 10 });
+  });
+
+  it('D が 0(7曜日すべて休み)なら警告を出さず no_study_days を返す', () => {
+    expect(calculatePace(input({ restSchedule: RESTS_ALL }), NOW)).toEqual({
+      status: 'no_study_days',
+      today: '2026-10-07',
+    });
+  });
+
+  it('exam_date_not_future は restSchedule があっても優先する', () => {
+    expect(calculatePace(input({ examDate: '2026-10-07', restSchedule: RESTS_ALL }), NOW)).toEqual({
+      status: 'exam_date_not_future',
+      today: '2026-10-07',
+    });
+  });
+
+  it('不正な restSchedule は RangeError', () => {
+    const invalid = [{ from: '2026-10-01', weekdays: [3, 1] }] as unknown as RestSchedule; // 昇順でない
+    expect(() => calculatePace(input({ restSchedule: invalid }), NOW)).toThrow(RangeError);
   });
 });
 

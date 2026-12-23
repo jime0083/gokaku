@@ -1,5 +1,5 @@
 /**
- * 達成・未達成の通知の計算(requirements 11「9-1 の詳しい仕様」)。
+ * 達成・未達成の通知の計算(requirements 11「9-1 の詳しい仕様」「9-3 の詳しい仕様」)。
  * 画面・ネイティブ・予約(expo-notifications 等)の処理は含まない純粋な関数のみ。
  *
  * 連続の日数(calculateStreakDays):
@@ -7,6 +7,9 @@
  * - today より前の日は確定した判定結果(dailyResults に当たるもの)を使い、today は todayMetMin(呼び出し側が
  *   その日のそれまでの合計 ≥ 最低勉強時間で判断した値)を使う
  * - 届かなかった日・判定結果がない日(課金切れ等で判定しなかった日)があれば、そこで途切れる
+ * - 休みの曜日(restSchedule)の日は、届いていても届いていなくても連続の日数を +1 しない(今日(today)が
+ *   休みの日でも同じ)。途切れもせず、その日はないものとして前の日を引き続き調べる(2026-12-23 ユーザー決定。
+ *   休みの日はサーバーが判定せず「届いたか」の記録が残らないため)
  * - 目標の開始日(startDate)より前は数えない
  *
  * 達成の通知を出すか(shouldSendAchievementStreakNotification):
@@ -15,12 +18,14 @@
  * 達成の通知が届く時刻(calculateAchievementNotificationTime):
  * - 計測の開始時刻・今日のそれまでの合計(計測を始める時点まで)・最低勉強時間から、合計が最低勉強時間に届く時刻を求める
  * - 日本時間の 0:00 をまたぐ場合(その日のうちに届かない)、すでに届いている場合は null
+ * - 計測を始めた日が休みの曜日(restSchedule)なら null(9-3。休みの日には「○日連続達成」の通知を出さない)
  *
  * 未達成の通知の時刻(calculateMissedNotificationTime):
  * - 判定する日(目標の開始日〜試験日の前日)について「23:00 − 最低勉強時間」(日本時間)の時刻を求める
  * - その時刻を過ぎていれば null。その日すでに最低勉強時間に届いていれば null
  * - 計測中で、達成の通知が届く時刻がその時刻以前なら null(その時刻より後に届くなら、その時刻を返す)
  * - 判定する日の範囲外(開始日より前・試験日以降)は null
+ * - 判定する日が休みの曜日(restSchedule)なら null(9-3。休みの日に未達成の通知は出さない)
  */
 
 import {
@@ -33,6 +38,7 @@ import {
   toJstDateKey,
 } from './date';
 import { type HoursMinutes, splitHoursMinutes } from './displayNumber';
+import { isRestDay, type RestSchedule } from './restDays';
 import { MS_PER_MINUTE } from './studyTime';
 
 /** 23:00(日本時間)の、その日の 0:00 からの分数 */
@@ -95,6 +101,8 @@ export type StreakInput = {
   dailyResults: readonly StreakDailyResult[];
   /** today の時点で、その日の勉強時間の合計が最低勉強時間に届いているか */
   todayMetMin: boolean;
+  /** 休みの曜日の設定(9-3。未指定なら休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 function assertStreakDailyResult(result: StreakDailyResult): void {
@@ -128,10 +136,11 @@ function collectStreakResults(
 
 /**
  * today からさかのぼって、最低勉強時間に届いた日が途切れずに続いた日数(today を含む)。
- * today が届いていなければ 0。startDate より前は数えない。
+ * 休みの曜日(restSchedule)の日は、届いていても届いていなくても +1 しない(today でも同じ)。
+ * 途切れもせず、その日はないものとして前の日を引き続き調べる。startDate より前は数えない。
  */
 export function calculateStreakDays(input: StreakInput): number {
-  const { goalId, startDate, today, dailyResults, todayMetMin } = input;
+  const { goalId, startDate, today, dailyResults, todayMetMin, restSchedule } = input;
   assertGoalId(goalId);
   assertDateKey(startDate, 'startDate');
   assertDateKey(today, 'today');
@@ -140,22 +149,21 @@ export function calculateStreakDays(input: StreakInput): number {
   }
   assertBoolean(todayMetMin, 'todayMetMin');
 
-  if (!todayMetMin) {
-    // today より前を検証だけはしておく(呼び出し側の不正データに気付けるように)
-    collectStreakResults(dailyResults, goalId, startDate, today);
-    return 0;
-  }
-
+  // 検証(不正な dailyResults・restSchedule への気付き)は分岐によらず必ず行う
   const judged = collectStreakResults(dailyResults, goalId, startDate, today);
-  let count = 1;
-  let cursor = addDays(today, -1);
-  while (diffDays(startDate, cursor) >= 0) {
-    const result = judged.get(cursor);
-    if (!result || !result.metMin) {
-      break;
+
+  let count = 0;
+  let cursor: DateKey = today;
+  let isToday = true;
+  for (;;) {
+    if (!isRestDay(restSchedule, cursor)) {
+      const met = isToday ? todayMetMin : judged.get(cursor)?.metMin === true;
+      if (!met) break;
+      count += 1;
     }
-    count += 1;
+    if (diffDays(startDate, cursor) <= 0) break;
     cursor = addDays(cursor, -1);
+    isToday = false;
   }
   return count;
 }
@@ -173,19 +181,25 @@ export type AchievementNotificationTimeInput = {
   todaySoFarMinutes: number;
   /** 1日の最低勉強時間(分) */
   minDailyMinutes: number;
+  /** 休みの曜日の設定(9-3。未指定なら休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 /**
  * 計測の開始時刻・今日のそれまでの合計・最低勉強時間から、合計が最低勉強時間に届く時刻(epoch ミリ秒)を求める。
  * すでに届いている場合、日本時間の 0:00 をまたぐ場合(その日のうちに届かない)は null。
+ * 計測を始めた日が休みの曜日(restSchedule)なら null(9-3。休みの日には達成の通知を出さない)。
  */
 export function calculateAchievementNotificationTime(
   input: AchievementNotificationTimeInput,
 ): number | null {
-  const { sessionStartAt, todaySoFarMinutes, minDailyMinutes } = input;
+  const { sessionStartAt, todaySoFarMinutes, minDailyMinutes, restSchedule } = input;
   assertFiniteNumber(sessionStartAt, 'sessionStartAt');
   assertNonNegativeInteger(todaySoFarMinutes, 'todaySoFarMinutes');
   assertNonNegativeInteger(minDailyMinutes, 'minDailyMinutes');
+  if (isRestDay(restSchedule, toJstDateKey(sessionStartAt))) {
+    return null;
+  }
 
   if (todaySoFarMinutes >= minDailyMinutes) {
     return null;
@@ -217,18 +231,20 @@ export type MissedNotificationTimeInput = {
    * 計測していない、またはその日のうちに届かない場合は null
    */
   achievementTime: number | null;
+  /** 休みの曜日の設定(9-3。未指定なら休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 /**
  * 判定する日(startDate 〜 examDate の前日)の「23:00 − 最低勉強時間」(日本時間)の時刻を求める。
  * その時刻を過ぎていれば null。date の時点ですでに届いていれば null。
  * 計測中で、達成の通知が届く時刻がこの時刻以前なら null(それより後に届くなら、この時刻を返す)。
- * date が判定する日の範囲外(開始日より前・試験日以降)なら null。
+ * date が判定する日の範囲外(開始日より前・試験日以降)なら null。休みの曜日(restSchedule)なら null。
  */
 export function calculateMissedNotificationTime(
   input: MissedNotificationTimeInput,
 ): number | null {
-  const { date, startDate, examDate, minDailyMinutes, now, alreadyMet, achievementTime } = input;
+  const { date, startDate, examDate, minDailyMinutes, now, alreadyMet, achievementTime, restSchedule } = input;
   assertDateKey(date, 'date');
   assertDateKey(startDate, 'startDate');
   assertDateKey(examDate, 'examDate');
@@ -240,6 +256,9 @@ export function calculateMissedNotificationTime(
   }
 
   if (diffDays(startDate, date) < 0 || diffDays(examDate, date) >= 0) {
+    return null;
+  }
+  if (isRestDay(restSchedule, date)) {
     return null;
   }
 

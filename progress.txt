@@ -1836,7 +1836,8 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [x] 9-3b dailyJudgement の rest_day と Functions(judgeUserDay・historyReader・initializeHistory)  【セキュリティ確認】(9-3a の後。9-3c・9-3d と並べてよい)
       ※完了(2026-12-23): review・security PASS(npm test 2703・test:tz・test:functions 64/2005、typecheck・lint)。休みの判定は期間の範囲のチェックの後・課金のチェックの前(どちらも dailyResults を作らず投稿しない。外から見た動きは同じ)。休みの日は dailyResults を作らない
   [ ] 9-3c firestore.rules と tests/rules(作成・数値の変更・3種類の履歴)  【セキュリティ確認】(9-3a の後)
-  [ ] 9-3d pace・weeklySummary・achievementNotification の休み対応(9-3a の後)
+  [x] 9-3d pace・weeklySummary・achievementNotification の休み対応(9-3a の後)
+      ※完了(2026-12-23): review PASS(npm test 2705・test:tz、typecheck・lint)。差し戻し1回(先々週が全部休みなら比較しない、という決めていない動きを足していた → 今どおりに戻した)。ユーザー決定で、休みの日は連続の日数を +1 しない・途切れない・「○日連続達成」の通知も出さない(requirements 622)。pace は D=0 のとき no_study_days を返す(画面の文は 9-3f)。申し送り(9-3h): calculateAchievementNotificationTime・calculateMissedNotificationTime・calculateStreakDays に restSchedule を渡す
   [ ] 9-3e アプリの書き込み(buildGoalDocument・saveGoal・replaceGoal・editGoal・editGoalRepository)  【セキュリティ確認】(9-3a・9-3c の後)
   [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
