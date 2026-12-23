@@ -3470,3 +3470,38 @@
 - 発生: 9-3g の担当は36分、9-3E-2 の担当は64分、`expo run:ios` をバックグラウンドで動かし、その終了の通知を待ったまま止まった。インストールは終わっていて、Metro が動き続けていた。どちらもメインが ps で見つけ、止めて先へ進むよう伝えた
 - 原因: 担当が `expo run:ios` を run_in_background で起動し、完了の通知(プロセスの終了)を待つ作りにしていた。決まりは「完了のログを確かめたら PID で止める」だが、担当はログを見に戻らなかった
 - 対応: 依頼文に「`expo run:ios` は前面で動かさず、ログを数分ごとに確かめ、Build Succeeded / Opening が出たら PID で止める」と具体的に書く。メインは長い作業の担当がいるとき、ps でこの状態になっていないかをときどき確かめる
+
+## P-238: npm run e2e の onboarding_exam_route が、rest-days 導入後の「修正する」の戻り先を追っておらず2機種とも FAIL する(9-3E-2)
+- 記録日: 2026-12-23
+- 状態: 記録(道具側の問題。修正は別タスクで行う)
+- 発生: 9-3E-2 の Phase 末 E2E(npm run e2e)で、iPhone SE (18.6)・iPhone 16 Pro Max (18.6) の両方とも
+  onboarding_exam_route が `Assertion is false: id: min-daily-time-row is visible` で FAIL(SE 58秒・Pro Max 1分13秒。
+  他のフロー(dev_maestro_text_probe・home_screen・onboarding_cert_route_list・onboarding_cert_route_other・
+  onboarding_exam_route_back・onboarding_exam_route_errors(SE のみ)・paywall_display)は2機種とも PASS)。
+  この FAIL により devicePassed が false のまま register_and_timer の通し(8-6f-2。登録→課金/ホーム・タイマー)の
+  ループに入り、scripts/e2e.js の `if (!devicePassed) break;` で1段目から実行されず、両機種ともこの Phase の
+  E2E では登録→課金/ホーム・タイマーの通しを確認できていない
+- 再現手順: `npm run e2e`(または `npm run e2e -- onboarding_exam_route.yaml`)を SE・Pro Max いずれかで流す。
+  ペース確認画面の「ログインして登録する」を「やめる」で閉じたあと、`pace-fix-button`(修正する)を押し、
+  `min-daily-time-row` が出ることを待つ手順(.maestro/flows/onboarding_exam_route.yaml の最後の
+  extendedWaitUntil)で timeout する
+- 原因調査: `/private/var/folders/.../gokaku-e2e-maestro-sKGXrV/iphone-se-3rd-generation/.../onboarding_exam_route/commands.json`
+  で、失敗したのは `tapOn: pace-fix-button` の直後の `extendedWaitUntil: visible: min-daily-time-row`(最後のコマンド)
+  だけであることを確認。9-3f(src/features/onboarding/navigation.ts の EXAM_ROUTE_ORDER・CERT_ROUTE_ORDER)で
+  `rest-days` が `daily-time` と `pace` の間に入り、`resolveOnboardingBackRoute('/onboarding/pace', draft)` は
+  1つ前のステップである `rest-days` を返すようになった(アプリの動きは意図どおりで、
+  src/app/onboarding/__tests__/backNavigation.test.tsx の
+  「「修正する」で休みの曜日の画面(1つ前)に戻り、さらに戻ると1日の時間の画面に戻って値が保持されている(9-3f)」
+  で renderRouter によるテスト済み)。
+  一方 .maestro/flows/onboarding_exam_route.yaml は、9-3E-1(c8a43ff)で daily-time → rest-days → pace の
+  往路(daily-time-next-button を押した直後に rest-days を通る手順)だけを足し、pace-fix-button を押した後の
+  復路(もともと直接 daily-time に戻ることを前提にしていた最後のブロック)は更新していなかった
+  (git show c8a43ff -- .maestro/flows/onboarding_exam_route.yaml で確認。追加分は daily-time-next-button の
+  直後のみで、ファイル末尾の pace-fix-button 以降は無変更)。アプリ側の不具合ではなく、Maestro フロー
+  (テストの道具側)の更新漏れと判断する
+- 影響: 9-3E-2 の Phase 末 E2E で、受験ルートの正常系(2機種)が FAIL のままになる。また上記の break により
+  register_and_timer(登録→課金/ホーム・タイマーの通し)も両機種で未実行
+- 対応: 未着手。.maestro/flows/onboarding_exam_route.yaml の pace-fix-button 以降を、
+  pace-fix-button → rest-days 画面(rest-days-next-button 等)を確認 → rest-days-back-button で
+  daily-time に戻る、の順に直す(または「戻る」を1回ではなく2回たどる)タスクを progress.txt に切り出し、
+  修正後に npn run e2e を再実行して正常系2機種・register_and_timer を確認する
