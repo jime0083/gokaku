@@ -6,7 +6,7 @@ import type { ReactTestRendererJSON } from 'react-test-renderer';
 import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
 
-import type { DateKey, HomeDailyResult, JudgementSession } from '@shared/index';
+import type { DateKey, HomeDailyResult, JudgementSession, RestSchedule } from '@shared/index';
 import { STUDY_CHECK_INTERVAL_MS } from '@shared/index';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
@@ -477,6 +477,65 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
     await fireEvent.press(screen.getByTestId('edit-save'));
     await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
     expect(mockUpdateGoalNumbers.mock.calls[0][1]).toBe('cert');
+  });
+
+  // 9-3g: 目標数値の変更での休みの曜日の選択(requirements 11「9-3 の詳しい仕様」615・626)
+  describe('9-3g rest weekday picker', () => {
+    it('opens prefilled with tomorrow\'s rest weekdays, toggles the notice, and forwards the change on save', async () => {
+      mockFetchActiveGoalForEditing.mockResolvedValue({ goalId: GOAL_ID, goal: {
+        ...goalDocument, restSchedule: [{ from: '2026-10-11', weekdays: [0, 6] }],
+      } });
+      await openEdit();
+      expect(screen.getByTestId('edit-rest-weekday-0').props.accessibilityState).toEqual({ selected: true });
+      expect(screen.getByTestId('edit-rest-weekday-6').props.accessibilityState).toEqual({ selected: true });
+      expect(screen.getByTestId('edit-rest-weekday-1').props.accessibilityState).toEqual({ selected: false });
+      expect(screen.queryByTestId('edit-rest-weekday-notice')).toBeNull();
+
+      // 一度変えると文が出て、開いたときの値に戻すと消える
+      await fireEvent.press(screen.getByTestId('edit-rest-weekday-1'));
+      expect(screen.getByTestId('edit-rest-weekday-notice')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('edit-rest-weekday-1'));
+      expect(screen.queryByTestId('edit-rest-weekday-notice')).toBeNull();
+
+      // 日曜の休みをやめる(土曜だけ休みにする)
+      await fireEvent.press(screen.getByTestId('edit-rest-weekday-0'));
+      expect(screen.getByTestId('edit-rest-weekday-notice')).toBeTruthy();
+      jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockClear();
+      await fireEvent.press(screen.getByTestId('edit-save'));
+      await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
+      expect(mockUpdateGoalNumbers).toHaveBeenCalledWith('goal-1', 'exam', expect.objectContaining({
+        restWeekdays: [6],
+      }), expect.any(Number), [{ from: '2026-10-11', weekdays: [0, 6] }]);
+      // 休みの曜日だけを変えた保存でも、達成・未達成の通知を予約し直す(今の動きが保たれる)
+      await waitFor(() => expect(Notifications.getAllScheduledNotificationsAsync).toHaveBeenCalled());
+    });
+
+    it('曜日を変えなければ restSchedule を書かない(他の数値だけ保存する)', async () => {
+      mockFetchActiveGoalForEditing.mockResolvedValue({ goalId: GOAL_ID, goal: {
+        ...goalDocument, restSchedule: [{ from: '2026-10-11', weekdays: [0] }],
+      } });
+      await openEdit();
+      expect(screen.queryByTestId('edit-rest-weekday-notice')).toBeNull();
+      await fireEvent.changeText(screen.getByTestId('edit-target-hours-input'), '20');
+      await fireEvent.press(screen.getByTestId('edit-save'));
+      await waitFor(() => expect(screen.queryByTestId('goal-edit-popup')).toBeNull());
+      expect(mockUpdateGoalNumbers).toHaveBeenCalledWith('goal-1', 'exam', expect.objectContaining({
+        targetHoursText: '20', restWeekdays: [0],
+      }), expect.any(Number), [{ from: '2026-10-11', weekdays: [0] }]);
+    });
+
+    it('不正な restSchedule でも落ちず休みなしとして開き、曜日を変えると保存できないエラーを出す(9-3e の申し送り)', async () => {
+      mockFetchActiveGoalForEditing.mockResolvedValue({ goalId: GOAL_ID, goal: {
+        ...goalDocument, restSchedule: [{ from: '2026-10-11', weekdays: [7] }] as unknown as RestSchedule,
+      } });
+      await openEdit();
+      expect(screen.getByTestId('edit-rest-weekday-0').props.accessibilityState).toEqual({ selected: false });
+      await fireEvent.press(screen.getByTestId('edit-rest-weekday-0'));
+      await fireEvent.press(screen.getByTestId('edit-save'));
+      await waitFor(() => expect(screen.getByText('休みの曜日の設定を保存できませんでした。時間をおいて再度お試しください')).toBeTruthy());
+      expect(mockUpdateGoalNumbers).not.toHaveBeenCalled();
+      expect(screen.getByTestId('goal-edit-popup')).toBeTruthy();
+    });
   });
 });
 

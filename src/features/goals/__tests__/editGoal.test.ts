@@ -148,3 +148,25 @@ describe('9-3e numeric goal edit with rest weekdays', () => {
     expect(update).toHaveBeenCalledWith('owner', 'original', patch);
   });
 });
+
+// 9-3g: 目標の restSchedule が不正な値でもポップアップが落ちないようにする(9-3e の申し送り)。
+// requirements 11「9-3 の詳しい仕様」
+describe('9-3g invalid restSchedule does not crash the edit popup', () => {
+  const invalidRestSchedule = [{ from: '2026-10-15', weekdays: [7] }] as unknown as RestSchedule;
+
+  it('createGoalEditDraft は不正な restSchedule を休みなし([])として開く', () => {
+    const goalWithInvalidRest: GoalDocument = { ...goal, restSchedule: invalidRestSchedule };
+    expect(createGoalEditDraft(goalWithInvalidRest, now).restWeekdays).toEqual([]);
+  });
+
+  it('不正な restSchedule のまま曜日を変えなければ保存できる(restSchedule は書かない)', () => {
+    const draft = createGoalEditDraft({ ...goal, restSchedule: invalidRestSchedule }, now); // restWeekdays: []
+    const patch = buildGoalEditPatch('exam', draft, now, invalidRestSchedule);
+    expect(patch).not.toHaveProperty('restSchedule');
+  });
+
+  it('不正な restSchedule のまま曜日を変えると、分かるエラーで保存できない', () => {
+    const draft = { ...createGoalEditDraft({ ...goal, restSchedule: invalidRestSchedule }, now), restWeekdays: [0] as const };
+    expect(() => buildGoalEditPatch('exam', draft, now, invalidRestSchedule)).toThrow(RangeError);
+  });
+});

@@ -14,6 +14,7 @@ import { spacing } from '@/theme/spacing';
 
 import { buildGoalEditPatch, createGoalEditDraft, validateGoalEditDraft, type GoalEditDraft, type GoalEditPatch } from './editGoal';
 import { updateGoalNumbers } from './editGoalRepository';
+import { RestWeekdayPicker } from './RestWeekdayPicker';
 import type { GoalDocument } from './types';
 
 /**
@@ -42,8 +43,10 @@ function minuteOptions(hour: number): number[] {
 export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
   goal: GoalDocument; goalId: string; onCancel: () => void; onSaved: (patch: GoalEditPatch) => void;
 }) {
-  // 休みの曜日の欄は 9-3g で追加する(draft.restWeekdays は開いた時点の「明日から」の値のまま変えずに保存する)
   const [draft, setDraft] = useState(() => createGoalEditDraft(goal, Date.now()));
+  // 開いたときの休みの曜日(明日からの値)。これと変わったときだけ「明日から反映されます」を出す
+  // (ref ではなく state にする。render 中に ref.current を読むと react-hooks/refs の lint エラーになる)
+  const [openedRestWeekdays] = useState(draft.restWeekdays);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [editingTime, setEditingTime] = useState<'minDailyMinutes' | 'goalDailyMinutes' | null>(null);
   const [hour, setHour] = useState(0);
@@ -64,6 +67,7 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
   const tomorrow = addDays(today, 1);
   const errors = validateGoalEditDraft(goal.type, draft, validationNow);
   const canSave = Object.values(errors).every((error) => error === null) && editingTime === null;
+  const restWeekdaysChanged = JSON.stringify(openedRestWeekdays) !== JSON.stringify(draft.restWeekdays);
   const change = (patch: Partial<GoalEditDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
     setValidationError(null);
@@ -159,6 +163,13 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
               <Text style={styles.label}>1日の努力目標勉強時間</Text><Text testID="edit-goal-value" style={styles.value}>{minutesText(draft.goalDailyMinutes)}</Text>
             </Pressable>
             <ErrorText message={errors.goalDailyMinutes || errors.dailyOrder} />
+            <Text style={styles.label}>休みの曜日</Text>
+            <RestWeekdayPicker testIDPrefix="edit-rest-weekday" value={draft.restWeekdays}
+              onChange={(restWeekdays) => change({ restWeekdays })} />
+            {restWeekdaysChanged
+              ? <Text testID="edit-rest-weekday-notice" style={styles.notice}>休みの曜日は明日から反映されます</Text>
+              : null}
+            <ErrorText message={errors.restWeekdays} />
           </View>
           <ErrorText message={validationError} />
           {communicationError ? <>
@@ -202,6 +213,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 18, fontWeight: 'bold', padding: spacing.md, textAlign: 'center' },
   content: { paddingHorizontal: spacing.md, paddingBottom: spacing.lg },
   label: { color: colors.textSecondary, fontSize: 14, marginTop: spacing.sm },
+  notice: { color: colors.textSecondary, fontSize: 12, marginTop: spacing.xs },
   value: { color: colors.primary, fontSize: 18, fontWeight: 'bold' },
   dateText: { color: colors.primary, fontSize: 20, fontWeight: 'bold' },
   row: { padding: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, marginTop: spacing.lg },

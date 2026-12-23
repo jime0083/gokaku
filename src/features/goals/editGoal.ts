@@ -1,6 +1,6 @@
 import {
-  addDays, appendRestScheduleChange, isValidSubjectCount, isValidWeekdays, restWeekdaysOn, toJstDateKey,
-  REST_SCHEDULE_MAX_ENTRIES, type DateKey, type RestSchedule, type Weekday,
+  addDays, appendRestScheduleChange, isValidRestSchedule, isValidSubjectCount, isValidWeekdays, restWeekdaysOn,
+  toJstDateKey, REST_SCHEDULE_MAX_ENTRIES, type DateKey, type RestSchedule, type Weekday,
 } from '@shared/index';
 
 import {
@@ -33,6 +33,16 @@ export type GoalEditPatch = {
 };
 
 /**
+ * restWeekdaysOn は restSchedule が不正だと RangeError を投げる。目標の restSchedule が
+ * 不正な値であってもポップアップが落ちないよう、不正なときは休みなし([])として扱う
+ * (9-3e の申し送り。曜日を変えたときに保存できないことは buildGoalEditPatch 側で扱う)
+ */
+function safeRestWeekdaysOn(schedule: RestSchedule | undefined, date: DateKey): readonly Weekday[] {
+  if (schedule !== undefined && !isValidRestSchedule(schedule)) return [];
+  return restWeekdaysOn(schedule, date);
+}
+
+/**
  * now を渡すのは、restWeekdays(開いたときの「明日から」の値)を goal.restSchedule から
  * 求めるため(時刻依存のロジックはテストできるよう注入する。CLAUDE.md)
  */
@@ -44,7 +54,7 @@ export function createGoalEditDraft(goal: GoalDocument, now: number): GoalEditDr
     targetDeviationText: goal.type === 'exam' ? String(goal.targetDeviation) : '',
     currentDeviationText: goal.type === 'exam' ? String(goal.currentDeviation) : '',
     subjectCount: goal.type === 'exam' ? goal.subjectCount : 0,
-    restWeekdays: restWeekdaysOn(goal.restSchedule, tomorrow),
+    restWeekdays: safeRestWeekdaysOn(goal.restSchedule, tomorrow),
   };
 }
 
@@ -67,7 +77,9 @@ export function validateGoalEditDraft(type: GoalDocument['type'], draft: GoalEdi
  * currentRestSchedule は編集を開いた時点の目標の restSchedule(未設定なら undefined)。
  * 明日からの休みの曜日が変わったときだけ、末尾に追記(または同日中の再変更なら置き換え)した
  * restSchedule を patch に含める(requirements 11「9-3 の詳しい仕様」・9-3c のルールと一致)。
- * 追記の結果が上限(REST_SCHEDULE_MAX_ENTRIES)を超える場合は保存しない(分かるエラー)
+ * 追記の結果が上限(REST_SCHEDULE_MAX_ENTRIES)を超える場合は保存しない(分かるエラー)。
+ * currentRestSchedule が不正な値(9-3e の申し送り)で、かつ曜日を変えた場合も保存できない
+ * (分かるエラー)。曜日を変えていなければ(開いたときの値=休みなしのまま)、不正でも保存できる
  */
 export function buildGoalEditPatch(
   type: GoalDocument['type'], draft: GoalEditDraft, now: number, currentRestSchedule?: RestSchedule,
@@ -85,12 +97,17 @@ export function buildGoalEditPatch(
     patch.subjectCount = draft.subjectCount;
   }
   const today = toJstDateKey(now);
-  const before = currentRestSchedule ?? [];
-  const after = appendRestScheduleChange(currentRestSchedule, today, draft.restWeekdays);
-  if (after.length > REST_SCHEDULE_MAX_ENTRIES) {
-    throw new RangeError('休みの曜日の変更回数が上限に達しました');
-  }
-  if (JSON.stringify(after) !== JSON.stringify(before)) {
+  const tomorrow = addDays(today, 1);
+  const restScheduleInvalid = currentRestSchedule !== undefined && !isValidRestSchedule(currentRestSchedule);
+  const openedRestWeekdays = safeRestWeekdaysOn(currentRestSchedule, tomorrow);
+  if (JSON.stringify(openedRestWeekdays) !== JSON.stringify(draft.restWeekdays)) {
+    if (restScheduleInvalid) {
+      throw new RangeError('休みの曜日の設定を保存できませんでした。時間をおいて再度お試しください');
+    }
+    const after = appendRestScheduleChange(currentRestSchedule, today, draft.restWeekdays);
+    if (after.length > REST_SCHEDULE_MAX_ENTRIES) {
+      throw new RangeError('休みの曜日の変更回数が上限に達しました');
+    }
     patch.restSchedule = after;
   }
   return patch;

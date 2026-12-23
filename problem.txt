@@ -3440,3 +3440,26 @@
 - 発生: 9-X1 の取り込みのレビューで、本体の `npm run lint` が .claude/worktrees/agent-a67b8653948ebabbb/scripts/wait-for-ports.test.js の no-undef で失敗した
 - 原因: 調査用の worktree が .claude/worktrees/ の下に残っており、eslint.config.js の ignores にも .gitignore にも .claude/worktrees が入っていない。これまでは担当に `--ignore-pattern '.claude/worktrees/**'` を付けさせて避けていた
 - 対応: worktree の変更(app.json の1行)は本体に取り込み済みなので、worktree とそのブランチを消した。eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す作業は 9-X1b に入れる
+
+## P-236: 9-3f の rest-days 画面の追加後、dev:state の home(受験ルート)が daily-time → pace の間で止まる
+- 記録日: 2026-12-23
+- 状態: 記録のみ(アプリの動きではなく道具側の問題。原因特定済み。Phase 末の9-3E で対応)
+- 発生: 9-3g のスクショ取得で `npm run dev:state -- home --device <iPhone SE の UDID>` を2回実行(1回目は iPhone SE の native ビルドが scene 対応の prebuild 前、2回目は Xcode 26.5 で scene 対応の prebuild 済みビルドに作り直した後。native ビルドの新旧に関わらず同じ箇所で同じ失敗)。どちらも Maestro のフロー register_exam_to_billing の
+  `daily-time-next-button` を押した直後、`pace-register-button` が表示されるはずの assertion で FAILED(実際には rest-days 画面が表示され、pace-register-button はまだ出ない)
+- 原因: `.maestro/flows/dev_state/register_exam_to_billing.yaml`(および npm run e2e が使う
+  `.maestro/flows/register_and_timer/01_register_to_billing.yaml`、他の dev_state の cert 系フロー)は、
+  9-3f でオンボーディングの並びに `daily-time → rest-days → pace` の新しい画面(src/app/onboarding/rest-days.tsx)が
+  挿入される前に書かれたもので、`daily-time-next-button` を押した直後に直接 `pace-register-button` を待つ。
+  9-3f はこれらの Maestro フローを更新していなかった(progress.txt の方針どおり、Maestro の流れの更新は
+  9-3E にまとめて行う計画だったため)。このため、rest-days 画面を通る必要がある受験ルートの登録フロー
+  (dev:state の home・npm run e2e の register_and_timer・dev:state の cert系フローも同様の構造)が、
+  9-3f 以降すべて途中で止まる
+- 影響: dev:state の home(受験・資格の両ルートとも、rest-days を通るため同様に失敗する見込み)でホーム画面に
+  立ち入った状態を作れない。このため 9-3g(目標数値の変更の GoalEditPopup)の iPhone SE スクショは、
+  この問題が直るまで撮れない。npm run e2e(8-6f-2 の register_and_timer フロー)も同じ理由で、次に実行すると
+  rest-days で止まる見込み(9-3E の前に npm run e2e を Phase 末以外で動かす場合は要注意)
+- アプリ自体の不具合ではない(9-3f・9-3g とも、画面テスト・ユニットテストは緑。rest-days 画面自体は実装どおり動く)。
+  CLAUDE.md の「アプリの動きが速いテストで確認できていて、E2E だけが失敗する「テストの道具側の問題」は、
+  problem.txt に記録して作業を止めない。Phase 末の E2E で扱う」に従い、9-3g の実装自体は進める
+- 対応: 9-3E(Maestro の流れの更新)で、上記の各フローに rest-days 画面を通過する手順
+  (「次へ」を押すだけ。休みなしのまま進めてよい)を足す
