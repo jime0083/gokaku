@@ -1906,6 +1906,8 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       内容: 受験科目数の「−」「＋」を共通の部品(例: src/components/CountStepper.tsx)にし、GoalEditPopup と onboarding/deviation の両方で使う。左端に丸い「−」、右端に丸い「＋」(同じ大きさの円)、その間に枠で囲んだ数(ほかの欄と同じ枠の見た目)を置き、全体でほかの欄(TextField・時間の行)と同じ幅にする。testID・範囲(1〜8)・端で押せない動きは変えない
       完了条件: (1) 画面テスト(両方の画面で増減と端で押せないことが今どおり) (2) iPhone SE と Pro Max のスクショ(目標数値の変更・偏差値の画面) (3) npm test・typecheck・lint
       ※完了(2026-12-23): review PASS(npm test 2771・test:tz、typecheck・lint)。共通の部品 src/components/CountStepper.tsx(丸 44pt)。偏差値の画面も端で押せない見た目になった。スクショは .maestro/screenshots/9-3j/
+  [ ] 9-3k ペース確認に「勉強する日: ○日(休みの曜日 ○日を除く)」を出す(P-240。2026-12-24 ユーザー指示。1.0.3 に入れる)  【普通】
+      完了条件: (1) 画面テスト(休みあり: 文と日数が正しい/休みなし: 出ない/7曜日すべて休み: 0日と今の案内文) (2) iPhone SE のスクショ (3) npm test・typecheck・lint (4) mokuhyo.txt 3章に表示を書き足す
   [ ] 9-3E-3 1.0.3 の準備: Functions(9-3b)と firestore.rules(9-3c)の本番への反映(deploy。ユーザーの承認のうえ)、バージョン 1.0.3・ビルド 4、本番の prebuild、9-X2(iOS 27 の実機)、ユーザーの実機の確認、アーカイブ・提出
       ※2026-12-23 ユーザー承認: Functions と firestore.rules の本番への反映(全テストが緑になってから、docs/deploy/production-deploy.md の 3-2・3-3 のとおり)
       ※2026-12-23 前半: app.json を 1.0.3・ビルド 4 に。全テストが緑(npm test 2771・test:tz・typecheck・lint・test:swift 137・test:functions 2005・test:rules 683)。本番へ反映: firebase deploy --only firestore(rules・indexes。「ローカルにない index が1つある」の警告は既知。削除しない)→ --only functions(14関数すべて Successful update)。health は 200
