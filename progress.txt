@@ -1819,9 +1819,20 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-2R 1.0.2 として提出(9-R と同じ流れ。バージョン 1.0.2・ビルド 3、本番の prebuild、ユーザーの実機の確認、アーカイブ・提出)
       ※2026-12-22: app.json を 1.0.2/ビルド 3 に(review PASS)。APP_ENV=production で prebuild(本番のプロジェクト・1.0.2(3)・暗号化のキー false・スキームの Run は Release で StoreKit の参照なし=9-T1 の自動設定が効いた)。残り: ユーザーの実機の確認、アーカイブ・提出
 [ ] 9-3 勉強日「週○日以上」の設定と休みの曜日指定  ※2026-12-22 仕様決定(requirements 11「9-3 の詳しい仕様」: 休みの曜日だけ・上限なし・翌日から・休みの日は数えない)
-  [ ] 9-3-0 調査・設計(読み取りのみ)  【普通】
+  [x] 9-3-0 調査・設計(読み取りのみ)  【普通】  ※完了(2026-12-23)。案A を採用し、不明点はユーザーに確認して requirements 11 に書いた
       内容: 休みの曜日を、どこに保存し(目標の文書か)、翌日から効かせる仕組み(判定の履歴 goal の流れ・既存の数値の変更の履歴の扱い)、Firestore のルール、サーバーの判定(shared/dailyJudgement・judgeUserDay)、ペース(shared/pace)、ホームの数値(homeSummary)、連続の日数(achievementNotification)、先週のまとめ(weeklySummary)、通知(9-1c のアプリ・9-1d の Swift)、オンボーディング(新しい画面・下書き・途中から再開)、目標数値の変更(GoalEditPopup)のどこをどう変えるかを洗い出し、1時間ずつのタスクに分ける案と、それぞれの完了条件・セキュリティ確認の要否を出す
       完了条件: (1) 変える所の一覧とデータの形の案 (2) タスクの分け方 (3) 不明点の一覧(ユーザーに聞くこと)
+  [ ] 9-3a shared/restDays.ts(休みの日の判定・曜日・日数・変更の追加)と judgementHistory の goal の記録(5/6項目)の検査・比べ方  【セキュリティ確認】
+  [ ] 9-3b dailyJudgement の rest_day と Functions(judgeUserDay・historyReader・initializeHistory)  【セキュリティ確認】(9-3a の後。9-3c・9-3d と並べてよい)
+  [ ] 9-3c firestore.rules と tests/rules(作成・数値の変更・3種類の履歴)  【セキュリティ確認】(9-3a の後)
+  [ ] 9-3d pace・weeklySummary・achievementNotification の休み対応(9-3a の後)
+  [ ] 9-3e アプリの書き込み(buildGoalDocument・saveGoal・replaceGoal・editGoal・editGoalRepository)  【セキュリティ確認】(9-3a・9-3c の後)
+  [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
+  [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
+  [ ] 9-3h 通知(JS)と先週のまとめのつなぎ(9-3d の後)
+  [ ] 9-3i Swift の App Group の todayIsRestDay と handler(9-3h の後)
+  [ ] 9-3E Maestro の流れの更新・Phase の E2E・ユーザーの確認・1.0.3 として提出
+      (各タスクの詳しい内容と完了条件は、9-3-0 の報告の案(2026-12-23)をもとに渡すときに書く)
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
 
 =====================================
