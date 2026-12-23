@@ -1842,6 +1842,15 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
   [ ] 9-3h 通知(JS)と先週のまとめのつなぎ(9-3d の後)
+      内容(2026-12-23 メインが具体化): 目標の文書の restSchedule を読み、9-3d の shared の関数に渡す。
+        - 通知: achievementNotificationDataRepository で goal の restSchedule を読む。形が不正な場合は今の『不正なデータ』と同じ扱い
+          achievementNotificationSync で calculateStreakDays・calculateAchievementNotificationTime・calculateMissedNotificationTime に restSchedule を渡す。これで、休みの日は未達成の通知・達成の通知を出さず、連続の日数は休みの日を飛ばす
+          writeAchievementNotificationNativeState に todayIsRestDay(今日が休みか)を足して App Group に書く。Swift 側で読むのは 9-3i
+        - 先週のまとめ: homeDataRepository の parseGoal で restSchedule を読む。ホームの表示は壊さない(不正な値なら先週のまとめだけ出さない)
+          weeklySummaryGate で calculateWeeklySummary・isWeeklySummaryJudgementReady に restSchedule を渡す
+          WeeklySummaryPopup: 分母(metMinDenominator)が0(先週の期間の日がすべて休み)のときは「最低勉強時間達成」「努力目標達成」の行を出さず、合計(と比較)だけを出す(requirements 623)
+        - restSchedule がない目標は今と同じ動き
+      完了条件: (1) 通知のテスト(休みの日は達成・未達成の通知を予約しない、連続の日数が休みの日を飛ばす、todayIsRestDay が書かれる) (2) 先週のまとめのテスト(休みを除いた分母、全部休みの週は達成の行がない) (3) 画面テストは本物のつなぎ方で書く (4) restSchedule がない・不正な目標でホームが壊れない (5) npm test・test:tz・typecheck・lint
   [ ] 9-3i Swift の App Group の todayIsRestDay と handler(9-3h の後)
   [ ] 9-3E Maestro の流れの更新・Phase の E2E・ユーザーの確認・1.0.3 として提出
       (各タスクの詳しい内容と完了条件は、9-3-0 の報告の案(2026-12-23)をもとに渡すときに書く)
