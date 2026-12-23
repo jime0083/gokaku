@@ -68,6 +68,17 @@ describe('WeeklySummaryPopup(9-2d: 見た目の修正)', () => {
 
     expect(screen.getByTestId('weekly-summary-animation').props.source).toBe(bear.source);
   });
+
+  it('9-3h: 分母(metMinDenominator)が0(先週の期間の日がすべて休み)なら、達成の行を出さず合計・比較だけ出す', async () => {
+    const allRestSummary = { ...SUMMARY, metMinDenominator: 0, metGoalDenominator: 0 };
+    await render(<WeeklySummaryPopup summary={allRestSummary} onClose={onClose} />);
+
+    expect(screen.queryByTestId('weekly-summary-achievements')).toBeNull();
+    expect(screen.queryByText('最低勉強時間達成')).toBeNull();
+    expect(screen.queryByText('努力目標達成')).toBeNull();
+    expect(screen.getByTestId('weekly-summary-total')).toBeTruthy();
+    expect(screen.getByTestId('weekly-summary-comparison')).toBeTruthy();
+  });
 });
 
 describe('pickWeeklySummaryAnimation(ランダムの選び方。random を差し替えて検証)', () => {

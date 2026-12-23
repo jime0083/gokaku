@@ -6,7 +6,7 @@
  * 正しい条件で正しい関数を呼ぶかだけを確かめる(計算そのものは shared/achievementNotification.ts の
  * ユニットテストで確認済み)
  */
-import { addDays, jstStartOfDay, toJstDateKey } from '@shared/index';
+import { addDays, jstStartOfDay, toJstDateKey, type RestSchedule } from '@shared/index';
 
 const mockFetchAchievementNoticeEnabled = jest.fn();
 const mockFetchAchievementNotificationData = jest.fn();
@@ -45,12 +45,14 @@ const { syncAchievementNotifications } = require('../achievementNotificationSync
 
 const UID = 'uid-1';
 const GOAL_ID = 'goal-1';
-// 日本時間 2026-12-16 10:00
+// 日本時間 2026-12-16(水)10:00
 const NOW = jstStartOfDay('2026-12-16') + 10 * 60 * 60_000;
 const TODAY = toJstDateKey(NOW);
+// today(水曜)を休みにする restSchedule(9-3h)
+const RESTS_WED: RestSchedule = [{ from: '2026-01-01', weekdays: [3] }];
 
 function setupGoal(overrides: Partial<{
-  startDate: string; examDate: string; minDailyMinutes: number;
+  startDate: string; examDate: string; minDailyMinutes: number; restSchedule: RestSchedule;
 }> = {}, dailyResults: readonly { date: string; goalId: string; metMin: boolean }[] = []) {
   mockFetchAchievementNotificationData.mockResolvedValue({
     goal: {
@@ -58,6 +60,7 @@ function setupGoal(overrides: Partial<{
       startDate: overrides.startDate ?? '2026-12-01',
       examDate: overrides.examDate ?? '2027-02-01',
       minDailyMinutes: overrides.minDailyMinutes ?? 120,
+      restSchedule: overrides.restSchedule,
     },
     dailyResults,
   });
@@ -131,6 +134,8 @@ describe('App Group に書く値(9-1d。ロック画面コントロールから�
       examDate: '2027-02-01',
       // 9-1d: 書いた日(今日)の日付キー
       writtenForDate: TODAY,
+      // 9-3h: restSchedule を渡していないので休みなし
+      todayIsRestDay: false,
     });
   });
 
@@ -141,6 +146,33 @@ describe('App Group に書く値(9-1d。ロック画面コントロールから�
     });
     expect(mockWriteAchievementNotificationNativeState).toHaveBeenCalledWith(
       UID, expect.objectContaining({ streakDaysExcludingToday: 0 }),
+    );
+  });
+
+  it('9-3h: 今日が goal.restSchedule の休みの曜日なら todayIsRestDay は true', async () => {
+    setupGoal({ restSchedule: RESTS_WED }); // TODAY(2026-12-16)は水曜
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 0, activeSessionStartAt: null,
+    });
+    expect(mockWriteAchievementNotificationNativeState).toHaveBeenCalledWith(
+      UID, expect.objectContaining({ todayIsRestDay: true }),
+    );
+  });
+
+  it('9-3h: 連続の日数(今日を除く)は休みの日を飛ばす(途切れない)', async () => {
+    // 12-12(土・休み)を挟んで 12-11・12-13〜12-15 が届いている → 休みを飛ばして4日連続
+    const rests: RestSchedule = [{ from: '2026-01-01', weekdays: [6] }]; // 土曜が休み
+    setupGoal({ startDate: '2026-12-11', restSchedule: rests }, [
+      { date: '2026-12-11', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-13', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-14', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-15', goalId: GOAL_ID, metMin: true },
+    ]);
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 0, activeSessionStartAt: null,
+    });
+    expect(mockWriteAchievementNotificationNativeState).toHaveBeenCalledWith(
+      UID, expect.objectContaining({ streakDaysExcludingToday: 4 }),
     );
   });
 });
@@ -173,6 +205,20 @@ describe('達成の通知', () => {
       body: '最低勉強時間を5日連続で達成しました。この調子で合格まで積み上げましょう',
     });
     expect(mockCancelAchievementStreakNotification).not.toHaveBeenCalled();
+  });
+
+  it('9-3h: 計測を始めた日が休みの曜日なら、5の倍数でも達成の通知を予約しない', async () => {
+    setupGoal({ startDate: '2026-12-12', restSchedule: RESTS_WED }, [
+      { date: '2026-12-12', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-13', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-14', goalId: GOAL_ID, metMin: true },
+      { date: '2026-12-15', goalId: GOAL_ID, metMin: true },
+    ]);
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 0, activeSessionStartAt: NOW, // NOW は休みの水曜
+    });
+    expect(mockScheduleAchievementStreakNotification).not.toHaveBeenCalled();
+    expect(mockCancelAchievementStreakNotification).toHaveBeenCalledTimes(1);
   });
 
   it('計測中で今日のうちに届いても、連続日数が5の倍数でなければ取り消す', async () => {
@@ -214,6 +260,17 @@ describe('未達成の通知(今日を含む30日分)', () => {
       title: 'まだ間に合います',
       body: '今日の最低勉強時間(2時間0分)にまだ届いていません。今から始めましょう',
     });
+  });
+
+  it('9-3h: 今日が休みの曜日なら、今日の分の未達成の通知は予約しない', async () => {
+    setupGoal({ minDailyMinutes: 120, restSchedule: RESTS_WED }); // TODAY(2026-12-16)は水曜
+    await syncAchievementNotifications({
+      uid: UID, now: NOW, todaySoFarMinutes: 0, activeSessionStartAt: null,
+    });
+    expect(mockCancelMissedStudyNotification).toHaveBeenCalledWith(TODAY);
+    expect(mockScheduleMissedStudyNotification).not.toHaveBeenCalledWith(
+      TODAY, expect.anything(), expect.anything(),
+    );
   });
 
   it('今日すでに届いていれば、今日の分は取り消す', async () => {

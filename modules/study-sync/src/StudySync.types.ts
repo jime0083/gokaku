@@ -52,6 +52,12 @@ export type AchievementNotificationSharedState = {
    * Swift 側(StudySyncAchievementNotificationHandler)は、この値が「今日」と一致するときだけ使う
    */
   writtenForDate: string;
+  /**
+   * writtenForDate の日(今日)が休みの曜日(restSchedule)か(9-3h。requirements 11「9-3 の詳しい仕様」)。
+   * Swift 側で読む・使うのは 9-3i(このキーが増えても、今の Swift の辞書からの読み取りは既知のキーだけを
+   * 見るため壊れない)
+   */
+  todayIsRestDay: boolean;
 };
 
 /** 永続native block。operationIdは同じ処理の再開時も保持するUUID。 */

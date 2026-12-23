@@ -114,6 +114,45 @@ it('does not query another owner when unauthenticated', async () => {
   expect(mockGetDocs).not.toHaveBeenCalled();
 });
 
+describe('restSchedule(9-3h。先週のまとめへ渡すために goal が持つ)', () => {
+  it('フィールドがなければ restSchedule は undefined、restScheduleInvalid は false', async () => {
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.goal.restSchedule).toBeUndefined();
+    expect(result.data.restScheduleInvalid).toBe(false);
+  });
+
+  it('妥当な restSchedule はそのまま goal.restSchedule に入り、ホームは壊れない', async () => {
+    const restSchedule = [{ from: '2026-10-01', weekdays: [0, 6] }];
+    mockGetDoc.mockImplementation(async (ref: string) => ({
+      exists: () => true,
+      data: () => ref === 'users/owner' ? user : { ...goal, restSchedule },
+    }));
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.goal.restSchedule).toEqual(restSchedule);
+    expect(result.data.restScheduleInvalid).toBe(false);
+  });
+
+  it('形が不正な restSchedule は goal.restSchedule を undefined にし、restScheduleInvalid を true にする' +
+    '(ホーム本体(status: ok)は壊さない)', async () => {
+    mockGetDoc.mockImplementation(async (ref: string) => ({
+      exists: () => true,
+      data: () => ref === 'users/owner'
+        ? user
+        : { ...goal, restSchedule: [{ from: '2026-10-01', weekdays: [9] }] }, // 9 は曜日として不正
+    }));
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.goal).toEqual(parsedGoal);
+    expect(result.data.goal.restSchedule).toBeUndefined();
+    expect(result.data.restScheduleInvalid).toBe(true);
+  });
+});
+
 describe('端末の送信前の計測を足す(8-6f-3・problem P-214)', () => {
   const startAt = 1_700_000_000_000;
   const stopAt = startAt + 10 * 60 * 1000; // 10分

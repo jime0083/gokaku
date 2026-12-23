@@ -69,6 +69,47 @@ describe('fetchAchievementNotificationData(9-1c)', () => {
     expect(await fetchAchievementNotificationData('uid-1')).toBeNull();
   });
 
+  it('9-3h: restSchedule の形が不正なら、今の『不正なデータ』と同じ扱いで null', async () => {
+    mockGetDoc
+      .mockResolvedValueOnce({ exists: () => true, data: () => ({ activeGoalId: 'goal-1' }) })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          startDate: '2026-01-01', examDate: '2026-06-01', minDailyMinutes: 120,
+          restSchedule: [{ from: '2026-01-01', weekdays: [9] }], // 9 は曜日として不正
+        }),
+      });
+    expect(await fetchAchievementNotificationData('uid-1')).toBeNull();
+    expect(mockGetDocs).not.toHaveBeenCalled();
+  });
+
+  it('9-3h: restSchedule がなければ goal.restSchedule は undefined(今までどおり休みなし)', async () => {
+    mockGetDoc
+      .mockResolvedValueOnce({ exists: () => true, data: () => ({ activeGoalId: 'goal-1' }) })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ startDate: '2026-01-01', examDate: '2026-06-01', minDailyMinutes: 120 }),
+      });
+    mockGetDocs.mockResolvedValueOnce({ docs: [] });
+    const result = await fetchAchievementNotificationData('uid-1');
+    expect(result?.goal.restSchedule).toBeUndefined();
+  });
+
+  it('9-3h: 妥当な restSchedule はそのまま goal.restSchedule に入れる', async () => {
+    const restSchedule = [{ from: '2026-01-01', weekdays: [0, 6] }];
+    mockGetDoc
+      .mockResolvedValueOnce({ exists: () => true, data: () => ({ activeGoalId: 'goal-1' }) })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({
+          startDate: '2026-01-01', examDate: '2026-06-01', minDailyMinutes: 120, restSchedule,
+        }),
+      });
+    mockGetDocs.mockResolvedValueOnce({ docs: [] });
+    const result = await fetchAchievementNotificationData('uid-1');
+    expect(result?.goal.restSchedule).toEqual(restSchedule);
+  });
+
   it('goal と goalId 一致の dailyResults(metMin を含む)を返す', async () => {
     mockGetDoc
       .mockResolvedValueOnce({ exists: () => true, data: () => ({ activeGoalId: 'goal-1' }) })

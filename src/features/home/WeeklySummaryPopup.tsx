@@ -67,6 +67,9 @@ function computeDesiredWeeklySummaryAnimationSize(
  * fitAnimationSize(既存の animationLayout の純粋関数)で縦横比を保ったまま縮める。
  * 「先週の合計」の文字は今の150%、「最低勉強時間達成」「努力目標達成」は横並びの1つのまとまり
  * (9-3d で全休みの週に行ごと出し分けられるようにするため)。
+ *
+ * 9-3h: 分母(metMinDenominator)が0(先週の期間の日がすべて休み)のときは、この行を出さず、
+ * 合計(と先々週との比較)だけを出す(requirements 11「9-3 の詳しい仕様」623行)。
  */
 export function WeeklySummaryPopup({ summary, onClose, pickAnimation = pickWeeklySummaryAnimation }: {
   summary: WeeklySummaryOk;
@@ -114,20 +117,22 @@ export function WeeklySummaryPopup({ summary, onClose, pickAnimation = pickWeekl
               {formatHoursMinutesDisplay(summary.total)}
             </Text>
           </View>
-          <View testID="weekly-summary-achievements" style={styles.achievementsRow}>
-            <View style={styles.achievementItem}>
-              <Text style={styles.label}>最低勉強時間達成</Text>
-              <Text testID="weekly-summary-met-min-days" style={styles.value}>
-                {`${summary.metMinDays}日/${summary.metMinDenominator}日`}
-              </Text>
+          {summary.metMinDenominator > 0 ? (
+            <View testID="weekly-summary-achievements" style={styles.achievementsRow}>
+              <View style={styles.achievementItem}>
+                <Text style={styles.label}>最低勉強時間達成</Text>
+                <Text testID="weekly-summary-met-min-days" style={styles.value}>
+                  {`${summary.metMinDays}日/${summary.metMinDenominator}日`}
+                </Text>
+              </View>
+              <View style={styles.achievementItem}>
+                <Text style={styles.label}>努力目標達成</Text>
+                <Text testID="weekly-summary-met-goal-days" style={styles.value}>
+                  {`${summary.metGoalDays}日/${summary.metGoalDenominator}日`}
+                </Text>
+              </View>
             </View>
-            <View style={styles.achievementItem}>
-              <Text style={styles.label}>努力目標達成</Text>
-              <Text testID="weekly-summary-met-goal-days" style={styles.value}>
-                {`${summary.metGoalDays}日/${summary.metGoalDenominator}日`}
-              </Text>
-            </View>
-          </View>
+          ) : null}
           {comparison ? (
             <Text testID="weekly-summary-comparison" style={styles.comparison}>{comparison}</Text>
           ) : null}

@@ -24,6 +24,7 @@ import { type DateKey, diffDays, isValidDateKey, toJstDateKey } from './date';
 import type { ExcludedSession, JudgementSession } from './dailyJudgement';
 import { floorPercent } from './displayNumber';
 import { targetHoursToMinutes } from './pace';
+import type { RestSchedule } from './restDays';
 import { partitionGoalSessions } from './sessionFilter';
 import { aggregateEffectiveDailyStudyMinutes, type CheckedStudySession, resolveSessionEnd } from './studyCheck';
 
@@ -35,6 +36,12 @@ export type HomeGoal = {
   examDate: DateKey;
   /** 目標勉強時間(時間) */
   targetHours: number;
+  /**
+   * 休みの曜日の設定(9-3。未指定なら休みなし)。ホームの計算(calculateHomeSummary)は使わない
+   * (「あと○日」は暦の日数。休みの日の表示は足さない。requirements 11「9-3 の詳しい仕様」)。
+   * 先週のまとめ(weeklySummaryGate.ts)に渡すために HomeGoal が持つ(9-3h)
+   */
+  restSchedule?: RestSchedule;
 };
 
 /** 確定した判定結果(users/{uid}/dailyResults/{date} の該当項目) */

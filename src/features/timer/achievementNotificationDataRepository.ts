@@ -10,13 +10,15 @@
  */
 import type * as RNFBApp from '@react-native-firebase/app';
 import type * as RNFBFirestore from '@react-native-firebase/firestore';
-import type { DateKey, StreakDailyResult } from '@shared/index';
+import { isValidRestSchedule, type DateKey, type RestSchedule, type StreakDailyResult } from '@shared/index';
 
 export type AchievementGoalInfo = {
   goalId: string;
   startDate: DateKey;
   examDate: DateKey;
   minDailyMinutes: number;
+  /** 休みの曜日の設定(9-3h。未指定なら休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 export type AchievementNotificationData = {
@@ -64,6 +66,16 @@ export async function fetchAchievementNotificationData(uid: string): Promise<Ach
     if (typeof startDate !== 'string' || typeof examDate !== 'string' || typeof minDailyMinutes !== 'number') {
       return null;
     }
+    // 9-3h: restSchedule はフィールドがなければ休みなし。形が不正な場合は今の『不正なデータ』と
+    // 同じ扱い(null を返し、呼び出し側がこの uid への達成・未達成の通知をすべて取り消す)
+    const rawRestSchedule = data?.restSchedule;
+    let restSchedule: RestSchedule | undefined;
+    if (rawRestSchedule !== undefined) {
+      if (!isValidRestSchedule(rawRestSchedule)) {
+        return null;
+      }
+      restSchedule = rawRestSchedule;
+    }
 
     const dailyResultsSnapshot = await getDocs(
       query(collection(firestore, 'users', uid, 'dailyResults'), where('goalId', '==', activeGoalId)),
@@ -78,6 +90,7 @@ export async function fetchAchievementNotificationData(uid: string): Promise<Ach
         startDate: startDate as DateKey,
         examDate: examDate as DateKey,
         minDailyMinutes,
+        restSchedule,
       },
       dailyResults,
     };

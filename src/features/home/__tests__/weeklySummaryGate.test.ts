@@ -3,7 +3,7 @@
  * shared/__tests__/weeklySummary.test.ts で確認済みのため、ここでは「計算→判定→端末の記録」の
  * つなぎ方(no_data・判定待ち・もう出した・別の週はまた出す)だけを確認する。
  */
-import type { HomeDailyResult, HomeGoal, JudgementSession } from '@shared/index';
+import type { HomeDailyResult, HomeGoal, JudgementSession, RestSchedule } from '@shared/index';
 
 const mockLoadWeeklySummaryNotice = jest.fn();
 jest.mock('../weeklySummaryNoticeStorage', () => ({
@@ -80,4 +80,20 @@ it('端末の記録の読み込みに失敗しても例外を外に投げず、�
   mockLoadWeeklySummaryNotice.mockRejectedValue(new Error('storage-failed'));
   const summary = await resolveWeeklySummaryToShow(input());
   expect(summary).toMatchObject({ status: 'ok', weekStart: '2024-01-01' });
+});
+
+describe('restSchedule(9-3h)', () => {
+  it('restScheduleInvalid が true なら、計算を試さず null(先週のまとめだけ止める)', async () => {
+    const summary = await resolveWeeklySummaryToShow({ ...input(), restScheduleInvalid: true });
+    expect(summary).toBeNull();
+    expect(mockLoadWeeklySummaryNotice).not.toHaveBeenCalled();
+  });
+
+  it('goal.restSchedule があれば calculateWeeklySummary に渡り、休みの日が分母から除かれる', async () => {
+    mockLoadWeeklySummaryNotice.mockResolvedValue(null);
+    // 2024-01-01(月)〜01-07(日)が先週。土日(0, 6)を休みにすると分母は5日になる
+    const restSchedule: RestSchedule = [{ from: '2020-01-01', weekdays: [0, 6] }];
+    const summary = await resolveWeeklySummaryToShow(input({ goal: { ...GOAL, restSchedule } }));
+    expect(summary).toMatchObject({ status: 'ok', metMinDenominator: 5, metGoalDenominator: 5 });
+  });
 });

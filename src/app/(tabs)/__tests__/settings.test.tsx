@@ -130,6 +130,7 @@ function okResult(overrides: {
       dailyResults: overrides.dailyResults ?? [],
       sessions: overrides.sessions ?? [],
       notice: overrides.notice ?? null,
+      restScheduleInvalid: false,
     },
   };
 }

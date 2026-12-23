@@ -90,6 +90,7 @@ export default function DevAchievementNoticeProbeScreen() {
       startDate: today,
       examDate: addDays(today, 30),
       writtenForDate: today,
+      todayIsRestDay: false,
     });
     appendLog(`達成の見本(最低勉強時間1分・連続4日→5日目)を App Group に書きました: ${ok}`);
   }
@@ -114,6 +115,7 @@ export default function DevAchievementNoticeProbeScreen() {
       startDate: today,
       examDate: addDays(today, 30),
       writtenForDate: today,
+      todayIsRestDay: false,
     });
     appendLog(`未達成の見本(最低勉強時間${minDailyMinutes}分・約2分後が締切)を App Group に書きました: ${ok}`);
   }

@@ -152,7 +152,7 @@ const homeGoal = {
 };
 const home = {
   goalId: 'existing-goal', goal: homeGoal, goalName: { type: 'exam' as const },
-  dailyResults: [], sessions: [], notice: null,
+  dailyResults: [], sessions: [], notice: null, restScheduleInvalid: false,
 };
 
 const authListeners: AuthUidListeners = new Set();

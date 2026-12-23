@@ -144,6 +144,8 @@ function okResult(overrides: {
       dailyResults: overrides.dailyResults ?? [],
       sessions: overrides.sessions ?? [],
       notice: overrides.notice ?? null,
+      // 9-3h: restSchedule のない目標(今までどおり)
+      restScheduleInvalid: false,
     },
   };
 }

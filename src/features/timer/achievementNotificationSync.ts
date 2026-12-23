@@ -16,6 +16,7 @@ import {
   calculateMissedNotificationTime,
   calculateStreakDays,
   diffDays,
+  isRestDay,
   shouldSendAchievementStreakNotification,
   toJstDateKey,
 } from '@shared/index';
@@ -79,6 +80,7 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
       today,
       dailyResults,
       todayMetMin: true, // today を含めたと仮定して数える(today 自身の結果には依存しない)
+      restSchedule: goal.restSchedule,
     }) - 1
     : 0;
 
@@ -89,6 +91,7 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
       sessionStartAt: input.activeSessionStartAt,
       todaySoFarMinutes: input.todaySoFarMinutes,
       minDailyMinutes: goal.minDailyMinutes,
+      restSchedule: goal.restSchedule,
     })
     : null;
 
@@ -117,11 +120,13 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
     startDate: goal.startDate,
     examDate: goal.examDate,
     writtenForDate: today,
+    // 9-3h: 今日が休みの曜日か(Swift 側で読むのは 9-3i)
+    todayIsRestDay: isRestDay(goal.restSchedule, today),
   });
 
   // 未達成の通知: 今日を含め MISSED_NOTIFICATION_HORIZON_DAYS 日分を予約し直す。
-  // 範囲外(開始日より前・試験日以降)・すでに届いた日は calculateMissedNotificationTime が null を
-  // 返すため、その日の予約は取り消す(前回までの予約が残らないようにする)
+  // 範囲外(開始日より前・試験日以降)・すでに届いた日・休みの曜日は calculateMissedNotificationTime が
+  // null を返すため、その日の予約は取り消す(前回までの予約が残らないようにする)
   const alreadyMetToday = input.todaySoFarMinutes >= goal.minDailyMinutes;
   for (let offset = 0; offset < MISSED_NOTIFICATION_HORIZON_DAYS; offset += 1) {
     const date = addDays(today, offset);
@@ -133,6 +138,7 @@ export async function syncAchievementNotifications(input: SyncAchievementNotific
       now: input.now,
       alreadyMet: offset === 0 ? alreadyMetToday : false,
       achievementTime: offset === 0 ? achievementTime : null,
+      restSchedule: goal.restSchedule,
     });
     if (missedAt !== null) {
       await scheduleMissedStudyNotification(date, missedAt, buildMissedStudyNotification(goal.minDailyMinutes));

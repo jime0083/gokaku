@@ -29,7 +29,10 @@
  */
 import type * as RNFBApp from '@react-native-firebase/app';
 import type * as RNFBFirestore from '@react-native-firebase/firestore';
-import { readXNotice, type DateKey, type HomeDailyResult, type HomeGoal, type JudgementSession, type XNotice, type XNoticeKind } from '@shared/index';
+import {
+  isValidRestSchedule, readXNotice,
+  type DateKey, type HomeDailyResult, type HomeGoal, type JudgementSession, type XNotice, type XNoticeKind,
+} from '@shared/index';
 
 import { getCurrentUid } from '@/config/firebase';
 import { resolveGoalDisplayName, type GoalDisplayName } from '@/features/goals/goalDisplayName';
@@ -53,6 +56,11 @@ export type HomeData = {
   dailyResults: readonly HomeDailyResult[];
   sessions: readonly JudgementSession[];
   notice: HomeNotice;
+  /**
+   * 目標の restSchedule フィールドがあるのに形が不正だった(9-3h)。ホーム本体(goal.restSchedule は
+   * undefined のまま)は壊さず、先週のまとめ(weeklySummaryGate.ts)だけを出さないために使う
+   */
+  restScheduleInvalid: boolean;
 };
 
 export type HomeDataResult =
@@ -62,15 +70,40 @@ export type HomeDataResult =
   /** 通信エラー・データの形が不正などで読み込めなかった(requirements 4-8) */
   | { status: 'error' };
 
-/** goals/{goalId} のうち、ホームの計算(shared/homeSummary.ts)に必要な項目を取り出す。形が不正なら null */
-function parseGoal(data: Record<string, unknown> | undefined): HomeGoal | null {
+/**
+ * goals/{goalId} のうち、ホームの計算(shared/homeSummary.ts)・先週のまとめ(9-3h)に必要な項目を取り出す。
+ * startDate・examDate・targetHours の形が不正なら null(ホーム全体が読めない。今までどおり)。
+ * restSchedule はフィールドがなければ「休みなし」(undefined のまま)、あれば isValidRestSchedule で
+ * 検査し、妥当なら goal.restSchedule に入れる。形が不正なら goal.restSchedule は undefined のままにして
+ * ホーム本体を壊さず、restScheduleInvalid を true にして呼び出し側(先週のまとめ)だけを止める
+ */
+function parseGoal(data: Record<string, unknown> | undefined): { goal: HomeGoal; restScheduleInvalid: boolean } | null {
   const startDate = data?.startDate;
   const examDate = data?.examDate;
   const targetHours = data?.targetHours;
   if (typeof startDate !== 'string' || typeof examDate !== 'string' || typeof targetHours !== 'number') {
     return null;
   }
-  return { startDate: startDate as DateKey, examDate: examDate as DateKey, targetHours };
+  const rawRestSchedule = data?.restSchedule;
+  if (rawRestSchedule === undefined) {
+    return {
+      goal: { startDate: startDate as DateKey, examDate: examDate as DateKey, targetHours },
+      restScheduleInvalid: false,
+    };
+  }
+  if (!isValidRestSchedule(rawRestSchedule)) {
+    return {
+      goal: { startDate: startDate as DateKey, examDate: examDate as DateKey, targetHours },
+      restScheduleInvalid: true,
+    };
+  }
+  return {
+    goal: {
+      startDate: startDate as DateKey, examDate: examDate as DateKey, targetHours,
+      restSchedule: rawRestSchedule,
+    },
+    restScheduleInvalid: false,
+  };
 }
 
 /** dailyResults/{date} の1件を HomeDailyResult に変換する。形が不正なら null */
@@ -182,10 +215,11 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
       return { status: 'no_goal' };
     }
     const goalData = goalSnapshot.data();
-    const goal = parseGoal(goalData);
-    if (!goal) {
+    const parsedGoal = parseGoal(goalData);
+    if (!parsedGoal) {
       return { status: 'error' };
     }
+    const { goal, restScheduleInvalid } = parsedGoal;
     const goalName = resolveGoalDisplayName(goalData);
     if (!goalName) {
       return { status: 'error' };
@@ -225,6 +259,7 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
         dailyResults,
         sessions,
         notice,
+        restScheduleInvalid,
       },
     };
   } catch {

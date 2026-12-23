@@ -246,9 +246,10 @@ export default function HomeScreen() {
         return;
       }
       // 9-2b: 先週のまとめポップアップ(登録済み・課金有効でホームが表示される人だけここに来る)。
-      const { goalId, goal, dailyResults, sessions } = result.data;
+      // 9-3h: restScheduleInvalid(目標の restSchedule の形が不正)なら先週のまとめだけ出さない。
+      const { goalId, goal, dailyResults, sessions, restScheduleInvalid } = result.data;
       const summary = await resolveWeeklySummaryToShow({
-        uid, goalId, goal, dailyResults, sessions, now: Date.now(),
+        uid, goalId, goal, dailyResults, sessions, restScheduleInvalid, now: Date.now(),
       }).catch(() => null);
       if (!focused || !foreground || id !== requestId
         || generation !== homeContext.current.generation || getCurrentUid() !== uid) {

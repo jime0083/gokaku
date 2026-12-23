@@ -95,6 +95,7 @@ function okHomeResult(targetHours: number): HomeDataResult {
       dailyResults: [],
       sessions: [],
       notice: null,
+      restScheduleInvalid: false,
     } as HomeData,
   };
 }

@@ -24,6 +24,7 @@ const SAMPLE_STATE = {
   startDate: '2026-12-01',
   examDate: '2027-02-01',
   writtenForDate: '2026-12-16',
+  todayIsRestDay: false,
 };
 
 beforeEach(() => {

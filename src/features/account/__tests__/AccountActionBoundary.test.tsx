@@ -171,7 +171,7 @@ beforeEach(() => {
     status: 'ok',
     data: {
       goalId: 'goal-a', goal, goalName: { type: 'cert', name: goal.certOtherName },
-      dailyResults: [], sessions: [], notice: null,
+      dailyResults: [], sessions: [], notice: null, restScheduleInvalid: false,
     },
   });
   listeners.clear();
