@@ -41,7 +41,7 @@ async function renderScreen(patch: SetupPatch) {
   return result;
 }
 
-describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhyo.txt 3)', () => {
+describe('PaceScreen(オンボーディング 8歩目。9-3f で rest-days を追加。requirements 4-4, mokuhyo.txt 3)', () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockReplace.mockClear();
@@ -96,7 +96,7 @@ describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhy
     );
   });
 
-  it('「修正する」を押すと1日の時間の画面(1つ前)に戻る', async () => {
+  it('「修正する」を押すと休みの曜日の画面(1つ前。9-3f で rest-days を追加)に戻る', async () => {
     await renderScreen({
       type: 'exam',
       targetHoursText: '10',
@@ -106,10 +106,10 @@ describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhy
     });
 
     await fireEvent.press(screen.getByTestId('pace-fix-button'));
-    expect(mockReplace).toHaveBeenCalledWith('/onboarding/daily-time');
+    expect(mockReplace).toHaveBeenCalledWith('/onboarding/rest-days');
   });
 
-  it('戻る(StepScreen)も1日の時間の画面に戻る', async () => {
+  it('戻る(StepScreen)も休みの曜日の画面に戻る', async () => {
     await renderScreen({
       type: 'exam',
       targetHoursText: '10',
@@ -119,7 +119,7 @@ describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhy
     });
 
     await fireEvent.press(screen.getByTestId('pace-back-button'));
-    expect(mockReplace).toHaveBeenCalledWith('/onboarding/daily-time');
+    expect(mockReplace).toHaveBeenCalledWith('/onboarding/rest-days');
   });
 
   // 「OK、登録する」の登録処理(Sign in with Apple → users作成 → 保存 → デバイストークン → 課金画面)は
@@ -127,4 +127,56 @@ describe('PaceScreen(オンボーディング 7歩目。requirements 4-4, mokuhy
   // 画面テストのため、Apple・Firebase 呼び出しをモックしていない。登録の流れのテストは
   // register.test.tsx(renderRouter でアプリ全体を起動するテスト)・registerGoalFlow.test.ts
   // (ユニットテスト)で行う
+});
+
+describe('PaceScreen の休みの曜日の反映(9-3f。requirements 11「9-3 の詳しい仕様」・mokuhyo.txt 3)', () => {
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockReplace.mockClear();
+  });
+
+  afterEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  it('休みの曜日を選ぶと、ペースの D(日数)がその分だけ減る', async () => {
+    // D(今日から試験日の前日まで)を7日間にすると、どの曜日も今日の実際の曜日に関わらず
+    // ちょうど1回だけ含まれる。月曜(1)を休みにすると D=6日になる
+    await renderScreen({
+      type: 'exam',
+      targetHoursText: '10',
+      examDate: addDays(todayKey, 7),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+      restWeekdays: [1],
+    });
+
+    // 「あと○日」は暦の日数のまま(休みの曜日で減らさない)
+    expect(screen.getByTestId('pace-exam-date-text').props.children).toContain('あと7日');
+    expect(screen.getByTestId('pace-min-line-text').props.children).toBe(
+      '1日2時間0分 × 6日 = 12時間0分(目標の120.0%)',
+    );
+    expect(screen.queryByTestId('pace-no-study-days-text')).toBeNull();
+  });
+
+  it('7曜日すべてを休みにすると「勉強する曜日がありません」と出て、ペースの計算は出さない(登録は今どおりできる)', async () => {
+    await renderScreen({
+      type: 'exam',
+      targetHoursText: '10',
+      examDate: addDays(todayKey, 5),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+      restWeekdays: [0, 1, 2, 3, 4, 5, 6],
+    });
+
+    // 「あと○日」は暦の日数のまま(休みの曜日で減らさない。requirements 629 と同じ考え方)
+    expect(screen.getByTestId('pace-exam-date-text').props.children).toContain('あと5日');
+    expect(screen.getByTestId('pace-no-study-days-text')).toHaveTextContent(
+      '勉強する曜日がありません。判定・X への投稿は行われません。',
+    );
+    expect(screen.queryByTestId('pace-min-line-text')).toBeNull();
+    expect(screen.queryByTestId('pace-goal-line-text')).toBeNull();
+    expect(screen.queryByTestId('pace-warning-text')).toBeNull();
+    expect(screen.getByTestId('pace-register-button')).not.toBeDisabled();
+  });
 });

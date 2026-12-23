@@ -1,9 +1,12 @@
 import {
   calculatePace,
+  diffDays,
   formatWithThousandsSeparator,
   splitHoursMinutes,
+  toJstDateKey,
   type DateKey,
   type PaceTotal,
+  type RestSchedule,
 } from '@shared/index';
 import { useRouter } from 'expo-router';
 import type * as ExpoApple from 'expo-apple-authentication';
@@ -76,10 +79,14 @@ function formatHoursMinutesDisplay(totalMinutes: number): string {
   return `${formatWithThousandsSeparator(hours)}時間${minutes}分`;
 }
 
-/** 試験日の大きな表示(target.tsx と同じ形式。requirements 4-1) */
-function formatExamDateDisplay(examDate: DateKey, days: number): string {
+/**
+ * 試験日の大きな表示(target.tsx と同じ形式。requirements 4-1)。
+ * 「あと○日」は暦の日数(today からの diffDays)であり、休みの曜日を除いたペースの D とは別
+ * (9-3f。requirements 629「ホームは今のまま(あと○日は暦の日数)」と同じ考え方をこの画面にも適用する)
+ */
+function formatExamDateDisplay(examDate: DateKey, calendarDaysUntil: number): string {
   const [year, month, day] = examDate.split('-').map(Number);
-  return `試験日: ${year}年${month}月${day}日(あと${days}日)`;
+  return `試験日: ${year}年${month}月${day}日(あと${calendarDaysUntil}日)`;
 }
 
 /** 「1日○時間○分 × ○日 = ○時間○分(目標の○%)」(requirements 4-4, mokuhyo.txt 3) */
@@ -91,11 +98,12 @@ function formatPaceLine(dailyMinutes: number, days: number, total: PaceTotal): s
 }
 
 /**
- * オンボーディング 7歩目(受験・資格ルート共通): ペース確認画面(requirements 4-4, mokuhyo.txt 3)。
+ * オンボーディング 8歩目(受験・資格ルート共通): ペース確認画面(requirements 4-4, mokuhyo.txt 3)。
  * 「OK、登録する」は、ログイン中の目標の入れ替え(replacement がある場合。3-5)と、
  * 新規の登録(requirements 4-1・4-5。3-5c-2)の両方をこの画面が担う。
- * 「修正する」は StepScreen の「戻る」と同じ、1つ前の画面(1日の時間)に戻る。
- * 計算は shared/pace.ts の calculatePace を使い、ここでは重複実装しない
+ * 「修正する」は StepScreen の「戻る」と同じ、1つ前の画面(休みの曜日。9-3f で rest-days を追加)に戻る。
+ * 計算は shared/pace.ts の calculatePace を使い、ここでは重複実装しない。9-3f: draft.restWeekdays から
+ * 組み立てた restSchedule を渡し、D=0(no_study_days)のときは専用の案内文を出す(登録は今までどおりできる)
  */
 export default function PaceScreen() {
   const router = useRouter();
@@ -239,6 +247,11 @@ export default function PaceScreen() {
     validateTargetHours(draft.targetHoursText) === null &&
     validateExamDate(draft.examDate, now) === null;
 
+  // 休みの曜日(draft.restWeekdays)を選んでいる場合、登録する開始日(今日)から効く restSchedule を
+  // 組み立てて calculatePace に渡す(9-3f)。buildGoalDocument.ts と同じ「選んでいなければ undefined」
+  const restSchedule: RestSchedule | undefined =
+    draft.restWeekdays.length > 0 ? [{ from: toJstDateKey(now), weekdays: draft.restWeekdays }] : undefined;
+
   const pace =
     dailyTimeValid && targetValid
       ? calculatePace(
@@ -247,6 +260,7 @@ export default function PaceScreen() {
             examDate: draft.examDate as DateKey,
             minDailyMinutes: draft.minDailyMinutes as number,
             goalDailyMinutes: draft.goalDailyMinutes as number,
+            restSchedule,
           },
           now,
         )
@@ -274,7 +288,10 @@ export default function PaceScreen() {
     </StepScreen>;
   }
 
-  if (pace === null || pace.status !== 'ok' || draft.examDate === null) {
+  // pace.status === 'exam_date_not_future' は上の useEffect で target へ戻すため、ここでは
+  // 'ok'・'no_study_days' のどちらかだけを描画する(9-3f: 休みの曜日をすべて選んだ場合は
+  // 'no_study_days' になり、ペースの計算は出さずに案内文を出す。登録は今までどおりできる)
+  if (pace === null || pace.status === 'exam_date_not_future' || draft.examDate === null) {
     return <View style={styles.root} />;
   }
 
@@ -287,33 +304,42 @@ export default function PaceScreen() {
     <View style={styles.screenWrapper}>
       <StepScreen title="ペース確認" onBack={goBack} showNext={false} backTestID="pace-back-button">
         <Text testID="pace-exam-date-text" style={styles.examDate}>
-          {formatExamDateDisplay(draft.examDate, pace.days)}
+          {formatExamDateDisplay(draft.examDate, diffDays(pace.today, draft.examDate))}
         </Text>
 
         <Text testID="pace-target-hours-text" style={styles.targetHours}>
           目標勉強時間: {formatWithThousandsSeparator(Number(draft.targetHoursText))}時間
         </Text>
 
-        <Card style={styles.card}>
-          <Text style={styles.label}>最低勉強時間ペース</Text>
-          <Text testID="pace-min-line-text" style={styles.line}>
-            {formatPaceLine(draft.minDailyMinutes as number, pace.days, pace.minPace)}
-          </Text>
-        </Card>
+        {pace.status === 'ok' ? (
+          <>
+            <Card style={styles.card}>
+              <Text style={styles.label}>最低勉強時間ペース</Text>
+              <Text testID="pace-min-line-text" style={styles.line}>
+                {formatPaceLine(draft.minDailyMinutes as number, pace.days, pace.minPace)}
+              </Text>
+            </Card>
 
-        <Card style={styles.card}>
-          <Text style={styles.label}>努力目標勉強時間ペース</Text>
-          <Text testID="pace-goal-line-text" style={styles.line}>
-            {formatPaceLine(draft.goalDailyMinutes as number, pace.days, pace.goalPace)}
-          </Text>
-        </Card>
+            <Card style={styles.card}>
+              <Text style={styles.label}>努力目標勉強時間ペース</Text>
+              <Text testID="pace-goal-line-text" style={styles.line}>
+                {formatPaceLine(draft.goalDailyMinutes as number, pace.days, pace.goalPace)}
+              </Text>
+            </Card>
 
-        {pace.warning ? (
+            {pace.warning ? (
+              <ErrorText
+                testID="pace-warning-text"
+                message={`目標達成には1日${formatHoursMinutesDisplay(pace.requiredDailyMinutes as number)}必要です`}
+              />
+            ) : null}
+          </>
+        ) : (
           <ErrorText
-            testID="pace-warning-text"
-            message={`目標達成には1日${formatHoursMinutesDisplay(pace.requiredDailyMinutes as number)}必要です`}
+            testID="pace-no-study-days-text"
+            message="勉強する曜日がありません。判定・X への投稿は行われません。"
           />
-        ) : null}
+        )}
 
         <Text testID="pace-question-text" style={styles.question}>
           このペースで大丈夫ですか？

@@ -233,6 +233,10 @@ async function confirmDailyTimeAndReachPace(expectedEstimateText?: string): Prom
   await fireEvent.press(screen.getByTestId('daily-time-sheet-done-button'));
   await fireEvent.press(screen.getByTestId('daily-time-next-button'));
 
+  // 9-3f: daily-time の次は休みの曜日の画面(rest-days)。ここでは選ばずに次へ進む(既定: 休みなし)
+  await waitFor(() => screen.getByTestId('rest-days-next-button'));
+  await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
   await waitFor(() => screen.getByTestId('pace-register-button'));
 }
 

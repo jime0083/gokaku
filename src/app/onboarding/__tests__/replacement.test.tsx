@@ -95,9 +95,14 @@ it('同UIDの終了後再開→入力保持、修正で戻る→失敗保持→�
   await saveGoalReplacement(record); await open('/');
   await waitFor(() => screen.getByTestId('pace-register-button'));
   await fireEvent.press(screen.getByTestId('pace-fix-button'));
+  // 9-3f: pace の「戻る」は休みの曜日の画面(rest-days)。さらに戻ると1日の時間の画面
+  await waitFor(() => screen.getByTestId('rest-days-back-button'));
+  await fireEvent.press(screen.getByTestId('rest-days-back-button'));
   await waitFor(() => screen.getByTestId('daily-time-next-button'));
   expect(screen.getByTestId('min-daily-time-value')).toHaveTextContent('0時間10分');
   await fireEvent.press(screen.getByTestId('daily-time-next-button'));
+  await waitFor(() => screen.getByTestId('rest-days-next-button'));
+  await fireEvent.press(screen.getByTestId('rest-days-next-button'));
   await waitFor(() => screen.getByTestId('pace-register-button'));
   jest.mocked(replaceGoal).mockRejectedValueOnce(new Error('offline'));
   await fireEvent.press(screen.getByTestId('pace-register-button'));
@@ -158,6 +163,12 @@ it('空欄の資格入力を最後まで登録し旧cacheを0にしてHomeへ', 
   await fireEvent.press(screen.getByTestId('goal-daily-time-row'));
   await fireEvent.press(screen.getByTestId('daily-time-sheet-done-button'));
   await fireEvent.press(screen.getByTestId('daily-time-next-button'));
+  // 9-3f: 目標そのものの変更(置き換え)でも休みの曜日の画面を通り、初めは休みなし(requirements 627)
+  await waitFor(() => screen.getByTestId('rest-days-next-button'));
+  for (const day of [0, 1, 2, 3, 4, 5, 6] as const) {
+    expect(screen.getByTestId(`rest-days-weekday-${day}`).props.accessibilityState).toEqual({ selected: false });
+  }
+  await fireEvent.press(screen.getByTestId('rest-days-next-button'));
   await waitFor(() => screen.getByTestId('pace-register-button'));
   jest.mocked(fetchHomeData).mockResolvedValue({
     status: 'ok', data: { ...home, goalId: 'new' },

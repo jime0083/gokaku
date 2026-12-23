@@ -208,22 +208,25 @@ describe('resolveOnboardingResumeRoute', () => {
 
 describe('resolveOnboardingBackRoute(problem P-015: 戻る先をステップの並び順から決める)', () => {
   it('各ステップの戻り先は1つ前のステップ(ナビゲーション履歴には依存しない。受験ルート。' +
-    '9-0e: 概算のページ(estimate)を削除したため、偏差値の次は目標入力画面)', () => {
+    '9-0e: 概算のページ(estimate)を削除したため、偏差値の次は目標入力画面。' +
+    '9-3f: 休みの曜日の画面(rest-days)を daily-time と pace の間に足した)', () => {
     const examDraft = draft({ type: 'exam' });
     expect(resolveOnboardingBackRoute('/onboarding/university', examDraft)).toBe('/onboarding');
     expect(resolveOnboardingBackRoute('/onboarding/deviation', examDraft)).toBe('/onboarding/university');
     expect(resolveOnboardingBackRoute('/onboarding/target', examDraft)).toBe('/onboarding/deviation');
     expect(resolveOnboardingBackRoute('/onboarding/daily-time', examDraft)).toBe('/onboarding/target');
-    expect(resolveOnboardingBackRoute('/onboarding/pace', examDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/rest-days', examDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/pace', examDraft)).toBe('/onboarding/rest-days');
   });
 
   it('資格ルート(一覧から選択)の戻り先(requirements 4-3。9-0e: 概算のページ(cert-estimate)を削除' +
-    'したため、資格の選択の次は目標入力画面)', () => {
+    'したため、資格の選択の次は目標入力画面。9-3f: rest-days を daily-time と pace の間に足した)', () => {
     const certDraft = draft({ type: 'cert', certId: 'it-passport' });
     expect(resolveOnboardingBackRoute('/onboarding/cert-select', certDraft)).toBe('/onboarding');
     expect(resolveOnboardingBackRoute('/onboarding/target', certDraft)).toBe('/onboarding/cert-select');
     expect(resolveOnboardingBackRoute('/onboarding/daily-time', certDraft)).toBe('/onboarding/target');
-    expect(resolveOnboardingBackRoute('/onboarding/pace', certDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/rest-days', certDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/pace', certDraft)).toBe('/onboarding/rest-days');
   });
 
   it('資格ルート(その他)も一覧から選択した場合と同じ並びで戻る(概算の画面がもともとない)', () => {
@@ -231,6 +234,7 @@ describe('resolveOnboardingBackRoute(problem P-015: 戻る先をステップの�
     expect(resolveOnboardingBackRoute('/onboarding/cert-select', otherDraft)).toBe('/onboarding');
     expect(resolveOnboardingBackRoute('/onboarding/target', otherDraft)).toBe('/onboarding/cert-select');
     expect(resolveOnboardingBackRoute('/onboarding/daily-time', otherDraft)).toBe('/onboarding/target');
-    expect(resolveOnboardingBackRoute('/onboarding/pace', otherDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/rest-days', otherDraft)).toBe('/onboarding/daily-time');
+    expect(resolveOnboardingBackRoute('/onboarding/pace', otherDraft)).toBe('/onboarding/rest-days');
   });
 });

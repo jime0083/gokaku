@@ -159,7 +159,7 @@ function DailyTimeRow({ label, totalMinutes, onPress, rowTestID, valueTestID }: 
  * 3-4b-3 デザイン適用: StepScreen・Card に置き換え(動きは変えない)。
  * P-014 対応: ドラムロールは常時表示せず、行をタップしたときだけ画面下から表示する(「完了」で確定)。
  * RN の Modal は使わず、StepScreen と同じ画面内の View を重ねて表示する(CLAUDE.md の決まり)。
- * 「次へ」でペース確認画面(3-3)へ進む。
+ * 「次へ」で休みの曜日を選ぶ画面(rest-days)へ進む(9-3f。その先にペース確認画面(3-3)がある)。
  * 9-0e: 見出しの上に work from home の Lottie アニメーションを置き、入力欄の上に必要勉強時間の
  * 概算の要素(灰色の背景)を置く(削除した estimate.tsx・cert-estimate.tsx の表示をここに移した)
  */
@@ -218,7 +218,7 @@ export default function DailyTimeScreen() {
       <StepScreen
         title="1日の最低目標時間と努力目標時間を入力してください"
         onBack={() => router.replace(resolveOnboardingBackRoute('/onboarding/daily-time', draft))}
-        onNext={() => router.push('/onboarding/pace')}
+        onNext={() => router.push('/onboarding/rest-days')}
         nextDisabled={!canProceed}
         backTestID="daily-time-back-button"
         nextTestID="daily-time-next-button"

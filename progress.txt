@@ -1854,7 +1854,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
         - editGoal・editGoalRepository: GoalEditDraft に restWeekdays(開いたときは明日からの値)を足す。今の明日からの値と変わったときだけ、appendRestScheduleChange(今日)で作った restSchedule を patch に入れ、判定の履歴(数値の変更)の goal の記録も6項目にする。変わらなければ restSchedule は書かない。足した結果が上限(500件)を超えるなら保存しない(分かるエラー)
       完了条件: (1) buildGoalDocument・editGoal のユニットテスト(空なら書かない・開始日から・明日から・置き換え・上限) (2) 下書きの保存・読み込み(古い下書き・不正な値) (3) Emulator での書き込みテスト(作成・数値の変更・置き換えが 9-3c のルールに通る。休みなしは今と同じ形) (4) replaceGoal が休みを引き継がない (5) npm test・test:tz・test:rules・typecheck・lint
       ※完了(2026-12-23): review・security PASS(npm test 2742・test:tz・test:rules 683、typecheck・lint)。前の担当が利用上限で止まり、新しい担当が確認して仕上げた(追加のコードなし)。申し送り(9-3g): GoalEditPopup の createGoalEditDraft は restSchedule が不正だと RangeError を投げる(ルールで形は守られるが、画面が落ちないようにする)
-  [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
+  [x] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
       内容(2026-12-23 メインが具体化。requirements 615・621・625・627・628):
         - 新しい画面 src/app/onboarding/rest-days.tsx を作る。見出し「休みの曜日を選んでください」。その下に「月」〜「日」の7つの丸いボタンを横一列に並べる(押すと青くなり休み。もう一度押すと戻る)。説明「休みの曜日は判定・Xへの投稿をしません。休みなしのまま次へ進めます。」。下に「次へ」。アニメーションなし。初めは選択なし(draft.restWeekdays、初期値 [])。入力のエラーはない(0〜7個のどれでも次へ進める)
         - 7つのボタンは共通の部品(例: src/features/goals/RestWeekdayPicker.tsx。9-3g の目標数値の変更でも使う)として作る。iPhone SE の幅で1行に収める(円は同じ大きさ。押せる大きさを保つ)。並びは月〜日、保存する値は 0=日〜6=土 の昇順
@@ -1863,6 +1863,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
         - 目標そのものの変更(置き換え)でも同じ画面を通る。初めは休みなし(627)
         - ペースの確認(pace.tsx): calculatePace に restSchedule(登録する開始日から draft.restWeekdays)を渡し、D を休みを除いた日数にする。D=0(no_study_days)のときは「勉強する曜日がありません。判定・X への投稿は行われません。」と出し、登録は今どおりできる
       完了条件: (1) renderRouter の画面テスト(本物のつなぎ方): daily-time → rest-days → pace の進み・戻る、選んだ値が pace と登録(書かれる restSchedule)まで届く、再開 (2) 置き換えでも同じ画面を通り、初めは休みなし (3) pace の D と no_study_days の文 (4) iPhone SE のシミュレータのスクショ(rest-days と pace) (5) npm test・test:tz・typecheck・lint
+      ※完了(2026-12-23): review PASS(npm test 2761・test:tz、typecheck・lint)。SE のスクショは .maestro/screenshots/9-3f/。pace の「あと○日」は暦の日数のまま(D とは分けた)。rest-days にいるときに再起動すると pace から再開し、「戻る」で rest-days に戻れる。開発用の ios/ に作り直した(1.0.2 は提出済み)
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
       内容(2026-12-23 メインが具体化。requirements 615・626): 設定の「目標数値の変更」(GoalEditPopup)の数値の入力の下に、見出し「休みの曜日」と、9-3f の RestWeekdayPicker(7つの丸いボタン)を置く
         - 開いたときは、明日からの値(9-3e の createGoalEditDraft の restWeekdays)を選んだ状態にする

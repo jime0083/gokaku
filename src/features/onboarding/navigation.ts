@@ -17,6 +17,7 @@ export type OnboardingRoute =
   | '/onboarding/cert-select'
   | '/onboarding/target'
   | '/onboarding/daily-time'
+  | '/onboarding/rest-days'
   | '/onboarding/pace';
 
 /**
@@ -24,7 +25,8 @@ export type OnboardingRoute =
  * アプリ再起動後に途中の画面から再開した場合、入れ子の Stack にはその画面しか履歴がなく、
  * ナビゲーション側の「戻る」(router.back())だけでは正しい前の画面に戻れない。
  * そのため各画面の「戻る」は、実際の遷移履歴ではなくこの並び順から行き先を決める。
- * 9-0e: 必要勉強時間の概算のページ(estimate)を削除したため、deviation の次は target
+ * 9-0e: 必要勉強時間の概算のページ(estimate)を削除したため、deviation の次は target。
+ * 9-3f: 休みの曜日を選ぶ画面(rest-days)を daily-time と pace の間に足した
  */
 const EXAM_ROUTE_ORDER: readonly OnboardingRoute[] = [
   '/onboarding',
@@ -32,19 +34,21 @@ const EXAM_ROUTE_ORDER: readonly OnboardingRoute[] = [
   '/onboarding/deviation',
   '/onboarding/target',
   '/onboarding/daily-time',
+  '/onboarding/rest-days',
   '/onboarding/pace',
 ];
 
 /**
  * 資格ルートの画面の並び順(requirements 4-3)。9-0e: 必要勉強時間の概算のページ(cert-estimate)を
  * 削除したため、cert-select の次は target(一覧から選んだ場合・「その他」の場合のどちらも同じ順になり、
- * 以前あった CERT_OTHER_ROUTE_ORDER との差はなくなった)
+ * 以前あった CERT_OTHER_ROUTE_ORDER との差はなくなった)。9-3f: rest-days を daily-time と pace の間に足した
  */
 const CERT_ROUTE_ORDER: readonly OnboardingRoute[] = [
   '/onboarding',
   '/onboarding/cert-select',
   '/onboarding/target',
   '/onboarding/daily-time',
+  '/onboarding/rest-days',
   '/onboarding/pace',
 ];
 

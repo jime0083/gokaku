@@ -304,6 +304,33 @@ it('新規登録: Apple → users作成 → 保存 → デバイストークン 
   expect((await loadOnboardingDraft()).university).toBe('');
 });
 
+/**
+ * 9-3f(requirements 11「9-3 の詳しい仕様」): daily-time → rest-days → pace と実際に進み、
+ * 休みの曜日の選択が pace(D の減少)と登録(goals ドキュメントの restSchedule)まで届くことを確認する。
+ * 他のテストと同じ fakeGoalFirestoreDeps を使い、実際に書き込まれた goal の restSchedule を見る
+ */
+it('休みの曜日を選んでから登録すると、goal に restSchedule(開始日から)が書かれる(9-3f)', async () => {
+  await saveOnboardingDraft(draft);
+  const deps = fakeGoalFirestoreDeps();
+  jest.mocked(createGoalFirestoreDeps).mockReturnValue(deps as never);
+
+  await open('/onboarding/daily-time');
+  await waitFor(() => screen.getByTestId('min-daily-time-row'));
+  await fireEvent.press(screen.getByTestId('daily-time-next-button'));
+
+  await waitFor(() => screen.getByTestId('rest-days-weekday-1'));
+  // まだ何も選ばなくても次へ進める画面だが、ここでは月曜(1)を休みに選ぶ
+  await fireEvent.press(screen.getByTestId('rest-days-weekday-1'));
+  await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
+  await waitFor(() => screen.getByTestId('pace-register-button'));
+  await pressRegisterButton('apple');
+
+  await waitFor(() => expect(result?.getPathname()).toBe('/paywall'));
+  const [goalId] = Object.keys(deps.goals);
+  expect(deps.goals[goalId]?.restSchedule).toEqual([{ from: todayKey, weekdays: [1] }]);
+});
+
 it('新規登録: Google → users作成 → 保存 → デバイストークン → 一時保存の削除 → 課金画面', async () => {
   await openPaceWithDraft();
 

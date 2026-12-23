@@ -191,7 +191,7 @@ describe('ペース確認画面への遷移・戻る(3-3。requirements 4-4。re
     await AsyncStorage.clear();
   });
 
-  it('受験ルート: 1日の時間の画面から「次へ」でペース確認画面に進める', async () => {
+  it('受験ルート: 1日の時間の画面から「次へ」で休みの曜日の画面を経てペース確認画面に進める(9-3f)', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'exam',
@@ -206,11 +206,14 @@ describe('ペース確認画面への遷移・戻る(3-3。requirements 4-4。re
     await confirmDailyTimeRow('goal-daily-time-row');
     await fireEvent.press(screen.getByTestId('daily-time-next-button'));
 
+    await waitFor(() => screen.getByTestId('rest-days-next-button'));
+    await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
     await waitFor(() => screen.getByTestId('pace-question-text'));
     expect(screen.getByTestId('pace-exam-date-text').props.children).toContain('あと10日');
   });
 
-  it('資格ルート: 1日の時間の画面から「次へ」でペース確認画面に進める', async () => {
+  it('資格ルート: 1日の時間の画面から「次へ」で休みの曜日の画面を経てペース確認画面に進める(9-3f)', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'cert',
@@ -225,11 +228,14 @@ describe('ペース確認画面への遷移・戻る(3-3。requirements 4-4。re
     await confirmDailyTimeRow('goal-daily-time-row');
     await fireEvent.press(screen.getByTestId('daily-time-next-button'));
 
+    await waitFor(() => screen.getByTestId('rest-days-next-button'));
+    await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
     await waitFor(() => screen.getByTestId('pace-question-text'));
     expect(screen.getByTestId('pace-exam-date-text').props.children).toContain('あと10日');
   });
 
-  it('「修正する」で1日の時間の画面に戻り、確定していた値が保持されている', async () => {
+  it('「修正する」で休みの曜日の画面(1つ前)に戻り、さらに戻ると1日の時間の画面に戻って値が保持されている(9-3f)', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'exam',
@@ -244,15 +250,21 @@ describe('ペース確認画面への遷移・戻る(3-3。requirements 4-4。re
     await confirmDailyTimeRow('goal-daily-time-row');
     await fireEvent.press(screen.getByTestId('daily-time-next-button'));
 
+    await waitFor(() => screen.getByTestId('rest-days-next-button'));
+    await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
     await waitFor(() => screen.getByTestId('pace-fix-button'));
     await fireEvent.press(screen.getByTestId('pace-fix-button'));
+
+    await waitFor(() => screen.getByTestId('rest-days-back-button'));
+    await fireEvent.press(screen.getByTestId('rest-days-back-button'));
 
     await waitFor(() => screen.getByTestId('min-daily-time-row'));
     expect(screen.getByTestId('min-daily-time-value').props.children).toBe('0時間10分');
     expect(screen.getByTestId('goal-daily-time-value').props.children).toBe('0時間10分');
   });
 
-  it('再起動後にペース確認画面から再開した場合、戻ると1日の時間の画面に戻る', async () => {
+  it('再起動後にペース確認画面から再開した場合、戻ると休みの曜日の画面に戻る(9-3f)', async () => {
     await saveOnboardingDraft({
       ...INITIAL_ONBOARDING_DRAFT,
       type: 'exam',
@@ -267,7 +279,99 @@ describe('ペース確認画面への遷移・戻る(3-3。requirements 4-4。re
     await waitFor(() => screen.getByTestId('pace-back-button'));
     await fireEvent.press(screen.getByTestId('pace-back-button'));
 
+    await waitFor(() => screen.getByTestId('rest-days-back-button'));
+  });
+});
+
+describe('休みの曜日を選ぶ画面(rest-days)への遷移・戻る・再開(9-3f。requirements 11「9-3 の詳しい仕様」)', () => {
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+  });
+
+  it('1日の時間の画面から「次へ」で rest-days に進み、初めは7つとも未選択(休みなし)', async () => {
+    await saveOnboardingDraft({
+      ...INITIAL_ONBOARDING_DRAFT,
+      type: 'exam',
+      university: '合格大学',
+      targetHoursText: '1000',
+      examDate: addDays(todayKey, 10),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+    });
+    await renderOnboardingRouter('/onboarding/daily-time');
+
+    await waitFor(() => screen.getByTestId('min-daily-time-row'));
+    await fireEvent.press(screen.getByTestId('daily-time-next-button'));
+
+    await waitFor(() => screen.getByTestId('rest-days-weekday-0'));
+    for (const day of [0, 1, 2, 3, 4, 5, 6] as const) {
+      expect(screen.getByTestId(`rest-days-weekday-${day}`).props.accessibilityState).toEqual({ selected: false });
+    }
+  });
+
+  it('選んだ曜日は下書きに残り、戻って1日の時間の画面を経てもう一度 rest-days に来ても保持されている', async () => {
+    await saveOnboardingDraft({
+      ...INITIAL_ONBOARDING_DRAFT,
+      type: 'exam',
+      university: '合格大学',
+      targetHoursText: '1000',
+      examDate: addDays(todayKey, 10),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+    });
+    await renderOnboardingRouter('/onboarding/rest-days');
+
+    await waitFor(() => screen.getByTestId('rest-days-weekday-1'));
+    await fireEvent.press(screen.getByTestId('rest-days-weekday-1'));
+    await fireEvent.press(screen.getByTestId('rest-days-weekday-3'));
+
+    await fireEvent.press(screen.getByTestId('rest-days-back-button'));
+    await waitFor(() => screen.getByTestId('daily-time-next-button'));
+    await fireEvent.press(screen.getByTestId('daily-time-next-button'));
+
+    await waitFor(() => screen.getByTestId('rest-days-weekday-1'));
+    expect(screen.getByTestId('rest-days-weekday-1').props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByTestId('rest-days-weekday-3').props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByTestId('rest-days-weekday-0').props.accessibilityState).toEqual({ selected: false });
+  });
+
+  it('再起動後に rest-days から再開した場合も、戻ると1日の時間の画面に戻り入力値が保持されている(入れ子の' +
+    'Stack の履歴には rest-days しかないが、ステップの並び順から戻り先を決めるため正しく戻れる)', async () => {
+    await saveOnboardingDraft({
+      ...INITIAL_ONBOARDING_DRAFT,
+      type: 'exam',
+      university: '合格大学',
+      targetHoursText: '1000',
+      examDate: addDays(todayKey, 10),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+    });
+    await renderOnboardingRouter('/onboarding/rest-days');
+
+    await waitFor(() => screen.getByTestId('rest-days-back-button'));
+    await fireEvent.press(screen.getByTestId('rest-days-back-button'));
+
     await waitFor(() => screen.getByTestId('min-daily-time-row'));
     expect(screen.getByTestId('min-daily-time-value').props.children).toBe('2時間0分');
+  });
+
+  it('「次へ」で選んだ曜日のままペース確認画面に進む', async () => {
+    await saveOnboardingDraft({
+      ...INITIAL_ONBOARDING_DRAFT,
+      type: 'exam',
+      university: '合格大学',
+      targetHoursText: '1000',
+      examDate: addDays(todayKey, 10),
+      minDailyMinutes: 120,
+      goalDailyMinutes: 180,
+    });
+    await renderOnboardingRouter('/onboarding/rest-days');
+
+    await waitFor(() => screen.getByTestId('rest-days-weekday-1'));
+    await fireEvent.press(screen.getByTestId('rest-days-weekday-1'));
+    await fireEvent.press(screen.getByTestId('rest-days-next-button'));
+
+    await waitFor(() => screen.getByTestId('pace-question-text'));
   });
 });
