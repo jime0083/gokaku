@@ -1850,6 +1850,14 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) buildGoalDocument・editGoal のユニットテスト(空なら書かない・開始日から・明日から・置き換え・上限) (2) 下書きの保存・読み込み(古い下書き・不正な値) (3) Emulator での書き込みテスト(作成・数値の変更・置き換えが 9-3c のルールに通る。休みなしは今と同じ形) (4) replaceGoal が休みを引き継がない (5) npm test・test:tz・test:rules・typecheck・lint
       ※完了(2026-12-23): review・security PASS(npm test 2742・test:tz・test:rules 683、typecheck・lint)。前の担当が利用上限で止まり、新しい担当が確認して仕上げた(追加のコードなし)。申し送り(9-3g): GoalEditPopup の createGoalEditDraft は restSchedule が不正だと RangeError を投げる(ルールで形は守られるが、画面が落ちないようにする)
   [ ] 9-3f オンボーディングの新しい画面と再開・ペースの反映(9-3d・9-3e の後)
+      内容(2026-12-23 メインが具体化。requirements 615・621・625・627・628):
+        - 新しい画面 src/app/onboarding/rest-days.tsx を作る。見出し「休みの曜日を選んでください」。その下に「月」〜「日」の7つの丸いボタンを横一列に並べる(押すと青くなり休み。もう一度押すと戻る)。説明「休みの曜日は判定・Xへの投稿をしません。休みなしのまま次へ進めます。」。下に「次へ」。アニメーションなし。初めは選択なし(draft.restWeekdays、初期値 [])。入力のエラーはない(0〜7個のどれでも次へ進める)
+        - 7つのボタンは共通の部品(例: src/features/goals/RestWeekdayPicker.tsx。9-3g の目標数値の変更でも使う)として作る。iPhone SE の幅で1行に収める(円は同じ大きさ。押せる大きさを保つ)。並びは月〜日、保存する値は 0=日〜6=土 の昇順
+        - 順番: daily-time → rest-days → pace(受験・資格の両方のルート。navigation.ts の並びに足す)。「戻る」は並びから決める(rest-days の戻るは daily-time、pace の戻るは rest-days)
+        - 選んだ値は下書き(draft.restWeekdays。9-3e で保存・読み込み済み)に入れ、再起動後の再開でも残る。再開時に rest-days から始まる場合も正しく戻れる
+        - 目標そのものの変更(置き換え)でも同じ画面を通る。初めは休みなし(627)
+        - ペースの確認(pace.tsx): calculatePace に restSchedule(登録する開始日から draft.restWeekdays)を渡し、D を休みを除いた日数にする。D=0(no_study_days)のときは「勉強する曜日がありません。判定・X への投稿は行われません。」と出し、登録は今どおりできる
+      完了条件: (1) renderRouter の画面テスト(本物のつなぎ方): daily-time → rest-days → pace の進み・戻る、選んだ値が pace と登録(書かれる restSchedule)まで届く、再開 (2) 置き換えでも同じ画面を通り、初めは休みなし (3) pace の D と no_study_days の文 (4) iPhone SE のシミュレータのスクショ(rest-days と pace) (5) npm test・test:tz・typecheck・lint
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
   [x] 9-3h 通知(JS)と先週のまとめのつなぎ(9-3d の後)
       内容(2026-12-23 メインが具体化): 目標の文書の restSchedule を読み、9-3d の shared の関数に渡す。
