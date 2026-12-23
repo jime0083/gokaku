@@ -1806,7 +1806,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       ※完了(2026-12-23): 4回(iOS 26.5 で1回・27.3 で3回)とも成功し、再現しなかった。有力な候補は2つ(P-232 の A・B)。1回目の担当が利用上限で止まったため、2回目の担当がやり直した
       ※2026-12-23 ユーザー決定: Xcode 27 対応(scene 対応)は 1.0.3 に一緒に入れる。提出前に 9-X1b・9-X2(iOS 27 の実機)を済ませる。worktree の app.json の変更(enableSceneSupport: true)は、9-3f が終わってから本体に入れる(9-3f の担当が ios/ を作り直している最中のため)
       ※2026-12-23 本体へ取り込み: app.json に enableSceneSupport: true(1行)。prebuild の差分は想定どおりで、ほかの plugins の出力も保たれた。Xcode 26.5・27.3 の両方でビルドが通った。URL の受け取り・Firebase は ExpoAppSceneDelegate から AppDelegate へ転送されて保たれる(review PASS)。worktree は消した(P-235)。iOS 27 の通しの確認は 9-X1b、実機は 9-X2
-  [ ] 9-X1b Maestro の dev_state・登録のフローを iOS 27 に合わせる(P-232 の A・B)。9-3f・9-3E の後  【普通】
+  [ ] 9-X1b Maestro の dev_state・登録のフローを iOS 27 に合わせる(P-232 の A・B)。→ 9-3E-1 に入れた(同じフローを直すため)  【普通】
       内容: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn を入れる(4つのフロー)。launch_to_home の待ち時間を 20秒→40秒にする。eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す(P-235)
       完了条件: (1) iOS 27.3 のシミュレータで dev:state home が続けて3回成功(scene 対応のビルド) (2) 今の機種(iOS 18)でも dev:state と E2E の登録のフローが通る
   [ ] 9-X2 ユーザーの iOS 27 の実機の確認(Apple・Google のログイン、X 連携、課金、通知、ライブアクティビティとロック画面の停止(アプリを終了させてから止めた場合も)、ControlWidget、起動時の再送)
@@ -1891,8 +1891,12 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
         - 休みでない日の動きは今と同じ
       完了条件: (1) npm run test:swift に休みの日のテストを足して緑(予約しない・取り消す・キーがない古い値・writtenForDate が今日でない場合) (2) JS 側の書き込み(9-3h)とキー名・型が一致することの確認 (3) npm test・typecheck・lint が緑
       ※完了(2026-12-23): review PASS(test:swift 137、npm test 2742・test:tz、typecheck・lint)。古い値(writtenForDate が今日でない)の判定を先に行い、そのあと休みなら達成・未達成の通知を取り消して予約しない。App Group の古い JSON(キーなし)は false として読む
-  [ ] 9-3E Maestro の流れの更新・Phase の E2E・ユーザーの確認・1.0.3 として提出
-      (各タスクの詳しい内容と完了条件は、9-3-0 の報告の案(2026-12-23)をもとに渡すときに書く)
+  [ ] 9-3E Maestro の流れの更新・Phase の E2E・ユーザーの確認・1.0.3 として提出(2026-12-23 メインが分けた。9-X1b はフローが同じなので 9-3E-1 に入れる)
+  [ ] 9-3E-1 Maestro のフローを rest-days と iOS 27 に合わせる(P-236・P-232・P-235。9-X1b を含む)  【普通】
+      内容: (a) daily-time の次に rest-days を通る手順を足す(フロー: onboarding_exam_route・onboarding_exam_route_errors・onboarding_cert_route_list・onboarding_cert_route_other・register_and_timer/01_register_to_billing・dev_state の register_exam/cert_list/cert_other_to_billing)。rest-days の画面を確かめ(id で)、そのまま「次へ」 (b) 9-X1b: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn、launch_to_home の待ち時間を 20秒→40秒 (c) eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す (d) iPhone SE で dev:state home が通ること、9-3g のスクショ(設定 → 目標数値の変更で曜日を変えて文が出た状態)
+      完了条件: (1) iPhone SE で dev:state home が成功 (2) 9-3g のスクショ (3) iOS 27.3 のシミュレータ(iPhone 17)で dev:state home が続けて3回成功 (4) `npm run lint`(--ignore-pattern なし)・npm test・typecheck が緑
+  [ ] 9-3E-2 Phase の E2E(npm run e2e。正常系2機種・エラー系 SE)と、ユーザーのシミュレータでの確認(登録の rest-days・目標数値の変更の曜日・ペース)
+  [ ] 9-3E-3 1.0.3 の準備: Functions(9-3b)と firestore.rules(9-3c)の本番への反映(deploy。ユーザーの承認のうえ)、バージョン 1.0.3・ビルド 4、本番の prebuild、9-X2(iOS 27 の実機)、ユーザーの実機の確認、アーカイブ・提出
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
 
 =====================================
