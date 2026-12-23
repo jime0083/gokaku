@@ -1,7 +1,8 @@
 import { SUBJECT_COUNT_RANGE } from '@shared/index';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { CountStepper } from '@/components/CountStepper';
 import { NumericKeyboardAccessory } from '@/components/NumericKeyboardAccessory';
 import { StepScreen } from '@/components/StepScreen';
 import { TextField } from '@/components/TextField';
@@ -9,7 +10,6 @@ import { useOnboardingDraft } from '@/features/onboarding/OnboardingDraftContext
 import { resolveOnboardingBackRoute } from '@/features/onboarding/navigation';
 import { validateDeviation } from '@/features/onboarding/validation';
 import { colors } from '@/theme/colors';
-import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
@@ -90,25 +90,16 @@ export default function DeviationScreen() {
       />
       <Text style={styles.label}>受験科目数</Text>
       <View style={styles.counterRow}>
-        <Pressable
-          accessibilityRole="button"
-          testID="subject-count-decrement-button"
-          onPress={() => changeSubjectCount(-1)}
-          style={styles.counterButton}
-        >
-          <Text style={styles.counterButtonText}>−</Text>
-        </Pressable>
-        <Text testID="subject-count-value" style={styles.counterValue}>
-          {draft.subjectCount}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          testID="subject-count-increment-button"
-          onPress={() => changeSubjectCount(1)}
-          style={styles.counterButton}
-        >
-          <Text style={styles.counterButtonText}>＋</Text>
-        </Pressable>
+        <CountStepper
+          value={draft.subjectCount}
+          onDecrement={() => changeSubjectCount(-1)}
+          onIncrement={() => changeSubjectCount(1)}
+          decrementDisabled={draft.subjectCount <= SUBJECT_COUNT_RANGE.min}
+          incrementDisabled={draft.subjectCount >= SUBJECT_COUNT_RANGE.max}
+          decrementTestID="subject-count-decrement-button"
+          incrementTestID="subject-count-increment-button"
+          valueTestID="subject-count-value"
+        />
       </View>
     </StepScreen>
   );
@@ -122,26 +113,5 @@ const styles = StyleSheet.create({
   },
   counterRow: {
     marginTop: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  counterButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  counterButtonText: {
-    fontSize: 20,
-    color: colors.primary,
-  },
-  counterValue: {
-    width: 48,
-    textAlign: 'center',
-    fontSize: typography.body.fontSize + 2,
-    color: colors.text,
   },
 });

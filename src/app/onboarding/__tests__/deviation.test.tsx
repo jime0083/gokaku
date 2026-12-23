@@ -30,19 +30,25 @@ describe('DeviationScreen(オンボーディング 3歩目)', () => {
     await AsyncStorage.clear();
   });
 
-  it('受験科目数の初期値は3で、+-ボタンで範囲内に収まる', async () => {
+  it('受験科目数の初期値は3で、+-ボタンで範囲内に収まり、端では押せなくなる(9-3j・problem P-239)', async () => {
     await renderScreen();
     expect(screen.getByTestId('subject-count-value').props.children).toBe(SUBJECT_COUNT_RANGE.default);
+    expect(screen.getByTestId('subject-count-decrement-button')).toBeEnabled();
+    expect(screen.getByTestId('subject-count-increment-button')).toBeEnabled();
 
     for (let i = 0; i < SUBJECT_COUNT_RANGE.max + 2; i += 1) {
       await fireEvent.press(screen.getByTestId('subject-count-increment-button'));
     }
     expect(screen.getByTestId('subject-count-value').props.children).toBe(SUBJECT_COUNT_RANGE.max);
+    expect(screen.getByTestId('subject-count-increment-button')).toBeDisabled();
+    expect(screen.getByTestId('subject-count-decrement-button')).toBeEnabled();
 
     for (let i = 0; i < SUBJECT_COUNT_RANGE.max + 2; i += 1) {
       await fireEvent.press(screen.getByTestId('subject-count-decrement-button'));
     }
     expect(screen.getByTestId('subject-count-value').props.children).toBe(SUBJECT_COUNT_RANGE.min);
+    expect(screen.getByTestId('subject-count-decrement-button')).toBeDisabled();
+    expect(screen.getByTestId('subject-count-increment-button')).toBeEnabled();
   });
 
   it('範囲外の偏差値はエラーを表示し、次へが押せない(不正な入力)', async () => {

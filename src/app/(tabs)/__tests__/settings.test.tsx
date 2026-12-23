@@ -7,7 +7,7 @@ import StudySync from '../../../../modules/study-sync/src/StudySyncModule';
 import * as firebaseConfig from '@/config/firebase';
 
 import type { DateKey, HomeDailyResult, JudgementSession, RestSchedule } from '@shared/index';
-import { STUDY_CHECK_INTERVAL_MS } from '@shared/index';
+import { STUDY_CHECK_INTERVAL_MS, SUBJECT_COUNT_RANGE } from '@shared/index';
 import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import type { HomeData, HomeDataResult } from '@/features/home/homeDataRepository';
@@ -349,6 +349,25 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
     await fireEvent.press(screen.getByTestId('settings-edit-numbers'));
     expect(screen.getByTestId('edit-target-hours-input').props.value).toBe('10');
     expect(screen.getByTestId('edit-subject-value').props.children).toBe(3);
+  });
+
+  it('受験科目数は範囲の端(1〜8)で増減ボタンが押せなくなる(9-3j・problem P-239)', async () => {
+    await openEdit();
+    expect(screen.getByTestId('edit-subject-value').props.children).toBe(3);
+    expect(screen.getByTestId('edit-subject-decrement')).toBeEnabled();
+    expect(screen.getByTestId('edit-subject-increment')).toBeEnabled();
+    for (let i = 0; i < SUBJECT_COUNT_RANGE.max + 2; i += 1) {
+      await fireEvent.press(screen.getByTestId('edit-subject-increment'));
+    }
+    expect(screen.getByTestId('edit-subject-value').props.children).toBe(SUBJECT_COUNT_RANGE.max);
+    expect(screen.getByTestId('edit-subject-increment')).toBeDisabled();
+    expect(screen.getByTestId('edit-subject-decrement')).toBeEnabled();
+    for (let i = 0; i < SUBJECT_COUNT_RANGE.max + 2; i += 1) {
+      await fireEvent.press(screen.getByTestId('edit-subject-decrement'));
+    }
+    expect(screen.getByTestId('edit-subject-value').props.children).toBe(SUBJECT_COUNT_RANGE.min);
+    expect(screen.getByTestId('edit-subject-decrement')).toBeDisabled();
+    expect(screen.getByTestId('edit-subject-increment')).toBeEnabled();
   });
 
   it('changes all fields, saves once, closes, and Home recalculates once it is refetched after a tab hop', async () => {

@@ -4,6 +4,7 @@ import { addDays, diffDays, SUBJECT_COUNT_RANGE, toJstDateKey, type DateKey } fr
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { CountStepper } from '@/components/CountStepper';
 import { ErrorText } from '@/components/ErrorText';
 import { NumericKeyboardAccessory } from '@/components/NumericKeyboardAccessory';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -145,13 +146,13 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
                 doneButtonTestID="edit-current-deviation-done-button" />
               <Text style={styles.label}>受験科目数</Text>
               <View style={styles.counter}>
-                <PrimaryButton title="−" variant="secondary" testID="edit-subject-decrement"
-                  disabled={draft.subjectCount <= SUBJECT_COUNT_RANGE.min}
-                  onPress={() => change({ subjectCount: Math.max(SUBJECT_COUNT_RANGE.min, draft.subjectCount - 1) })} />
-                <Text testID="edit-subject-value" style={styles.count}>{draft.subjectCount}</Text>
-                <PrimaryButton title="＋" variant="secondary" testID="edit-subject-increment"
-                  disabled={draft.subjectCount >= SUBJECT_COUNT_RANGE.max}
-                  onPress={() => change({ subjectCount: Math.min(SUBJECT_COUNT_RANGE.max, draft.subjectCount + 1) })} />
+                <CountStepper value={draft.subjectCount}
+                  onDecrement={() => change({ subjectCount: Math.max(SUBJECT_COUNT_RANGE.min, draft.subjectCount - 1) })}
+                  onIncrement={() => change({ subjectCount: Math.min(SUBJECT_COUNT_RANGE.max, draft.subjectCount + 1) })}
+                  decrementDisabled={draft.subjectCount <= SUBJECT_COUNT_RANGE.min}
+                  incrementDisabled={draft.subjectCount >= SUBJECT_COUNT_RANGE.max}
+                  decrementTestID="edit-subject-decrement" incrementTestID="edit-subject-increment"
+                  valueTestID="edit-subject-value" />
               </View>
               <ErrorText message={errors.subjectCount} />
             </> : null}
@@ -217,8 +218,7 @@ const styles = StyleSheet.create({
   value: { color: colors.primary, fontSize: 18, fontWeight: 'bold' },
   dateText: { color: colors.primary, fontSize: 20, fontWeight: 'bold' },
   row: { padding: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, marginTop: spacing.lg },
-  counter: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm },
-  count: { width: 50, textAlign: 'center', color: colors.text, fontSize: 18 },
+  counter: { marginTop: spacing.sm },
   actions: { marginTop: spacing.lg, gap: spacing.md },
   timeBackdrop: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.3)' },
   timeSheet: { backgroundColor: colors.background, padding: spacing.md },
