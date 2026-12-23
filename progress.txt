@@ -1913,6 +1913,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-4b functions: fast-xml-parser 5.11.2→5.12.1(lock だけ)。1.0.3 の提出の後  【セキュリティ確認】
   [ ] 9-4c functions: semver(jsonwebtoken の下)7.8.5→7.8.6(lock だけ)  【セキュリティ確認】
   [ ] 9-4d functions: websocket-driver 0.7.5→0.8.3(critical。lock だけ)  【セキュリティ確認】
+      ※2026-12-23(9-4b〜9-4d): worktree のブランチ worktree-agent-a1e364d91ff92dd8c(a0b1511・285947a・e4e199b)。review・security PASS(lock の差分は対象と専用の下位だけ、対象の警告が消えた、Node 22 で npm ci が通る、Emulator なしの Jest・typecheck・build・lint)。残り: test:functions・test:rules(Emulator)→ 1.0.3 の提出の後に本体へ取り込む
   [ ] 9-4e root: node-forge 1.4.2→1.4.5(開発だけ)
   [ ] 9-4f root: @typescript-eslint/* 8.71.1→8.77.0(開発だけ)
   [ ] 9-4g functions: @google-cloud/firestore 9.3.1→9.4.1(google-gax 6 系に変わる。検証を厚く)  【セキュリティ確認】
