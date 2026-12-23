@@ -33,6 +33,13 @@ appId: ${APP_ID}
 #    とどまりオンボーディングの入口へは進まないため、受験/資格の選択画面が出ることだけを
 #    サインイン成功の確認とする
 - openLink: "${APP_SCHEME}:///dev-e2e-login"
+# iOS 27.3 では、この openLink でも OS の「このアプリで開きますか?」の確認が出ることがある(problem P-232 A)
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "route-select-exam-button"
@@ -127,9 +134,19 @@ appId: ${APP_ID}
     enabled: true
 - takeScreenshot: register_and_timer_01_daily_time
 
-# 6. ペース確認 →「OK、登録する」(すでにログイン中のため、ログイン方法を選ぶ重なる表示は出ない)
+# 5b. 休みの曜日(9-3f: daily-time の次、ペース確認の前に入る新しい画面)。休みなしのまま「次へ」で進める
 - tapOn:
     id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "rest-days-next-button"
+    timeout: 8000
+- assertVisible:
+    id: "rest-days-description-text"
+- tapOn:
+    id: "rest-days-next-button"
+
+# 6. ペース確認 →「OK、登録する」(すでにログイン中のため、ログイン方法を選ぶ重なる表示は出ない)
 - extendedWaitUntil:
     visible:
       id: "pace-register-button"

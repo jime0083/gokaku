@@ -68,6 +68,9 @@ e2e-artifacts/
 .evidence/
 test-results/
 
+# 調査用の worktree(problem P-235)
+.claude/worktrees/
+
 # Metro
 .metro-health-check*
 

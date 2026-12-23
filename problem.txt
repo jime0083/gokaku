@@ -3401,7 +3401,7 @@
 
 ## P-232: scene 対応のビルドを iOS 27.3 シミュレータに入れると、dev:state の home でホームに着かない(9-X1)
 - 記録日: 2026-12-23
-- 状態: 調査中(9-X1a)
+- 状態: 対応済み(2026-12-23。9-3E-1 で A・B を入れ、iOS 27.3 で3回続けて成功。確認が出る条件は未解明)
 - 発生: 9-X1 の担当が、scene 対応(enableSceneSupport: true)を入れたアプリを Xcode 27.3 でビルドし、iPhone 17(iOS 27.3)で `npm run dev:state -- home` を2回流した。2回とも最後まで成功しなかった
   - 1回目: 2つ目の openLink(gokaku:///dev-e2e-login)で、OS の「"合格タイマー"で開きますか?」がもう一度出て、登録の流れが止まった。iOS 18.6 で同じビルドを試すと、確認が出るのは1回目だけだった
   - 2回目: 登録から課金画面までは成功。続く launch_to_home(Firestore に課金済み・X連携済みを書き、アプリを起動し直してホームへ)で home-screen が見えず、直前の「ペース確認」画面のまま止まった
@@ -3436,14 +3436,14 @@
 
 ## P-235: 9-X1 の worktree が残っていて、npm run lint が182件のエラーで失敗する
 - 記録日: 2026-12-23
-- 状態: 解決済み(2026-12-23。worktree を消した)。再発を防ぐ設定は 9-X1b で入れる
+- 状態: 解決済み(2026-12-23。worktree を消し、9-3E-1 で eslint.config.js と .gitignore に .claude/worktrees/ を足した)
 - 発生: 9-X1 の取り込みのレビューで、本体の `npm run lint` が .claude/worktrees/agent-a67b8653948ebabbb/scripts/wait-for-ports.test.js の no-undef で失敗した
 - 原因: 調査用の worktree が .claude/worktrees/ の下に残っており、eslint.config.js の ignores にも .gitignore にも .claude/worktrees が入っていない。これまでは担当に `--ignore-pattern '.claude/worktrees/**'` を付けさせて避けていた
 - 対応: worktree の変更(app.json の1行)は本体に取り込み済みなので、worktree とそのブランチを消した。eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す作業は 9-X1b に入れる
 
 ## P-236: 9-3f の rest-days 画面の追加後、dev:state の home(受験ルート)が daily-time → pace の間で止まる
 - 記録日: 2026-12-23
-- 状態: 記録のみ(アプリの動きではなく道具側の問題。原因特定済み。Phase 末の9-3E で対応)
+- 状態: 解決済み(2026-12-23。9-3E-1 で各フローに rest-days を通る手順を足した)
 - 発生: 9-3g のスクショ取得で `npm run dev:state -- home --device <iPhone SE の UDID>` を2回実行(1回目は iPhone SE の native ビルドが scene 対応の prebuild 前、2回目は Xcode 26.5 で scene 対応の prebuild 済みビルドに作り直した後。native ビルドの新旧に関わらず同じ箇所で同じ失敗)。どちらも Maestro のフロー register_exam_to_billing の
   `daily-time-next-button` を押した直後、`pace-register-button` が表示されるはずの assertion で FAILED(実際には rest-days 画面が表示され、pace-register-button はまだ出ない)
 - 原因: `.maestro/flows/dev_state/register_exam_to_billing.yaml`(および npm run e2e が使う

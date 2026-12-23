@@ -75,6 +75,8 @@ module.exports = defineConfig([
       'coverage/*',
       'functions/lib/*',
       'functions/coverage/*',
+      // 調査用の worktree が残っていると no-undef 等で lint が失敗する(problem P-235)
+      '.claude/worktrees/**',
     ],
   },
   {

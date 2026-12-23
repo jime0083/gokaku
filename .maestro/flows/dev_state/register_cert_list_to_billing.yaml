@@ -17,6 +17,13 @@ appId: ${APP_ID}
 
 # 0. 開発用ログイン → 受験/資格の選択 → 資格
 - openLink: "${APP_SCHEME}:///dev-e2e-login"
+# iOS 27.3 では、この openLink でも OS の「このアプリで開きますか?」の確認が出ることがある(problem P-232 A)
+- tapOn:
+    text: "開く"
+    optional: true
+- tapOn:
+    text: "Open"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "route-select-cert-button"
@@ -92,9 +99,19 @@ appId: ${APP_ID}
     id: "daily-time-next-button"
     enabled: true
 
-# 4. ペース確認 →「OK、登録する」
+# 3b. 休みの曜日(9-3f: daily-time の次、ペース確認の前に入る新しい画面)。休みなしのまま「次へ」で進める
 - tapOn:
     id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "rest-days-next-button"
+    timeout: 8000
+- assertVisible:
+    id: "rest-days-description-text"
+- tapOn:
+    id: "rest-days-next-button"
+
+# 4. ペース確認 →「OK、登録する」
 - extendedWaitUntil:
     visible:
       id: "pace-register-button"

@@ -195,10 +195,21 @@ appId: ${APP_ID}
     enabled: true
 - takeScreenshot: onboarding_exam_09_daily_time_valid
 
-# 7. ペース確認(progress.txt 3-3。requirements 4-4)
-#    試験日はカレンダーを開いた時点の最小の選択可能日(明日)で確定しているため、表示は実行日によらずペースの計算ができる
+# 6b. 休みの曜日(9-3f: daily-time の次、ペース確認の前に入る新しい画面。requirements 11「9-3 の詳しい仕様」)。
+#     休みなし([])のまま「次へ」で進める
 - tapOn:
     id: "daily-time-next-button"
+- extendedWaitUntil:
+    visible:
+      id: "rest-days-next-button"
+    timeout: 8000
+- assertVisible:
+    id: "rest-days-description-text"
+- tapOn:
+    id: "rest-days-next-button"
+
+# 7. ペース確認(progress.txt 3-3。requirements 4-4)
+#    試験日はカレンダーを開いた時点の最小の選択可能日(明日)で確定しているため、表示は実行日によらずペースの計算ができる
 - extendedWaitUntil:
     visible:
       id: "pace-question-text"

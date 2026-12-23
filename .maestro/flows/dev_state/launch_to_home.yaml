@@ -13,8 +13,10 @@ appId: ${APP_ID}
 - tapOn:
     text: "Open"
     optional: true
+# iOS 27.3 では scene 対応により React Native の起動が遅くなることがある(problem P-232 B)。
+# 20秒→40秒に延ばす
 - extendedWaitUntil:
     visible:
       id: "home-screen"
-    timeout: 20000
+    timeout: 40000
 - takeScreenshot: dev_state_home

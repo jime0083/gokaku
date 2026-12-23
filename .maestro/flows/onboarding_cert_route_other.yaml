@@ -133,6 +133,17 @@ appId: ${APP_ID}
     enabled: true
 - tapOn:
     id: "daily-time-next-button"
+
+# 休みの曜日(9-3f: daily-time の次、ペース確認の前に入る新しい画面)。休みなしのまま「次へ」で進める
+- extendedWaitUntil:
+    visible:
+      id: "rest-days-next-button"
+    timeout: 8000
+- assertVisible:
+    id: "rest-days-description-text"
+- tapOn:
+    id: "rest-days-next-button"
+
 - extendedWaitUntil:
     visible:
       id: "pace-question-text"
