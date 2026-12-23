@@ -89,6 +89,15 @@ function formatExamDateDisplay(examDate: DateKey, calendarDaysUntil: number): st
   return `試験日: ${year}年${month}月${day}日(あと${calendarDaysUntil}日)`;
 }
 
+/**
+ * 「勉強する日: ○日(休みの曜日 ○日を除く)」(requirements 4-4, problem P-240)。
+ * 前の○日は D(休みを除いた日数)、後の○日は 暦の日数(あと○日) − D。
+ * 呼び出し側(休みの曜日を選んでいるときだけ)で表示するかどうかを判断する
+ */
+function formatStudyDaysDisplay(studyDays: number, restDaysCount: number): string {
+  return `勉強する日: ${studyDays}日(休みの曜日 ${restDaysCount}日を除く)`;
+}
+
 /** 「1日○時間○分 × ○日 = ○時間○分(目標の○%)」(requirements 4-4, mokuhyo.txt 3) */
 function formatPaceLine(dailyMinutes: number, days: number, total: PaceTotal): string {
   return (
@@ -300,12 +309,24 @@ export default function PaceScreen() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const AppleAuthentication = require('expo-apple-authentication') as typeof ExpoApple;
 
+  // 「あと○日」(暦の日数)と D(休みを除いた日数)から、休みの曜日で除いた日数を出す
+  // (requirements 4-4, problem P-240)。no_study_days のときの D は 0
+  const calendarDaysUntil = diffDays(pace.today, draft.examDate);
+  const studyDays = pace.status === 'ok' ? pace.days : 0;
+  const restDaysCount = calendarDaysUntil - studyDays;
+
   return (
     <View style={styles.screenWrapper}>
       <StepScreen title="ペース確認" onBack={goBack} showNext={false} backTestID="pace-back-button">
         <Text testID="pace-exam-date-text" style={styles.examDate}>
-          {formatExamDateDisplay(draft.examDate, diffDays(pace.today, draft.examDate))}
+          {formatExamDateDisplay(draft.examDate, calendarDaysUntil)}
         </Text>
+
+        {draft.restWeekdays.length > 0 ? (
+          <Text testID="pace-study-days-text" style={styles.targetHours}>
+            {formatStudyDaysDisplay(studyDays, restDaysCount)}
+          </Text>
+        ) : null}
 
         <Text testID="pace-target-hours-text" style={styles.targetHours}>
           目標勉強時間: {formatWithThousandsSeparator(Number(draft.targetHoursText))}時間

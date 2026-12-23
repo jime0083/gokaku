@@ -72,6 +72,8 @@ describe('PaceScreen(オンボーディング 8歩目。9-3f で rest-days を�
       '1日3時間0分 × 5日 = 15時間0分(目標の150.0%)',
     );
     expect(screen.queryByTestId('pace-warning-text')).toBeNull();
+    // 休みの曜日を選んでいないときは「勉強する日: …」を出さない(requirements 4-4, problem P-240)
+    expect(screen.queryByTestId('pace-study-days-text')).toBeNull();
   });
 
   it('届かないケース(最低ペースの合計 < 目標。警告と必要な1日時間を表示)', async () => {
@@ -157,6 +159,10 @@ describe('PaceScreen の休みの曜日の反映(9-3f。requirements 11「9-3 �
       '1日2時間0分 × 6日 = 12時間0分(目標の120.0%)',
     );
     expect(screen.queryByTestId('pace-no-study-days-text')).toBeNull();
+    // 「勉強する日: ○日(休みの曜日 ○日を除く)」(D=6日、暦7日のうち休み1日。requirements 4-4, problem P-240)
+    expect(screen.getByTestId('pace-study-days-text').props.children).toBe(
+      '勉強する日: 6日(休みの曜日 1日を除く)',
+    );
   });
 
   it('7曜日すべてを休みにすると「勉強する曜日がありません」と出て、ペースの計算は出さない(登録は今どおりできる)', async () => {
@@ -178,5 +184,9 @@ describe('PaceScreen の休みの曜日の反映(9-3f。requirements 11「9-3 �
     expect(screen.queryByTestId('pace-goal-line-text')).toBeNull();
     expect(screen.queryByTestId('pace-warning-text')).toBeNull();
     expect(screen.getByTestId('pace-register-button')).not.toBeDisabled();
+    // 7曜日すべて休みでも「勉強する日: 0日(休みの曜日 ○日を除く)」を出す(D=0。requirements 4-4, problem P-240)
+    expect(screen.getByTestId('pace-study-days-text').props.children).toBe(
+      '勉強する日: 0日(休みの曜日 5日を除く)',
+    );
   });
 });
