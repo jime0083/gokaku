@@ -1897,9 +1897,11 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       内容: (a) daily-time の次に rest-days を通る手順を足す(フロー: onboarding_exam_route・onboarding_exam_route_errors・onboarding_cert_route_list・onboarding_cert_route_other・register_and_timer/01_register_to_billing・dev_state の register_exam/cert_list/cert_other_to_billing)。rest-days の画面を確かめ(id で)、そのまま「次へ」 (b) 9-X1b: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn、launch_to_home の待ち時間を 20秒→40秒 (c) eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す (d) iPhone SE で dev:state home が通ること、9-3g のスクショ(設定 → 目標数値の変更で曜日を変えて文が出た状態)
       完了条件: (1) iPhone SE で dev:state home が成功 (2) 9-3g のスクショ (3) iOS 27.3 のシミュレータ(iPhone 17)で dev:state home が続けて3回成功 (4) `npm run lint`(--ignore-pattern なし)・npm test・typecheck が緑
       ※完了(2026-12-23): review PASS。iPhone SE で dev:state home が成功、iOS 27.3(iPhone 17)で3回続けて成功(2つ目の openLink の後の確認は1回目に出て押せた)。9-3g のスクショは .maestro/screenshots/9-3g/。onboarding_exam_route_errors は daily-time より先へ進まないので変えていない。最後は Xcode 26.5 のビルドに戻した
-  [ ] 9-3E-1b onboarding_exam_route の「修正する」の後の戻りを rest-days 経由に直す(P-238)  【普通】
+  [x] 9-3E-1b onboarding_exam_route の「修正する」の後の戻りを rest-days 経由に直す(P-238)  【普通】
       完了条件: (1) SE で onboarding_exam_route が成功 (2) 同じ型の戻り(pace-fix-button の後)がほかのフローにないか確かめ、あれば直す (3) npm run lint
+      ※完了(2026-12-23): review PASS。pace-fix-button を使うのはこのフローだけ
   [ ] 9-3E-2 Phase の E2E(npm run e2e。正常系2機種・エラー系 SE)と、ユーザーのシミュレータでの確認(登録の rest-days・目標数値の変更の曜日・ペース)
+      ※2026-12-23 E2E: 2機種とも全フローが成功(SE 8/8 と register_and_timer、Pro Max 6/6 と register_and_timer)。1回目は onboarding_exam_route がフローの直し漏れ(P-238)で失敗 → 9-3E-1b で直した。残り: ユーザーのシミュレータでの確認
   [ ] 9-3E-3 1.0.3 の準備: Functions(9-3b)と firestore.rules(9-3c)の本番への反映(deploy。ユーザーの承認のうえ)、バージョン 1.0.3・ビルド 4、本番の prebuild、9-X2(iOS 27 の実機)、ユーザーの実機の確認、アーカイブ・提出
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
   [x] 9-4a 調査: 今の依存の監査と、更新候補の一覧(2026-12-23 ユーザー指示で 9-3E と並べて進める)  【調査・検証】

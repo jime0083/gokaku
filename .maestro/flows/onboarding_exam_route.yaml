@@ -254,9 +254,20 @@ appId: ${APP_ID}
 - assertVisible:
     id: "pace-question-text"
 
-# 「修正する」で1日の時間の画面に戻る(ステップの順序から戻り先を決める。requirements 4-4)
+# 「修正する」で1つ前の休みの曜日の画面に戻る(ステップの順序から戻り先を決める。requirements 4-4。
+#  9-3f で rest-days が daily-time と pace の間に入ったため、pace-fix-button の行き先は rest-days になった。
+#  problem P-238: この戻りの直後(rest-days)で止め、rest-days の「戻る」でさらに daily-time まで確認する)
 - tapOn:
     id: "pace-fix-button"
+- extendedWaitUntil:
+    visible:
+      id: "rest-days-next-button"
+    timeout: 8000
+- assertVisible:
+    id: "rest-days-description-text"
+- takeScreenshot: onboarding_exam_11_pace_fix_back
+- tapOn:
+    id: "rest-days-back-button"
 - extendedWaitUntil:
     visible:
       id: "min-daily-time-row"
@@ -271,4 +282,4 @@ appId: ${APP_ID}
 - assertVisible:
     id: "daily-time-next-button"
     enabled: true
-- takeScreenshot: onboarding_exam_11_pace_fix_back
+- takeScreenshot: onboarding_exam_12_rest_days_back
