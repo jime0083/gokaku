@@ -448,6 +448,19 @@ enum StudySyncQueue {
         decodedItems(preferencesID: preferencesID, synchronize: synchronize).filter(\.waitingForToken).count
     }
 
+    /// 指定した uid の操作だけを古い順で返す(読み出し専用。10-2b: JS の送信待ち
+    /// (studyEventQueue.ts)と横断して「本人の未送信の操作」を読むためのヘルパーに使う。
+    /// キューを空にしない・書き戻さない。「トークンを待つ」印の有無に関わらず全て返す)
+    static func pendingEvents(
+        forUID uid: String,
+        preferencesID: CFString = StudySyncQueue.defaultPreferencesID,
+        synchronize: (CFString) -> Bool = CFPreferencesAppSynchronize
+    ) -> [StudySyncEvent] {
+        decodedItems(preferencesID: preferencesID, synchronize: synchronize)
+            .map(\.event)
+            .filter { $0.uid == uid }
+    }
+
     private static func decodedItems(
         preferencesID: CFString, synchronize: (CFString) -> Bool
     ) -> [StudySyncQueueItem] {

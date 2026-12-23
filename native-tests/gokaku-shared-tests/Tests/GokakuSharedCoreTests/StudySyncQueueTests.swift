@@ -189,6 +189,45 @@ final class StudySyncQueueTests: XCTestCase {
         )
     }
 
+    // MARK: - pendingEvents(forUID:)(10-2b: JS の送信待ちと横断して読むヘルパーが使う)
+
+    func test_pendingEvents_指定したuidの操作だけを古い順で返す() {
+        StudySyncQueue.enqueue(makeItem(sessionId: "mine-1"), preferencesID: preferencesID)
+        var other = makeItem(sessionId: "other-1")
+        other = StudySyncQueueItem(
+            event: StudySyncEvent(
+                uid: "uid-2", sessionId: "other-1", goalId: "goal-1", action: .start,
+                clientTimeMs: 1_700_000_000_500, idempotencyKey: UUID().uuidString, checkEnabled: true
+            ),
+            waitingForToken: false
+        )
+        StudySyncQueue.enqueue(other, preferencesID: preferencesID)
+        StudySyncQueue.enqueue(makeItem(sessionId: "mine-2"), preferencesID: preferencesID)
+
+        let events = StudySyncQueue.pendingEvents(forUID: "uid-1", preferencesID: preferencesID)
+
+        XCTAssertEqual(events.map(\.sessionId), ["mine-1", "mine-2"])
+        XCTAssertTrue(events.allSatisfy { $0.uid == "uid-1" })
+    }
+
+    func test_pendingEvents_waitingForTokenの印に関わらず全て返す() {
+        StudySyncQueue.enqueue(
+            makeItem(sessionId: "waiting", waitingForToken: true), preferencesID: preferencesID
+        )
+
+        let events = StudySyncQueue.pendingEvents(forUID: "uid-1", preferencesID: preferencesID)
+
+        XCTAssertEqual(events.map(\.sessionId), ["waiting"])
+    }
+
+    func test_pendingEvents_一致するuidが無ければ空配列() {
+        StudySyncQueue.enqueue(makeItem(sessionId: "mine-1"), preferencesID: preferencesID)
+
+        let events = StudySyncQueue.pendingEvents(forUID: "no-such-uid", preferencesID: preferencesID)
+
+        XCTAssertTrue(events.isEmpty)
+    }
+
     // MARK: - 既定値(本番の保管場所)が本番の識別子と一致すること
 
     func test_defaultPreferencesID_は本番のAppGroup識別子() {

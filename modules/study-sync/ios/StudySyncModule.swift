@@ -303,6 +303,25 @@ public class StudySyncModule: Module {
             StudySyncQueue.count()
         }
 
+        /// JS の送信待ち(studyEventQueue.ts)と横断して「本人の未送信の操作」を読むための
+        /// 読み出し専用の口(10-2b)。送信・削除は行わない(StudySyncQueue.replaceAll を呼ばない)。
+        /// 古い順(キューの並び順のまま)で返す
+        Function("getPendingStudyEvents") { (uid: String) -> [[String: Any]] in
+            StudySyncQueue.pendingEvents(forUID: uid).map { event in
+                var dict: [String: Any] = [
+                    "sessionId": event.sessionId,
+                    "goalId": event.goalId,
+                    "action": event.action.rawValue,
+                    "clientTimeMs": event.clientTimeMs,
+                    "idempotencyKey": event.idempotencyKey,
+                ]
+                if let checkEnabled = event.checkEnabled {
+                    dict["checkEnabled"] = checkEnabled
+                }
+                return dict
+            }
+        }
+
         #if DEBUG
         /// キューに溜まっている項目のうち、「トークンを待つ」印が付いている件数(5-3c-6。確認画面での
         /// 証跡用。キューを空にせずに数えるだけ)
