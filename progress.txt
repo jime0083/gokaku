@@ -1909,6 +1909,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-3E-3 1.0.3 の準備: Functions(9-3b)と firestore.rules(9-3c)の本番への反映(deploy。ユーザーの承認のうえ)、バージョン 1.0.3・ビルド 4、本番の prebuild、9-X2(iOS 27 の実機)、ユーザーの実機の確認、アーカイブ・提出
       ※2026-12-23 ユーザー承認: Functions と firestore.rules の本番への反映(全テストが緑になってから、docs/deploy/production-deploy.md の 3-2・3-3 のとおり)
       ※2026-12-23 前半: app.json を 1.0.3・ビルド 4 に。全テストが緑(npm test 2771・test:tz・typecheck・lint・test:swift 137・test:functions 2005・test:rules 683)。本番へ反映: firebase deploy --only firestore(rules・indexes。「ローカルにない index が1つある」の警告は既知。削除しない)→ --only functions(14関数すべて Successful update)。health は 200
+      ※2026-12-23: 版の更新は review PASS(f281b8d)。提出用の作業ツリー /Users/jime0083/gokaku-release-1.0.3(f281b8d、npm ci)で本番の prebuild。syuchyuchyu・1.0.3(4)・暗号化 false・scene 対応・Run は Release・StoreKit なし。残り: ユーザーの実機の確認(9-X2 を含む)、Xcode 26.5 でアーカイブ・提出
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
   [x] 9-4a 調査: 今の依存の監査と、更新候補の一覧(2026-12-23 ユーザー指示で 9-3E と並べて進める)  【調査・検証】
       内容: root・functions で npm audit を流し(dev 込み・dev 除外)、P-161 のときからの変化をまとめる。残りの警告ごとに、アプリの本番(iOS の JS・Functions)に入るか・開発用だけか、直せる版(親の要求の範囲内の互換の更新か、major か)を調べ、1系統ずつの小タスクの案にする。依存・lock・node_modules は変えない(E2E が同時に動いているため)
