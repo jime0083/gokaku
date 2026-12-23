@@ -1926,6 +1926,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
   [ ] 9-4f root: @typescript-eslint/* 8.71.1→8.77.0(開発だけ)
   [ ] 9-4g functions: @google-cloud/firestore 9.3.1→9.4.1(google-gax 6 系に変わる。検証を厚く)  【セキュリティ確認】
   [ ] 9-4h root: firebase-tools 15.32.1→15.40.0(開発だけ。Emulator の回帰を確かめる)
+      ※2026-12-24(9-4e〜9-4h): 同じ worktree のブランチに fefdd2c・531581a・53cb199・7b31c14。review PASS(lock の差分は対象と専用の下位だけ、package.json は変えていない。npm ci・jest 2767・typecheck・lint・functions の build、Emulator の test:functions 2005・test:rules 683 も緑。9-4b〜9-4d の Emulator のテストもこれで済んだ)。functions の監査 11→4件。9-4g の security は確認中。本体への取り込みは 1.0.3 の提出の後
       (各タスクの共通の完了条件: 対象だけが変わること(lock の差分)・監査で対象の警告が消えること・npm test・test:functions・test:rules・typecheck・lint が緑。詳しくは docs/dependency-audit-20261223.md の小タスク案)
 
 =====================================
