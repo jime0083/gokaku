@@ -329,4 +329,35 @@ describe('ロック画面(Swift)の未送信の停止を足す(10-2b・10-2c。p
       { id: 'lock-5', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [confirmAt1, confirmAt2] },
     ]);
   });
+
+  it('目標を切り替えた後にSwift側へ残っていた古いgoalId宛ての開始・停止は、今の目標の積み上げに' +
+    '組み立てて足さない(10-2c差し戻し。サーバー・端末のどちらにも記録がない場合)', async () => {
+    serverSessionDocs = [];
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'old-goal-session', goalId: 'old-goal', action: 'start', clientTimeMs: startAt, idempotencyKey: 'old-start', checkEnabled: true },
+      { sessionId: 'old-goal-session', goalId: 'old-goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'old-stop' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([]);
+  });
+
+  it('古いgoalId宛ての停止操作は、sessionIdが一致してもstopAt=nullの既存セッションを埋めない' +
+    '(10-2c差し戻し。goalIdが違う操作を取り違えない)', async () => {
+    serverSessionDocs = [
+      { id: 'lock-mismatch', data: { goalId: 'goal', startAt, stopAt: null, checkEnabled: false, confirmations: [] } },
+    ];
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-mismatch', goalId: 'old-goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'lk-stop-mismatch' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'lock-mismatch', goalId: 'goal', startAt, stopAt: null, checkEnabled: false, confirmations: [] },
+    ]);
+  });
 });

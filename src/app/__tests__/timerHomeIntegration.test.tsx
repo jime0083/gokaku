@@ -308,4 +308,36 @@ describe('3-E2E-6b: ログイン済みの起動 → ホーム → タイマー�
     await waitFor(() =>
       expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間5分'));
   });
+
+  it('目標を切り替えた後にSwift側へ残っていた古いgoalId宛ての未送信操作は、今の目標の積み上げに' +
+    '混ざらない(10-2c差し戻し)', async () => {
+    const NEW_GOAL_ID = 'goal-after-switch';
+    userDoc = { activeGoalId: NEW_GOAL_ID };
+    const newGoalDoc = { type: 'exam', startDate: '2026-11-01', examDate: '2099-01-01', targetHours: 10 };
+    mockFsGetDoc.mockImplementation(async (ref: string) => {
+      if (ref === `users/${UID}`) return { exists: () => true, data: () => userDoc };
+      if (ref === `users/${UID}/goals/${NEW_GOAL_ID}`) return { exists: () => true, data: () => newGoalDoc };
+      return { exists: () => false, data: () => undefined };
+    });
+
+    // 切り替え前(旧目標 GOAL_ID)にロック画面だけで開始・停止した、まだ届いていない計測
+    const lockStopAt = Date.now();
+    const lockStartAt = lockStopAt - 5 * 60_000; // 5分
+    jest.mocked(StudySync.getPendingStudyEvents).mockReturnValue([
+      {
+        sessionId: 'old-goal-lock-session', goalId: GOAL_ID, action: 'start',
+        clientTimeMs: lockStartAt, idempotencyKey: 'old-goal-lock-start-key', checkEnabled: true,
+      },
+      {
+        sessionId: 'old-goal-lock-session', goalId: GOAL_ID, action: 'stop',
+        clientTimeMs: lockStopAt, idempotencyKey: 'old-goal-lock-stop-key',
+      },
+    ]);
+
+    const { result } = await renderApp('/');
+    await waitFor(() => expect(result.getPathname()).toBe('/home'));
+    await waitFor(() => screen.getByTestId('home-screen'));
+    // 旧目標(GOAL_ID)宛ての未送信計測は、今の目標(NEW_GOAL_ID)の積み上げに混ざらない
+    expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間0分');
+  });
 });

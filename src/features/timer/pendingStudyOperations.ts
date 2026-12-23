@@ -30,6 +30,14 @@ export type PendingStudyOperation = {
   clientTimeMs: number;
   idempotencyKey: string;
   /**
+   * 操作の時点の goalId(10-2c 差し戻し)。Swift 側(StudySyncQueue)の操作は、その操作を積んだ時点の
+   * goalId を常に持つためそのまま入る。JS 側(studyEventQueue.ts の PendingStudyEvent)は goalId を
+   * 持たない形のため常に undefined になる(6-3a は送信待ちの列が空になってから目標を切り替えるため、
+   * JS 側は今の目標の操作しか残らない。ロック画面側は App Group に溜めるだけなので、目標を切り替えた
+   * 後も古い goalId 宛ての操作が残り得る。docs/design/10-2-pending-queue.md 5章)
+   */
+  goalId?: string;
+  /**
    * action が 'start' のときだけ値を持つ(10-2c。ホームの積み上げ(homeDataRepository.ts)が、
    * サーバー・端末のどちらにも記録がないロック画面発の計測を、この一覧の 'start'/'stop'/'confirm' から
    * 組み立て直すために使う)
@@ -55,6 +63,13 @@ function getStudySync(): StudySyncPendingEventsBridge | null {
   }
 }
 
+/** Swift 側の形(goalId を持つ)かどうかを判定する(10-2c 差し戻し) */
+function hasGoalId(
+  event: PendingStudyEvent | PendingNativeStudyEvent,
+): event is PendingNativeStudyEvent {
+  return 'goalId' in event;
+}
+
 function toOperation(
   source: PendingStudyOperationSource,
   event: PendingStudyEvent | PendingNativeStudyEvent,
@@ -65,6 +80,8 @@ function toOperation(
     action: event.action,
     clientTimeMs: event.clientTimeMs,
     idempotencyKey: event.idempotencyKey,
+    // JS 側の形(PendingStudyEvent)は goalId を持たないため、フィールド自体を付けない(10-2c 差し戻し)
+    ...(hasGoalId(event) ? { goalId: event.goalId } : {}),
     // 'start' 以外は checkEnabled を持たない(JS・Swift どちらの形も同じ)ため、フィールド自体を
     // 付けない(既存テストの toEqual が checkEnabled なしの形と完全一致することを壊さないため)
     ...(event.action === 'start' ? { checkEnabled: event.checkEnabled } : {}),

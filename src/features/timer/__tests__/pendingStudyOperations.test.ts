@@ -57,7 +57,7 @@ describe('pendingStudyOperations(10-2b)', () => {
     const result = await loadPendingStudyOperations(UID);
 
     expect(result).toEqual([
-      { source: 'lockscreen', sessionId: 'lock-1', action: 'stop', clientTimeMs: 3000, idempotencyKey: 'key-c' },
+      { source: 'lockscreen', sessionId: 'lock-1', goalId: 'goal-1', action: 'stop', clientTimeMs: 3000, idempotencyKey: 'key-c' },
     ]);
   });
 
@@ -72,7 +72,7 @@ describe('pendingStudyOperations(10-2b)', () => {
     const result = await loadPendingStudyOperations(UID);
 
     expect(result).toEqual([
-      { source: 'lockscreen', sessionId: 'lock-1', action: 'stop', clientTimeMs: 1000, idempotencyKey: 'key-lock' },
+      { source: 'lockscreen', sessionId: 'lock-1', goalId: 'goal-1', action: 'stop', clientTimeMs: 1000, idempotencyKey: 'key-lock' },
       { source: 'app', sessionId: 'app-1', action: 'stop', clientTimeMs: 5000, idempotencyKey: 'key-app' },
     ]);
   });
@@ -120,7 +120,7 @@ describe('pendingStudyOperations(10-2b)', () => {
 
     expect(result).toEqual([
       { source: 'app', sessionId: 'app-start', action: 'start', clientTimeMs: 1000, idempotencyKey: 'key-app-start', checkEnabled: true },
-      { source: 'lockscreen', sessionId: 'lock-start', action: 'start', clientTimeMs: 2000, idempotencyKey: 'key-lock-start', checkEnabled: false },
+      { source: 'lockscreen', sessionId: 'lock-start', goalId: 'goal-1', action: 'start', clientTimeMs: 2000, idempotencyKey: 'key-lock-start', checkEnabled: false },
     ]);
   });
 

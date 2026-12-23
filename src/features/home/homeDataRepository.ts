@@ -31,9 +31,13 @@
  *    組み立てに必要な「開始」操作が見つからない場合は、データを失わない側に倒して何もしない
  *    (lockscreenSync.ts の reconcileWithLockscreen と同じ考え方)
  * goal の切り替えは送信待ちの列が空になってから行う(6-3a。JS 側の送信待ちだけを見る。2026-12-23
- * ユーザー決定で変更しない)ため、この一覧に入っている sessionId は必ず今の目標(activeGoalId)の
- * 計測になる。計測中(まだ止めていない)のセッションは対象にしない(今までどおりサーバーに
- * 同期されてから表示する)
+ * ユーザー決定で変更しない)ため、JS 側(mergePendingLocalSessions)の sessionId は必ず今の目標
+ * (activeGoalId)の計測になる。一方 Swift 側(App Group の StudySyncQueue)は目標の切り替えと
+ * 無関係に溜まるため、目標を切り替えた後も古い goalId 宛ての操作が残り得る(docs/design/
+ * 10-2-pending-queue.md 5章。2026-12-23 ユーザー決定でこの残り方自体は受け入れる)。このため
+ * mergePendingLockscreenStops は、操作(PendingStudyOperation.goalId。10-2c 差し戻し)が今の目標
+ * (activeGoalId)宛てのものだけを対象にし、古い goalId 宛ての操作はホームの積み上げに混ぜない。
+ * 計測中(まだ止めていない)のセッションは対象にしない(今までどおりサーバーに同期されてから表示する)
  *
  * @react-native-firebase/* は src/config/firebase.ts と同じ理由で、実際に呼び出す関数の中でだけ
  * require する(型だけ import type で取る)
@@ -196,16 +200,20 @@ function mergePendingLocalSessions(
  * ロック画面(Swift)だけで開始・停止した計測(端末の記録 storage.ts には一度も残らない)を足す
  * (10-2c。problem P-215)。mergePendingLocalSessions のあとに呼ぶ想定。
  *
- * Swift 側の送信待ち(pendingOperations のうち source: 'lockscreen')に「停止」がある sessionId ごとに:
+ * Swift 側の送信待ち(pendingOperations のうち source: 'lockscreen')のうち、**goalId が今の目標
+ * (activeGoalId)と一致するものだけ**を対象にする(10-2c 差し戻し)。6-3a で目標を切り替えた後も
+ * App Group の StudySyncQueue には古い goalId 宛ての操作が残り得るため(上の import 直下の説明・
+ * docs/design/10-2-pending-queue.md 5章)、goalId が無い・今の目標と違う操作は組み立てにも
+ * stopAt の穴埋めにも使わない(何もしない)。一致する「停止」がある sessionId ごとに:
  * - すでに sessions(mergePendingLocalSessions 適用後。サーバー由来・端末由来のどちらも含む)に
  *   同じ sessionId があり、stopAt が入っている場合は触らない(すでに届いている・別経路で解決済み。
- *   二重に数えない)
+ *   二重に数えない)。既存セッションの goalId が今の目標と違う場合も触らない(他の目標の記録)
  * - 同じ sessionId が sessions にあり、stopAt が null の場合(「開始」はサーバーに届いたが「停止」は
  *   まだロック画面の送信待ちに残っている)は、その stopAt だけを送信待ちの時刻で置き換える
  * - sessions のどこにも無い場合(「開始」もサーバーに届いていない=完全にロック画面だけで完結した
- *   計測)は、同じ sessionId の「開始」(source: 'lockscreen')操作から startAt・checkEnabled を、
- *   「確認」(source: 'lockscreen')操作から confirmations を組み立てて新規に足す。
- *   「開始」操作が見つからない場合は組み立てられないため何もしない
+ *   計測)は、同じ sessionId の goalId が一致する「開始」(source: 'lockscreen')操作から
+ *   startAt・checkEnabled を、「確認」(source: 'lockscreen')操作から confirmations を組み立てて
+ *   新規に足す。goalId が一致する「開始」操作が見つからない場合は組み立てられないため何もしない
  *   (データを失わない側に倒す。lockscreenSync.ts の reconcileWithLockscreen と同じ考え方)
  */
 function mergePendingLockscreenStops(
@@ -213,7 +221,11 @@ function mergePendingLockscreenStops(
   pendingOperations: readonly PendingStudyOperation[],
   activeGoalId: string,
 ): readonly JudgementSession[] {
-  const lockscreenOps = pendingOperations.filter((operation) => operation.source === 'lockscreen');
+  // 今の目標(activeGoalId)宛ての操作だけを対象にする。古い goalId 宛て・goalId が無い操作は
+  // ここでは一切使わない(10-2c 差し戻し)
+  const lockscreenOps = pendingOperations.filter(
+    (operation) => operation.source === 'lockscreen' && operation.goalId === activeGoalId,
+  );
   const stopSessionIds = [
     ...new Set(
       lockscreenOps
@@ -236,8 +248,8 @@ function mergePendingLockscreenStops(
   for (const sessionId of stopSessionIds) {
     const existing = result.find((session) => session.id === sessionId);
     if (existing) {
-      if (existing.stopAt !== null) {
-        continue; // すでに停止済みとして記録済み(二重に数えない)
+      if (existing.stopAt !== null || existing.goalId !== activeGoalId) {
+        continue; // すでに停止済み、または他の目標の記録(二重に数えない・混ぜない)
       }
       const stopAt = latestStopAt(sessionId);
       result = result.map((session) => (session.id === sessionId ? { ...session, stopAt } : session));
@@ -247,7 +259,7 @@ function mergePendingLockscreenStops(
       (operation) => operation.sessionId === sessionId && operation.action === 'start',
     );
     if (!startOperation) {
-      continue; // 開始が分からない間は組み立てない(データを失わない側に倒す)
+      continue; // goalId が一致する開始が分からない間は組み立てない(データを失わない側に倒す)
     }
     const confirmations = lockscreenOps
       .filter((operation) => operation.sessionId === sessionId && operation.action === 'confirm')
