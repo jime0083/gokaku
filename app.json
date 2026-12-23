@@ -39,7 +39,8 @@
         {
           "ios": {
             "deploymentTarget": "17.0",
-            "useFrameworks": "dynamic"
+            "useFrameworks": "dynamic",
+            "enableSceneSupport": true
           }
         }
       ],

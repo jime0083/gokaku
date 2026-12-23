@@ -3433,3 +3433,10 @@
 - 発生: 9-3f のレビューで指摘。9-3e で下書き(restWeekdays)と保存(restSchedule)を足し、9-3f で登録の画面を作ったが、mokuhyo.txt 1章の入力項目の表に行がなかった(3章の D の計算は 9-3d で更新済み)
 - 原因: 9-3e・9-3f の作業の内容に「mokuhyo.txt 1章の表を更新する」を書いていなかった。担当は 3章(計算)だけを見ていた
 - 対応: メインが mokuhyo.txt 1章に「休みの曜日」の行を足した(範囲・初期値・効く日・実装状況)。9-3g が終わったら実装状況を更新する
+
+## P-235: 9-X1 の worktree が残っていて、npm run lint が182件のエラーで失敗する
+- 記録日: 2026-12-23
+- 状態: 解決済み(2026-12-23。worktree を消した)。再発を防ぐ設定は 9-X1b で入れる
+- 発生: 9-X1 の取り込みのレビューで、本体の `npm run lint` が .claude/worktrees/agent-a67b8653948ebabbb/scripts/wait-for-ports.test.js の no-undef で失敗した
+- 原因: 調査用の worktree が .claude/worktrees/ の下に残っており、eslint.config.js の ignores にも .gitignore にも .claude/worktrees が入っていない。これまでは担当に `--ignore-pattern '.claude/worktrees/**'` を付けさせて避けていた
+- 対応: worktree の変更(app.json の1行)は本体に取り込み済みなので、worktree とそのブランチを消した。eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す作業は 9-X1b に入れる

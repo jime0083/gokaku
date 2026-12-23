@@ -1805,8 +1805,9 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) 切り分けの結果 (2) 原因(コード・ログの根拠つき) (3) 直し方の案
       ※完了(2026-12-23): 4回(iOS 26.5 で1回・27.3 で3回)とも成功し、再現しなかった。有力な候補は2つ(P-232 の A・B)。1回目の担当が利用上限で止まったため、2回目の担当がやり直した
       ※2026-12-23 ユーザー決定: Xcode 27 対応(scene 対応)は 1.0.3 に一緒に入れる。提出前に 9-X1b・9-X2(iOS 27 の実機)を済ませる。worktree の app.json の変更(enableSceneSupport: true)は、9-3f が終わってから本体に入れる(9-3f の担当が ios/ を作り直している最中のため)
+      ※2026-12-23 本体へ取り込み: app.json に enableSceneSupport: true(1行)。prebuild の差分は想定どおりで、ほかの plugins の出力も保たれた。Xcode 26.5・27.3 の両方でビルドが通った。URL の受け取り・Firebase は ExpoAppSceneDelegate から AppDelegate へ転送されて保たれる(review PASS)。worktree は消した(P-235)。iOS 27 の通しの確認は 9-X1b、実機は 9-X2
   [ ] 9-X1b Maestro の dev_state・登録のフローを iOS 27 に合わせる(P-232 の A・B)。9-3f・9-3E の後  【普通】
-      内容: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn を入れる(4つのフロー)。launch_to_home の待ち時間を 20秒→40秒にする
+      内容: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn を入れる(4つのフロー)。launch_to_home の待ち時間を 20秒→40秒にする。eslint.config.js の ignores と .gitignore に .claude/worktrees/ を足す(P-235)
       完了条件: (1) iOS 27.3 のシミュレータで dev:state home が続けて3回成功(scene 対応のビルド) (2) 今の機種(iOS 18)でも dev:state と E2E の登録のフローが通る
   [ ] 9-X2 ユーザーの iOS 27 の実機の確認(Apple・Google のログイン、X 連携、課金、通知、ライブアクティビティとロック画面の停止(アプリを終了させてから止めた場合も)、ControlWidget、起動時の再送)
 
