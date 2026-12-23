@@ -1864,6 +1864,13 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
         - ペースの確認(pace.tsx): calculatePace に restSchedule(登録する開始日から draft.restWeekdays)を渡し、D を休みを除いた日数にする。D=0(no_study_days)のときは「勉強する曜日がありません。判定・X への投稿は行われません。」と出し、登録は今どおりできる
       完了条件: (1) renderRouter の画面テスト(本物のつなぎ方): daily-time → rest-days → pace の進み・戻る、選んだ値が pace と登録(書かれる restSchedule)まで届く、再開 (2) 置き換えでも同じ画面を通り、初めは休みなし (3) pace の D と no_study_days の文 (4) iPhone SE のシミュレータのスクショ(rest-days と pace) (5) npm test・test:tz・typecheck・lint
   [ ] 9-3g 目標数値の変更の曜日の選択(9-3e の後。9-3f と並べてよい)
+      内容(2026-12-23 メインが具体化。requirements 615・626): 設定の「目標数値の変更」(GoalEditPopup)の数値の入力の下に、見出し「休みの曜日」と、9-3f の RestWeekdayPicker(7つの丸いボタン)を置く
+        - 開いたときは、明日からの値(9-3e の createGoalEditDraft の restWeekdays)を選んだ状態にする
+        - 開いたときの値から曜日を変えたときだけ、ボタンの下に「休みの曜日は明日から反映されます」と出す。元の値に戻したら消す
+        - 保存は 9-3e の buildGoalEditPatch・updateGoalNumbers を使う(曜日が変わらなければ restSchedule を書かない)。上限(500件)を超えたときは、今の保存エラーと同じ所にエラーを出す
+        - 9-3e の申し送り: 目標の restSchedule が不正な値でもポップアップが落ちないようにする(休みなしとして開き、曜日を変えたときは保存できないエラーを出す)
+        - iPhone SE で、キーボードを出したときも含めてスクロールで全部の欄に届く
+      完了条件: (1) 画面テスト(設定タブからの本物のつなぎ方): 明日からの値で開く・曜日を変えると文が出る/戻すと消える・保存で書く値・変えなければ書かない (2) 不正な restSchedule で落ちない (3) 保存したあとに通知の予約し直し(今の動き)が保たれる (4) iPhone SE のシミュレータのスクショ(曜日を変えて文が出た状態) (5) npm test・test:tz・typecheck・lint
   [x] 9-3h 通知(JS)と先週のまとめのつなぎ(9-3d の後)
       内容(2026-12-23 メインが具体化): 目標の文書の restSchedule を読み、9-3d の shared の関数に渡す。
         - 通知: achievementNotificationDataRepository で goal の restSchedule を読む。形が不正な場合は今の『不正なデータ』と同じ扱い
