@@ -269,4 +269,43 @@ describe('3-E2E-6b: ログイン済みの起動 → ホーム → タイマー�
     await waitFor(() =>
       expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間1分'));
   });
+
+  it('アプリを開かずロック画面(Swift)だけで開始・停止した未送信の計測もホームの積み上げに入り、' +
+    '送られた後は二重にならない(10-2b・10-2c・problem P-215)', async () => {
+    // アプリを一切開かないままロック画面の操作だけで完結した計測(サーバー・JSの送信待ちどちらにも無い)を、
+    // Swift の送信待ち(StudySyncQueue。10-2b の getPendingStudyEvents)に見立てる
+    const lockStopAt = Date.now();
+    const lockStartAt = lockStopAt - 5 * 60_000; // 5分
+    jest.mocked(StudySync.getPendingStudyEvents).mockReturnValue([
+      {
+        sessionId: 'lockscreen-only-session', goalId: GOAL_ID, action: 'start',
+        clientTimeMs: lockStartAt, idempotencyKey: 'lock-start-key', checkEnabled: true,
+      },
+      {
+        sessionId: 'lockscreen-only-session', goalId: GOAL_ID, action: 'stop',
+        clientTimeMs: lockStopAt, idempotencyKey: 'lock-stop-key',
+      },
+    ]);
+
+    const { result } = await renderApp('/');
+    await waitFor(() => expect(result.getPathname()).toBe('/home'));
+    await waitFor(() => screen.getByTestId('home-screen'));
+    await waitFor(() =>
+      expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間5分'));
+
+    // 送信が完了した状況(Swift の送信待ちは空になり、サーバーの sessions に記録が残る)を作る
+    jest.mocked(StudySync.getPendingStudyEvents).mockReturnValue([]);
+    serverSessionDocs = [
+      {
+        id: 'lockscreen-only-session',
+        data: { goalId: GOAL_ID, startAt: lockStartAt, stopAt: lockStopAt, checkEnabled: true, confirmations: [] },
+      },
+    ];
+
+    // もう一度ホームを開いても、同じ5分のまま(届いた後は二重に足さない)
+    await fireEvent.press(screen.getByText('タイマー'));
+    await fireEvent.press(screen.getByText('ホーム'));
+    await waitFor(() =>
+      expect(screen.getByTestId('home-accumulated-text').props.children).toBe('0時間5分'));
+  });
 });

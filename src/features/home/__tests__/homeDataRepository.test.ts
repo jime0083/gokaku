@@ -8,7 +8,13 @@ const mockGetUid = jest.fn();
 const mockGetDoc = jest.fn();
 const mockGetDocs = jest.fn();
 const mockDoc = jest.fn((_db: unknown, ...path: string[]) => path.join('/'));
+// ロック画面(Swift)の送信待ち(10-2c。problem P-215)。既定は空(JSだけの既存テストに影響しない)
+const mockGetPendingStudyEvents = jest.fn(() => [] as unknown[]);
 
+jest.mock('../../../../modules/study-sync/src/StudySyncModule', () => ({
+  __esModule: true,
+  default: { getPendingStudyEvents: mockGetPendingStudyEvents },
+}));
 jest.mock('@/config/firebase', () => ({ getCurrentUid: mockGetUid }));
 jest.mock('@react-native-firebase/app', () => ({ getApp: jest.fn(() => ({})) }));
 jest.mock('@react-native-firebase/firestore', () => ({
@@ -37,6 +43,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   user = { activeGoalId: 'goal' };
   serverSessionDocs = [];
+  mockGetPendingStudyEvents.mockReturnValue([]);
   mockGetUid.mockReturnValue('owner');
   mockGetDoc.mockImplementation(async (ref: string) => ({
     exists: () => true,
@@ -233,5 +240,93 @@ describe('端末の送信前の計測を足す(8-6f-3・problem P-214)', () => {
     expect(result.status).toBe('ok');
     if (result.status !== 'ok') throw new Error('Expected home data');
     expect(result.data.sessions).toEqual([]);
+  });
+});
+
+describe('ロック画面(Swift)の未送信の停止を足す(10-2b・10-2c。problem P-215)', () => {
+  const startAt = 1_700_000_000_000;
+  const stopAt = startAt + 10 * 60 * 1000; // 10分
+
+  it('アプリを開かずロック画面だけで開始・停止した計測(サーバー・端末のどちらにも記録がない)は、' +
+    'Swift側の送信待ちの開始・停止から組み立てて足す', async () => {
+    serverSessionDocs = [];
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-1', goalId: 'goal', action: 'start', clientTimeMs: startAt, idempotencyKey: 'lk-start', checkEnabled: true },
+      { sessionId: 'lock-1', goalId: 'goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'lk-stop' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'lock-1', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] },
+    ]);
+  });
+
+  it('アプリ内で開始しサーバーに届いた(stopAt=null)計測を、ロック画面で止めて送信が残っている間は' +
+    'stopAtだけを置き換える(JS側の送信待ちの列には入らない)', async () => {
+    serverSessionDocs = [
+      { id: 'lock-2', data: { goalId: 'goal', startAt, stopAt: null, checkEnabled: false, confirmations: [] } },
+    ];
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-2', goalId: 'goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'lk-stop-2' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'lock-2', goalId: 'goal', startAt, stopAt, checkEnabled: false, confirmations: [] },
+    ]);
+  });
+
+  it('サーバーにすでに停止済みとして記録されていれば、送信待ちが残って見えても二重に足さない' +
+    '(送られた後の二重防止)', async () => {
+    serverSessionDocs = [
+      { id: 'lock-3', data: { goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] } },
+    ];
+    // サーバーには届いた後だが、端末側のキュー書き戻し前の一瞬などでまだ残って見えているケースを模す
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-3', goalId: 'goal', action: 'stop', clientTimeMs: stopAt - 1000, idempotencyKey: 'lk-stop-3' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'lock-3', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [] },
+    ]);
+  });
+
+  it('同じsessionIdの「開始」操作が見つからない(想定外)場合は組み立てず、何も足さない' +
+    '(データを失わない側に倒す)', async () => {
+    serverSessionDocs = [];
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-unknown', goalId: 'goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'lk-stop-4' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([]);
+  });
+
+  it('ロック画面発の「確認」操作も、組み立てる計測のconfirmationsに古い順で足す', async () => {
+    serverSessionDocs = [];
+    const confirmAt1 = startAt + 2 * 60 * 1000;
+    const confirmAt2 = startAt + 4 * 60 * 1000;
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-5', goalId: 'goal', action: 'confirm', clientTimeMs: confirmAt2, idempotencyKey: 'lk-c2' },
+      { sessionId: 'lock-5', goalId: 'goal', action: 'start', clientTimeMs: startAt, idempotencyKey: 'lk-start-5', checkEnabled: true },
+      { sessionId: 'lock-5', goalId: 'goal', action: 'confirm', clientTimeMs: confirmAt1, idempotencyKey: 'lk-c1' },
+      { sessionId: 'lock-5', goalId: 'goal', action: 'stop', clientTimeMs: stopAt, idempotencyKey: 'lk-stop-5' },
+    ]);
+
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.sessions).toEqual([
+      { id: 'lock-5', goalId: 'goal', startAt, stopAt, checkEnabled: true, confirmations: [confirmAt1, confirmAt2] },
+    ]);
   });
 });

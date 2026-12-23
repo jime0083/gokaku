@@ -43,7 +43,7 @@ describe('pendingStudyOperations(10-2b)', () => {
     const result = await loadPendingStudyOperations(UID);
 
     expect(result).toEqual([
-      { source: 'app', sessionId: 's2', action: 'start', clientTimeMs: 1000, idempotencyKey: 'key-a' },
+      { source: 'app', sessionId: 's2', action: 'start', clientTimeMs: 1000, idempotencyKey: 'key-a', checkEnabled: true },
       { source: 'app', sessionId: 's1', action: 'stop', clientTimeMs: 2000, idempotencyKey: 'key-b' },
     ]);
     expect(mockGetPendingStudyEvents).toHaveBeenCalledWith(UID);
@@ -104,6 +104,23 @@ describe('pendingStudyOperations(10-2b)', () => {
 
     expect(result).toEqual([
       { source: 'app', sessionId: 'app-only', action: 'stop', clientTimeMs: 1000, idempotencyKey: 'key-app-only' },
+    ]);
+  });
+
+  it('start 操作は checkEnabled を source を問わず引き継ぐ(10-2c がホームの積み上げで使う)', async () => {
+    await appendStudyEvent(
+      { sessionId: 'app-start', action: 'start', clientTimeMs: 1000, idempotencyKey: 'key-app-start', checkEnabled: true },
+      UID,
+    );
+    mockGetPendingStudyEvents.mockReturnValue([
+      { sessionId: 'lock-start', goalId: 'goal-1', action: 'start', clientTimeMs: 2000, idempotencyKey: 'key-lock-start', checkEnabled: false },
+    ]);
+
+    const result = await loadPendingStudyOperations(UID);
+
+    expect(result).toEqual([
+      { source: 'app', sessionId: 'app-start', action: 'start', clientTimeMs: 1000, idempotencyKey: 'key-app-start', checkEnabled: true },
+      { source: 'lockscreen', sessionId: 'lock-start', action: 'start', clientTimeMs: 2000, idempotencyKey: 'key-lock-start', checkEnabled: false },
     ]);
   });
 

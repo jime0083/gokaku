@@ -29,6 +29,12 @@ export type PendingStudyOperation = {
   /** 端末時刻(epoch ミリ秒) */
   clientTimeMs: number;
   idempotencyKey: string;
+  /**
+   * action が 'start' のときだけ値を持つ(10-2c。ホームの積み上げ(homeDataRepository.ts)が、
+   * サーバー・端末のどちらにも記録がないロック画面発の計測を、この一覧の 'start'/'stop'/'confirm' から
+   * 組み立て直すために使う)
+   */
+  checkEnabled?: boolean;
 };
 
 type StudySyncPendingEventsBridge = {
@@ -51,7 +57,7 @@ function getStudySync(): StudySyncPendingEventsBridge | null {
 
 function toOperation(
   source: PendingStudyOperationSource,
-  event: Pick<PendingStudyEvent | PendingNativeStudyEvent, 'sessionId' | 'action' | 'clientTimeMs' | 'idempotencyKey'>,
+  event: PendingStudyEvent | PendingNativeStudyEvent,
 ): PendingStudyOperation {
   return {
     source,
@@ -59,6 +65,9 @@ function toOperation(
     action: event.action,
     clientTimeMs: event.clientTimeMs,
     idempotencyKey: event.idempotencyKey,
+    // 'start' 以外は checkEnabled を持たない(JS・Swift どちらの形も同じ)ため、フィールド自体を
+    // 付けない(既存テストの toEqual が checkEnabled なしの形と完全一致することを壊さないため)
+    ...(event.action === 'start' ? { checkEnabled: event.checkEnabled } : {}),
   };
 }
 
