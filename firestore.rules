@@ -79,6 +79,83 @@ service cloud.firestore {
       return jstNow.year() * 10000 + jstNow.month() * 100 + jstNow.day();
     }
 
+    // request.time(UTC)を日本時間の「明日」の日付キーの比較用整数値にする
+    // (9-3: 休みの曜日の変更は翌日から効く。shared/restDays.ts の addDays(today, 1) と同じ日付)
+    function jstTomorrowValue() {
+      let jstTomorrow = request.time + duration.value(9, 'h') + duration.value(24, 'h');
+      return jstTomorrow.year() * 10000 + jstTomorrow.month() * 100 + jstTomorrow.day();
+    }
+
+    // 休みの曜日(0=日〜6=土)。shared/restDays.ts の isWeekday と同じ検査
+    function isValidWeekday(value) {
+      return value is int && value >= 0 && value <= 6;
+    }
+
+    // weekdays の検査: 0〜6 の整数・重なりなし・昇順・0〜7個(shared/restDays.ts の isValidWeekdays と同じ検査)。
+    // ルール言語にはループがないため、最大個数(7)ぶんだけ固定で隣接要素を比較する
+    function isValidWeekdaysList(value) {
+      return value is list && value.size() <= 7
+        && (value.size() < 1 || isValidWeekday(value[0]))
+        && (value.size() < 2 || (isValidWeekday(value[1]) && value[1] > value[0]))
+        && (value.size() < 3 || (isValidWeekday(value[2]) && value[2] > value[1]))
+        && (value.size() < 4 || (isValidWeekday(value[3]) && value[3] > value[2]))
+        && (value.size() < 5 || (isValidWeekday(value[4]) && value[4] > value[3]))
+        && (value.size() < 6 || (isValidWeekday(value[5]) && value[5] > value[4]))
+        && (value.size() < 7 || (isValidWeekday(value[6]) && value[6] > value[5]));
+    }
+
+    // restSchedule の配列長の上限。shared/restDays.ts の REST_SCHEDULE_MAX_ENTRIES(9-3a で決定・security確認済み)と同じ値
+    function restScheduleMaxEntries() {
+      return 500;
+    }
+
+    // before(length 分)と after(length 分)の先頭が一致するか。length が 0 のときは
+    // 比較対象がないため常に true(Emulator で確認: list[0:0] の空スライスはインデックス範囲外エラーになるため
+    // length 0 はスライスを使わずに判定する。2026-12-23 9-3c の技術検証)
+    function sameRestSchedulePrefix(before, after, length) {
+      return length == 0 || before[0:length] == after[0:length];
+    }
+
+    // 新規作成時の restSchedule: フィールドがない・空配列・開始日からの1件、のいずれかのみ許す
+    // (9-3-0 の決定: 登録のときの休みは開始日から効く。9-3e で実際に書き込む値の検査)
+    function isValidCreationRestSchedule(data) {
+      return !('restSchedule' in data)
+        || data.restSchedule == []
+        || (data.restSchedule is list
+          && data.restSchedule.size() == 1
+          && data.restSchedule[0].keys().hasOnly(['from', 'weekdays'])
+          && data.restSchedule[0].from == data.startDate
+          && isValidWeekdaysList(data.restSchedule[0].weekdays));
+    }
+
+    // 目標数値の変更での restSchedule の変更: 末尾に { from: 明日, weekdays } を1件足すか、
+    // 最後の記録の from がすでに明日ならその1件を置き換える。それ以外(過去の記録の書き換え・削除・
+    // from が過去/今日・範囲外の weekdays・上限超え)は拒否する(9-3-0 の決定)
+    function isValidRestScheduleUpdate(before, after) {
+      let beforeSchedule = before.get('restSchedule', []);
+      let afterSchedule = after.get('restSchedule', []);
+      return beforeSchedule == afterSchedule
+        || isValidRestScheduleAppendOrReplace(beforeSchedule, afterSchedule);
+    }
+
+    function isValidRestScheduleAppendOrReplace(beforeSchedule, afterSchedule) {
+      return afterSchedule is list
+        && afterSchedule.size() >= 1 && afterSchedule.size() <= restScheduleMaxEntries()
+        && afterSchedule[afterSchedule.size() - 1].keys().hasOnly(['from', 'weekdays'])
+        && isRealDateKey(afterSchedule[afterSchedule.size() - 1].from)
+        && dateKeyValue(afterSchedule[afterSchedule.size() - 1].from) == jstTomorrowValue()
+        && isValidWeekdaysList(afterSchedule[afterSchedule.size() - 1].weekdays)
+        && (
+          (afterSchedule.size() == beforeSchedule.size() + 1
+            && sameRestSchedulePrefix(beforeSchedule, afterSchedule, beforeSchedule.size()))
+          || (beforeSchedule.size() > 0
+            && afterSchedule.size() == beforeSchedule.size()
+            && isRealDateKey(beforeSchedule[beforeSchedule.size() - 1].from)
+            && dateKeyValue(beforeSchedule[beforeSchedule.size() - 1].from) == jstTomorrowValue()
+            && sameRestSchedulePrefix(beforeSchedule, afterSchedule, beforeSchedule.size() - 1))
+        );
+    }
+
     // goals ドキュメントの型に関わらない共通フィールドのチェック(mokuhyo.txt 1, requirements 5)。
     // startDate は書き込み時点の日本時間の今日、examDate は startDate より後の実在する日付であること(problem P-021)
     function isValidGoalCommonFields(data) {
@@ -92,7 +169,8 @@ service cloud.firestore {
         && isValidDailyMinutes(data.goalDailyMinutes)
         && data.goalDailyMinutes >= data.minDailyMinutes
         && 'estimatedHours' in data
-        && 'createdAt' in data;
+        && 'createdAt' in data
+        && isValidCreationRestSchedule(data);
     }
 
     // 受験ルートの goal ドキュメント(requirements 4-2, 5)
@@ -101,7 +179,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'type', 'university', 'targetDeviation', 'currentDeviation', 'subjectCount',
           'estimatedHours', 'targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes',
-          'startDate', 'status', 'createdAt',
+          'startDate', 'status', 'createdAt', 'restSchedule',
         ])
         && isValidFreeText(data.university)
         && isValidEditDeviation(data.targetDeviation)
@@ -117,7 +195,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'type', 'certId', 'certOtherName',
           'estimatedHours', 'targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes',
-          'startDate', 'status', 'createdAt',
+          'startDate', 'status', 'createdAt', 'restSchedule',
         ])
         && data.certId is string && data.certId.size() >= 1
         && data.certOtherName is string && data.certOtherName.size() <= 50
@@ -139,8 +217,8 @@ service cloud.firestore {
       return resource.data.status == 'active'
         && parent.activeGoalId == goalId
         && changed.hasOnly(resource.data.type == 'exam'
-          ? ['targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes', 'targetDeviation', 'currentDeviation', 'subjectCount']
-          : ['targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes'])
+          ? ['targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes', 'targetDeviation', 'currentDeviation', 'subjectCount', 'restSchedule']
+          : ['targetHours', 'examDate', 'minDailyMinutes', 'goalDailyMinutes', 'restSchedule'])
         && after.targetHours is int && after.targetHours >= 1 && after.targetHours <= 20000
         && isRealDateKey(after.examDate) && dateKeyValue(after.examDate) > jstTodayValue()
         && isValidDailyMinutes(after.minDailyMinutes) && isValidDailyMinutes(after.goalDailyMinutes)
@@ -148,6 +226,7 @@ service cloud.firestore {
         && ((resource.data.type == 'cert') || (resource.data.type == 'exam'
           && isValidEditDeviation(after.targetDeviation) && isValidEditDeviation(after.currentDeviation)
           && after.subjectCount is int && after.subjectCount >= 1 && after.subjectCount <= 8))
+        && isValidRestScheduleUpdate(resource.data, after)
         && (hasNoGoalHistoryMetadata(parent)
           || isGoalEditWithParentCounterUpdate(uid, goalId));
     }
@@ -206,13 +285,7 @@ service cloud.firestore {
         && entry.revision is int && entry.revision == revision
         && entry.committedAt == request.time
         && entry.before == null
-        && entry.after == {
-          'goalId': goalId,
-          'startDate': goal.startDate,
-          'examDate': goal.examDate,
-          'minDailyMinutes': goal.minDailyMinutes,
-          'goalDailyMinutes': goal.goalDailyMinutes
-        };
+        && entry.after == goalHistoryProjection(goalId, goal);
     }
 
     // 親userの初回pointer更新専用。legacyも従来の許可フィールドを維持する。
@@ -251,14 +324,24 @@ service cloud.firestore {
     }
 
     // 7-2-D: full payload検査は親counter更新のallowだけで実行する。
+    // restSchedule は目標にその設定があるときだけ含む6項目、ないときは今までどおり5項目(9-3-0 の決定)
     function goalHistoryProjection(goalId, goal) {
-      return {
-        'goalId': goalId,
-        'startDate': goal.startDate,
-        'examDate': goal.examDate,
-        'minDailyMinutes': goal.minDailyMinutes,
-        'goalDailyMinutes': goal.goalDailyMinutes
-      };
+      return goal.keys().hasAny(['restSchedule'])
+        ? {
+          'goalId': goalId,
+          'startDate': goal.startDate,
+          'examDate': goal.examDate,
+          'minDailyMinutes': goal.minDailyMinutes,
+          'goalDailyMinutes': goal.goalDailyMinutes,
+          'restSchedule': goal.restSchedule
+        }
+        : {
+          'goalId': goalId,
+          'startDate': goal.startDate,
+          'examDate': goal.examDate,
+          'minDailyMinutes': goal.minDailyMinutes,
+          'goalDailyMinutes': goal.goalDailyMinutes
+        };
     }
 
     function isValidGoalEditHistory(uid) {
