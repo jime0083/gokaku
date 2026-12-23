@@ -3397,3 +3397,22 @@
 - 発生: 9-2b の担当が、ios/ が本番の設定(APP_ENV=production の prebuild。1.0.1 の提出用)のまま npx expo run:ios でシミュレータ(iPhone SE E153FE33…)に入れ、開発用の画面(dev-weekly-summary-probe)を開いてスクショを撮った。このアプリは本番の Firebase(syuchyuchyu)につながる設定で動いていた。開いたのはログインなしの開発用の画面だけで、サーバーへの書き込みはしていない見込み
 - 原因: 依頼文の「ios/ は本番の設定。開発用に prebuild し直すときは〜」を、担当が「そのまま使ってよい」と読んだ。決まりに「シミュレータには開発用の設定でしか入れない」がなかった
 - 対応: CLAUDE.md に「シミュレータに入れるビルドは、開発用(APP_ENV なし)の prebuild の ios/ で作る。ios/ が本番の設定なら、先に開発用に作り直す」を追加。今入っているシミュレータのアプリは、次に開発用で作り直す
+
+## P-232: scene 対応のビルドを iOS 27.3 シミュレータに入れると、dev:state の home でホームに着かない(9-X1)
+- 記録日: 2026-12-23
+- 状態: 調査中(9-X1a)
+- 発生: 9-X1 の担当が、scene 対応(enableSceneSupport: true)を入れたアプリを Xcode 27.3 でビルドし、iPhone 17(iOS 27.3)で `npm run dev:state -- home` を2回流した。2回とも最後まで成功しなかった
+  - 1回目: 2つ目の openLink(gokaku:///dev-e2e-login)で、OS の「"合格タイマー"で開きますか?」がもう一度出て、登録の流れが止まった。iOS 18.6 で同じビルドを試すと、確認が出るのは1回目だけだった
+  - 2回目: 登録から課金画面までは成功。続く launch_to_home(Firestore に課金済み・X連携済みを書き、アプリを起動し直してホームへ)で home-screen が見えず、直前の「ペース確認」画面のまま止まった
+- 起動して落ちない・ディープリンクで落ちないことは確認済み
+- 原因: 未特定。3つの候補がある: scene 対応による状態の復元(起動し直しても前の画面に戻る)/iOS 27.3 シミュレータでの起動の遅さによる時間切れ/scene 対応とは関係のない dev-state 側の前提のずれ
+
+## P-233: worktree 間で node_modules を共有したまま Xcode 27.3 と 26.5 を行き来すると、片方のビルドが壊れる(9-X1)
+- 記録日: 2026-12-23
+- 状態: 記録・対応の決まりを追加
+- 発生: 9-X1 の worktree は、node_modules を本来のリポジトリへのシンボリックリンクにしていた。Xcode 27.3 でビルドしたあと Xcode 26.5 でビルドすると、`failed to build module 'ExpoModulesJSI'; this SDK is not supported by the compiler` で失敗した
+- 原因: node_modules/expo-modules-jsi/apple/.DerivedData(ExpoModulesJSI 自身のビルドのキャッシュ)は、入力のハッシュだけでキャッシュを使うかを決め、どの Xcode・Swift でビルドしたかを見ない。このため、27.3(Swift 6.4.4)で作ったものを、26.5(Swift 6.3.2)が読もうとして失敗した
+- 対応:
+  - 担当が `node_modules/expo-modules-jsi/apple/scripts/clear-caches.sh` でキャッシュを消し、26.5 向けに作り直した
+  - Xcode 27 の作業は、node_modules を実体で持つ別の作業ツリーで行う(シンボリックリンクで共有しない)
+  - 1.0.2 の提出用の作業ツリー(gokaku-release-1.0.2)は npm ci で自分の node_modules を持つので、影響を受けない
