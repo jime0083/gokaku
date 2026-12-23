@@ -1905,6 +1905,15 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) 監査の結果(件数・P-161 との差) (2) 警告ごとの、本番に入るか・直し方・major かどうかの表 (3) 小タスクの案と優先順位 (4) 依存・lock・node_modules を変えていないこと
       ※2026-12-23 ユーザー決定(B): 1.0.3 は今の依存のまま出す(Functions の反映も今の依存のまま)。部品の更新(9-4a の小タスクの案)は 1.0.3 の提出の後に回す
       ※完了(2026-12-23): review PASS(差し戻し1回: zod の経路を「未特定」としていた → @expo/cli の直接の依存 ^3.25.76 と確かめて直した)。まとめは docs/dependency-audit-20261223.md。root dev除外36件(critical2/high20)、functions 11件(critical2)。新しく critical: cross-spawn・websocket-driver(依存は変えておらず、監査のデータが増えたため)。どこまで更新するかはユーザーに確認中
+      ※2026-12-23 ユーザー決定: 今回は小さな更新(親の要求の範囲内・major でない)だけを行う。大きな更新(major。Expo SDK 58 を含む)は 10-1 が終わった後から少しずつ進める。順番は 1.0.3 の提出 → 9-4b〜9-4h → 10-2 → 1.0.4 として提出
+  [ ] 9-4b functions: fast-xml-parser 5.11.2→5.12.1(lock だけ)。1.0.3 の提出の後  【セキュリティ確認】
+  [ ] 9-4c functions: semver(jsonwebtoken の下)7.8.5→7.8.6(lock だけ)  【セキュリティ確認】
+  [ ] 9-4d functions: websocket-driver 0.7.5→0.8.3(critical。lock だけ)  【セキュリティ確認】
+  [ ] 9-4e root: node-forge 1.4.2→1.4.5(開発だけ)
+  [ ] 9-4f root: @typescript-eslint/* 8.71.1→8.77.0(開発だけ)
+  [ ] 9-4g functions: @google-cloud/firestore 9.3.1→9.4.1(google-gax 6 系に変わる。検証を厚く)  【セキュリティ確認】
+  [ ] 9-4h root: firebase-tools 15.32.1→15.40.0(開発だけ。Emulator の回帰を確かめる)
+      (各タスクの共通の完了条件: 対象だけが変わること(lock の差分)・監査で対象の警告が消えること・npm test・test:functions・test:rules・typecheck・lint が緑。詳しくは docs/dependency-audit-20261223.md の小タスク案)
 
 =====================================
 Phase 10: 将来的に必要になった場合(リリース後に明確に問題になったら着手する。requirements 12)
