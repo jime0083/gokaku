@@ -1861,12 +1861,13 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
         - restSchedule がない目標は今と同じ動き
       完了条件: (1) 通知のテスト(休みの日は達成・未達成の通知を予約しない、連続の日数が休みの日を飛ばす、todayIsRestDay が書かれる) (2) 先週のまとめのテスト(休みを除いた分母、全部休みの週は達成の行がない) (3) 画面テストは本物のつなぎ方で書く (4) restSchedule がない・不正な目標でホームが壊れない (5) npm test・test:tz・typecheck・lint
       ※完了(2026-12-23): review PASS(npm test 2742・test:tz、typecheck・lint)。不正な restSchedule は、ホームは今どおり出して先週のまとめだけ出さない(restScheduleInvalid)。通知は不正なら今の不正なデータと同じ扱い。App Group に todayIsRestDay を書く(Swift で読むのは 9-3i)
-  [ ] 9-3i Swift の App Group の todayIsRestDay と handler(9-3h の後)
+  [x] 9-3i Swift の App Group の todayIsRestDay と handler(9-3h の後)
       内容(2026-12-23 メインが具体化): ロック画面のコントロール(ControlWidget)・ライブアクティビティから計測を始めたり止めたりしたとき、Swift 側でも休みの日の通知の扱いを JS(9-3h)と同じにする
         - targets/_shared/StudySyncCore.swift の StudySyncAchievementNotificationState で todayIsRestDay を読む。キーがない古い値は false として読む(1.0.2 以前のアプリが書いた値)
         - 達成・未達成の通知の handler で、今日が休み(todayIsRestDay が true で、writtenForDate が今日)なら、達成の通知(○日連続達成)・未達成の通知を予約せず、取り消す
         - 休みでない日の動きは今と同じ
       完了条件: (1) npm run test:swift に休みの日のテストを足して緑(予約しない・取り消す・キーがない古い値・writtenForDate が今日でない場合) (2) JS 側の書き込み(9-3h)とキー名・型が一致することの確認 (3) npm test・typecheck・lint が緑
+      ※完了(2026-12-23): review PASS(test:swift 137、npm test 2742・test:tz、typecheck・lint)。古い値(writtenForDate が今日でない)の判定を先に行い、そのあと休みなら達成・未達成の通知を取り消して予約しない。App Group の古い JSON(キーなし)は false として読む
   [ ] 9-3E Maestro の流れの更新・Phase の E2E・ユーザーの確認・1.0.3 として提出
       (各タスクの詳しい内容と完了条件は、9-3-0 の報告の案(2026-12-23)をもとに渡すときに書く)
 [ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)

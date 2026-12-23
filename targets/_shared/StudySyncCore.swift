@@ -1216,6 +1216,53 @@ struct StudySyncAchievementNotificationState: Codable, Equatable {
     /// 取り消すおそれがあった(例: 12-15 に書かれた値のまま 12-17 にロック画面から開始)。
     /// StudySyncAchievementNotificationHandler は、この値が「今日」と一致するときだけ使う
     let writtenForDate: String
+    /// writtenForDate の日(今日)が休みの曜日(restSchedule)か(9-3h・9-3i。requirements 11
+    /// 「9-3 の詳しい仕様」616行)。JS(achievementNotificationSync.ts)が todayIsRestDay として書く。
+    /// StudySyncAchievementNotificationHandler は、この値が true で writtenForDate が今日なら
+    /// 達成・未達成の通知を予約せず取り消す
+    let todayIsRestDay: Bool
+
+    init(
+        todaySoFarMinutes: Int,
+        minDailyMinutes: Int,
+        streakDaysExcludingToday: Int,
+        noticeEnabled: Bool,
+        notificationPermissionGranted: Bool,
+        startDate: String,
+        examDate: String,
+        writtenForDate: String,
+        todayIsRestDay: Bool
+    ) {
+        self.todaySoFarMinutes = todaySoFarMinutes
+        self.minDailyMinutes = minDailyMinutes
+        self.streakDaysExcludingToday = streakDaysExcludingToday
+        self.noticeEnabled = noticeEnabled
+        self.notificationPermissionGranted = notificationPermissionGranted
+        self.startDate = startDate
+        self.examDate = examDate
+        self.writtenForDate = writtenForDate
+        self.todayIsRestDay = todayIsRestDay
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case todaySoFarMinutes, minDailyMinutes, streakDaysExcludingToday, noticeEnabled,
+            notificationPermissionGranted, startDate, examDate, writtenForDate, todayIsRestDay
+    }
+
+    /// 1.0.2 以前のアプリが書いた値(todayIsRestDay キーが無い)も読めるように、そのキーだけ
+    /// 無ければ false として読む(9-3i)。それ以外のキーは今まで通り必須
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        todaySoFarMinutes = try container.decode(Int.self, forKey: .todaySoFarMinutes)
+        minDailyMinutes = try container.decode(Int.self, forKey: .minDailyMinutes)
+        streakDaysExcludingToday = try container.decode(Int.self, forKey: .streakDaysExcludingToday)
+        noticeEnabled = try container.decode(Bool.self, forKey: .noticeEnabled)
+        notificationPermissionGranted = try container.decode(Bool.self, forKey: .notificationPermissionGranted)
+        startDate = try container.decode(String.self, forKey: .startDate)
+        examDate = try container.decode(String.self, forKey: .examDate)
+        writtenForDate = try container.decode(String.self, forKey: .writtenForDate)
+        todayIsRestDay = try container.decodeIfPresent(Bool.self, forKey: .todayIsRestDay) ?? false
+    }
 }
 
 extension StudySyncAchievementNotificationState {
@@ -1236,7 +1283,8 @@ extension StudySyncAchievementNotificationState {
             let startDate = dictionary["startDate"] as? String, JstAchievementDate.isValidDateKey(startDate),
             let examDate = dictionary["examDate"] as? String, JstAchievementDate.isValidDateKey(examDate),
             let writtenForDate = dictionary["writtenForDate"] as? String,
-            JstAchievementDate.isValidDateKey(writtenForDate)
+            JstAchievementDate.isValidDateKey(writtenForDate),
+            let todayIsRestDay = dictionary["todayIsRestDay"] as? Bool
         else {
             return nil
         }
@@ -1248,6 +1296,7 @@ extension StudySyncAchievementNotificationState {
         self.startDate = startDate
         self.examDate = examDate
         self.writtenForDate = writtenForDate
+        self.todayIsRestDay = todayIsRestDay
     }
 }
 
@@ -1360,6 +1409,9 @@ enum StudySyncAchievementNotificationHandler {
     /// レビュー差し戻し(9-1d): 書かれた値の日付(writtenForDate)が今日(日本時間)と違えば、
     /// 古い値として安全側に倒す(達成の通知を予約しない。今日の未達成の通知の取り消しも行わない
     /// =アプリが予約した分をそのまま残す)
+    ///
+    /// 9-3i(requirements 11「9-3 の詳しい仕様」616行): writtenForDate が今日で todayIsRestDay が
+    /// true(今日が休みの曜日)なら、達成・未達成のどちらの通知も予約せず、取り消す
     static func handleMeasurementStart(
         startedAt: Date,
         readState: () -> StudySyncAchievementNotificationState? = StudySyncSharedState.achievementNotificationState,
@@ -1374,6 +1426,13 @@ enum StudySyncAchievementNotificationHandler {
         guard state.writtenForDate == today else {
             // 古い値(別の日にアプリが書いた値)。何もしない(達成の通知を予約しない・
             // 今日の未達成の通知の取り消し/予約し直しも行わない)
+            return
+        }
+
+        guard !state.todayIsRestDay else {
+            // 今日は休みの曜日。達成・未達成のどちらも予約せず、取り消す(9-3i)
+            cancelAchievement()
+            cancelMissed(today)
             return
         }
 
@@ -1415,6 +1474,10 @@ enum StudySyncAchievementNotificationHandler {
     /// App Group に書き戻す(同じ日にもう一度ロック画面から始めたとき、合計が正しくなるように)。
     /// その上で、今日まだ最低勉強時間に届いていなければ今日の未達成の通知を予約し直す
     /// (時刻を過ぎていなければ)
+    ///
+    /// 9-3i(requirements 11「9-3 の詳しい仕様」616行): writtenForDate が今日で todayIsRestDay が
+    /// true(今日が休みの曜日)なら、今日の未達成の通知も取り消し、書き戻し・予約し直しは行わない
+    /// (達成の通知は上の cancelAchievement() で常に取り消し済み)
     static func handleMeasurementStop(
         uid: String,
         sessionStartAt: Date,
@@ -1424,6 +1487,7 @@ enum StudySyncAchievementNotificationHandler {
             _ = StudySyncSharedState.setAchievementNotificationState(state, uid: uid)
         },
         cancelAchievement: () -> Void = StudySyncAchievementStreakNotification.cancel,
+        cancelMissed: (String) -> Void = StudySyncMissedStudyNotification.cancel,
         scheduleMissed: (String, Double, Double, Int) async -> Void = StudySyncMissedStudyNotification.schedule
     ) async {
         cancelAchievement()
@@ -1434,6 +1498,12 @@ enum StudySyncAchievementNotificationHandler {
         let today = JstAchievementDate.dateKey(fromEpochMs: stoppedAtMs)
         guard state.writtenForDate == today else {
             // 古い値。書き戻し・今日の未達成の通知の取り消し・予約し直しのどれも行わない
+            return
+        }
+
+        guard !state.todayIsRestDay else {
+            // 今日は休みの曜日。未達成の通知も取り消し、書き戻し・予約し直しは行わない(9-3i)
+            cancelMissed(today)
             return
         }
 
@@ -1452,7 +1522,8 @@ enum StudySyncAchievementNotificationHandler {
                 notificationPermissionGranted: state.notificationPermissionGranted,
                 startDate: state.startDate,
                 examDate: state.examDate,
-                writtenForDate: state.writtenForDate
+                writtenForDate: state.writtenForDate,
+                todayIsRestDay: state.todayIsRestDay
             ),
             uid
         )

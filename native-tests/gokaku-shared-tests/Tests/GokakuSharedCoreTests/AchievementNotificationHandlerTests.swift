@@ -27,7 +27,8 @@ final class AchievementNotificationHandlerTests: XCTestCase {
         todaySoFarMinutes: Int = 30,
         minDailyMinutes: Int = 120,
         streakDaysExcludingToday: Int = 4,
-        writtenForDate: String = "2026-12-17"
+        writtenForDate: String = "2026-12-17",
+        todayIsRestDay: Bool = false
     ) -> StudySyncAchievementNotificationState {
         StudySyncAchievementNotificationState(
             todaySoFarMinutes: todaySoFarMinutes,
@@ -37,7 +38,8 @@ final class AchievementNotificationHandlerTests: XCTestCase {
             notificationPermissionGranted: true,
             startDate: "2026-12-01",
             examDate: "2027-02-01",
-            writtenForDate: writtenForDate
+            writtenForDate: writtenForDate,
+            todayIsRestDay: todayIsRestDay
         )
     }
 
@@ -129,7 +131,8 @@ final class AchievementNotificationHandlerTests: XCTestCase {
         let state = StudySyncAchievementNotificationState(
             todaySoFarMinutes: 0, minDailyMinutes: 120, streakDaysExcludingToday: 4,
             noticeEnabled: false, notificationPermissionGranted: true,
-            startDate: "2026-12-01", examDate: "2027-02-01", writtenForDate: "2026-12-17"
+            startDate: "2026-12-01", examDate: "2027-02-01", writtenForDate: "2026-12-17",
+            todayIsRestDay: false
         )
         await StudySyncAchievementNotificationHandler.handleMeasurementStart(
             startedAt: date("2026-12-17T08:00:00"),
@@ -138,6 +141,47 @@ final class AchievementNotificationHandlerTests: XCTestCase {
             cancelAchievement: { called = true },
             cancelMissed: { _ in called = true }
         )
+        XCTAssertFalse(called)
+    }
+
+    // MARK: - handleMeasurementStart: 9-3i(休みの日)
+
+    func test_start_todayIsRestDayがtrueなら達成も未達成も予約せず取り消す() async {
+        var scheduleCalled = false
+        var cancelAchievementCalled = false
+        var cancelMissedDate: String?
+        // 最低勉強時間にまだ届いておらず、連続日数も5の倍数になる値(休みでなければ両方予約される条件)
+        let state = sampleState(
+            todaySoFarMinutes: 0, minDailyMinutes: 120, streakDaysExcludingToday: 4,
+            writtenForDate: "2026-12-17", todayIsRestDay: true
+        )
+
+        await StudySyncAchievementNotificationHandler.handleMeasurementStart(
+            startedAt: date("2026-12-17T08:00:00"),
+            readState: { state },
+            scheduleAchievement: { _, _, _ in scheduleCalled = true },
+            cancelAchievement: { cancelAchievementCalled = true },
+            cancelMissed: { cancelMissedDate = $0 }
+        )
+
+        XCTAssertFalse(scheduleCalled)
+        XCTAssertTrue(cancelAchievementCalled)
+        XCTAssertEqual(cancelMissedDate, "2026-12-17")
+    }
+
+    func test_start_todayIsRestDayがtrueでもwrittenForDateが今日でなければ何もしない() async {
+        // 古い値の判定(writtenForDate 不一致)が todayIsRestDay より先に効く
+        var called = false
+        let state = sampleState(writtenForDate: "2026-12-15", todayIsRestDay: true)
+
+        await StudySyncAchievementNotificationHandler.handleMeasurementStart(
+            startedAt: date("2026-12-17T08:00:00"),
+            readState: { state },
+            scheduleAchievement: { _, _, _ in called = true },
+            cancelAchievement: { called = true },
+            cancelMissed: { _ in called = true }
+        )
+
         XCTAssertFalse(called)
     }
 
@@ -272,6 +316,56 @@ final class AchievementNotificationHandlerTests: XCTestCase {
         )
 
         XCTAssertFalse(scheduleMissedCalled)
+    }
+
+    // MARK: - handleMeasurementStop: 9-3i(休みの日)
+
+    func test_stop_todayIsRestDayがtrueなら未達成も取り消し書き戻し_予約し直しをしない() async {
+        var cancelAchievementCalled = false
+        var cancelMissedDate: String?
+        var writeCalled = false
+        var scheduleMissedCalled = false
+        // まだ最低勉強時間未満(休みでなければ未達成を予約し直す条件)
+        let state = sampleState(
+            todaySoFarMinutes: 30, minDailyMinutes: 120, writtenForDate: "2026-12-17", todayIsRestDay: true
+        )
+
+        await StudySyncAchievementNotificationHandler.handleMeasurementStop(
+            uid: "uid-1",
+            sessionStartAt: date("2026-12-17T08:00:00"),
+            stoppedAt: date("2026-12-17T08:30:00"),
+            readState: { state },
+            writeState: { _, _ in writeCalled = true },
+            cancelAchievement: { cancelAchievementCalled = true },
+            cancelMissed: { cancelMissedDate = $0 },
+            scheduleMissed: { _, _, _, _ in scheduleMissedCalled = true }
+        )
+
+        XCTAssertTrue(cancelAchievementCalled, "達成の通知は休みの日でも常に取り消す")
+        XCTAssertEqual(cancelMissedDate, "2026-12-17")
+        XCTAssertFalse(writeCalled)
+        XCTAssertFalse(scheduleMissedCalled)
+    }
+
+    func test_stop_todayIsRestDayがtrueでもwrittenForDateが今日でなければ未達成を取り消さない() async {
+        // 古い値の判定(writtenForDate 不一致)が todayIsRestDay より先に効く
+        var cancelMissedCalled = false
+        var writeCalled = false
+        let state = sampleState(writtenForDate: "2026-12-15", todayIsRestDay: true)
+
+        await StudySyncAchievementNotificationHandler.handleMeasurementStop(
+            uid: "uid-1",
+            sessionStartAt: date("2026-12-17T08:00:00"),
+            stoppedAt: date("2026-12-17T08:30:00"),
+            readState: { state },
+            writeState: { _, _ in writeCalled = true },
+            cancelAchievement: { },
+            cancelMissed: { _ in cancelMissedCalled = true },
+            scheduleMissed: { _, _, _, _ in }
+        )
+
+        XCTAssertFalse(cancelMissedCalled)
+        XCTAssertFalse(writeCalled)
     }
 
     // MARK: - handleMeasurementStop: 日本時間0:00の前後の境目
