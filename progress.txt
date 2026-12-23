@@ -1940,6 +1940,7 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       ※完了(2026-12-23): review PASS(jest 2773・test:tz・test:swift 140、typecheck・lint)。worktree のブランチ worktree-agent-a0489f52e04068824(02ce1eb)。1.0.3 の提出の後に本体へ取り込む。Swift に読み出しだけの口(getPendingStudyEvents)を足した
   [ ] 10-2c ホームの積み上げ(homeDataRepository)が 10-2b を使い、Swift の未送信の停止も積み上げに足す(P-215)。JS と Swift の sessionId の突き合わせ(二重に足さない)を決めて実装する。P-215 以外の UI・機能は変えない
       完了条件: (1) 画面テスト(本物のつなぎ方): ロック画面で止めた未送信の計測がホームの積み上げに入る・送られた後に二重にならない (2) JS だけの今の動きが変わらない (3) npm test・typecheck・lint (4) シミュレータでの確認(ロック画面で止めて、ネットを切った状態でホームに反映)
+      ※2026-12-23: review PASS((1)〜(3)。jest 2783・typecheck・lint)。worktree のブランチ worktree-agent-a0489f52e04068824(71f9bfe・1a91b9a)。差し戻し1回(Swift の古い goalId の操作を今の目標の積み上げに足していた → goalId が今の目標と一致するものだけにした)。残り: (4) シミュレータでの確認と本体への取り込み(1.0.3 の提出の後)
 
 ※2026-11-02 P-161-C1完了: 独立review PASS。隔離候補の3フィールドだけ差分、親3辺適合・qs6.16/MCP2.3/Functions/入力hash不変。本体未適用、npm ci/実動回帰は未実施。P-161-C全体の完了/脆弱性修正完了は意味しない。
 
