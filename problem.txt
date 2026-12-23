@@ -3407,6 +3407,15 @@
   - 2回目: 登録から課金画面までは成功。続く launch_to_home(Firestore に課金済み・X連携済みを書き、アプリを起動し直してホームへ)で home-screen が見えず、直前の「ペース確認」画面のまま止まった
 - 起動して落ちない・ディープリンクで落ちないことは確認済み
 - 原因: 未特定。3つの候補がある: scene 対応による状態の復元(起動し直しても前の画面に戻る)/iOS 27.3 シミュレータでの起動の遅さによる時間切れ/scene 対応とは関係のない dev-state 側の前提のずれ
+- 調査(2026-12-23。9-X1a):
+  - 同じ scene 対応のビルドで dev:state home を4回流した: iOS 26.5(iPhone 17 Pro)で1回、iOS 27.3(iPhone 17)で3回。4回とも成功し、再現しなかった
+  - iOS 27.3 で起動し直してからホームが出るまで約9.8秒だった(待つ時間は20秒)
+  - 状態の復元のコードはない(AppDelegate・ExpoAppSceneDelegate)
+  - scene 対応なしのビルドとは比べられない。iOS 27 では scene 対応がないと起動時に落ちるため
+- 原因(有力な候補。失敗の瞬間はとらえていない):
+  - A(1回目の失敗): dev_state の登録のフローは、1つ目の openLink の後にしか「開く/Open」の optional tapOn がない。2つ目の openLink(gokaku:///dev-e2e-login)のときに、iOS 27.3 で確認が出ることがあると止まる。対象: register_exam_to_billing・register_cert_list_to_billing・register_cert_other_to_billing・register_and_timer/01_register_to_billing
+  - B(2回目の失敗): scene 対応では、React Native の起動が scene の接続の後になる。負荷が高いと時間切れ(20秒)まで、iOS が前の画面のスナップショット(ペース確認)を出したままになる
+- 対応: 9-X1b で A を直し(2つ目の openLink の後にも optional tapOn)、B は launch_to_home の待ち時間を延ばす。iOS 27.3 で続けて3回以上通ることを確かめる。9-3f・9-3E でフローが変わるので、その後に行う
 
 ## P-233: worktree 間で node_modules を共有したまま Xcode 27.3 と 26.5 を行き来すると、片方のビルドが壊れる(9-X1)
 - 記録日: 2026-12-23

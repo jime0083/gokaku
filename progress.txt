@@ -1800,9 +1800,13 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       ※開始前確認: iOS 27 のシミュレータが入っていること
       完了条件: (1) 開発用の prebuild の差分(AppDelegate・Info.plist)が想定どおり (2) Xcode 27.3 と 26.5 の両方で開発用のビルドが通る (3) iOS 27 のシミュレータで起動して落ちない・dev:state でホームまで・gokaku:// のリンク・通知の応答・タイマーの開始/停止 (4) 本番の prebuild で Xcode 27.3 のアーカイブが通る(提出はしない。終わったら開発用に戻すかはメインに報告) (5) npm test・typecheck・lint・E2E(今の2機種)
       ※2026-12-23 途中経過(9-X1): worktree(.claude/worktrees/agent-a67b8653948ebabbb)の app.json に enableSceneSupport: true を入れた。prebuild の差分は想定どおり(ExpoAppDelegate・UIApplicationSceneManifest)。Xcode 27.3・26.5 の両方で開発用ビルドが通った。iOS 27.3 シミュレータで、起動とディープリンクは落ちない。dev:state の home はホームに着かない(P-232)→ 9-X1a で調べる
-  [ ] 9-X1a 調査: scene 対応のビルドで、iOS 27.3 の dev:state の home がホームに着かない原因(P-232)  【調査・検証】
+  [x] 9-X1a 調査: scene 対応のビルドで、iOS 27.3 の dev:state の home がホームに着かない原因(P-232)  【調査・検証】
       内容: 同じ scene 対応のビルドを iOS 26 か iOS 18 のシミュレータでも流し、scene 対応のせいか iOS 27 のせいかを切り分ける。原因を特定し、直し方を出す(直すのは別タスク)
       完了条件: (1) 切り分けの結果 (2) 原因(コード・ログの根拠つき) (3) 直し方の案
+      ※完了(2026-12-23): 4回(iOS 26.5 で1回・27.3 で3回)とも成功し、再現しなかった。有力な候補は2つ(P-232 の A・B)。1回目の担当が利用上限で止まったため、2回目の担当がやり直した
+  [ ] 9-X1b Maestro の dev_state・登録のフローを iOS 27 に合わせる(P-232 の A・B)。9-3f・9-3E の後  【普通】
+      内容: 2つ目の openLink(dev-e2e-login)の後にも「開く/Open」の optional tapOn を入れる(4つのフロー)。launch_to_home の待ち時間を 20秒→40秒にする
+      完了条件: (1) iOS 27.3 のシミュレータで dev:state home が続けて3回成功(scene 対応のビルド) (2) 今の機種(iOS 18)でも dev:state と E2E の登録のフローが通る
   [ ] 9-X2 ユーザーの iOS 27 の実機の確認(Apple・Google のログイン、X 連携、課金、通知、ライブアクティビティとロック画面の停止(アプリを終了させてから止めた場合も)、ControlWidget、起動時の再送)
 
 [x] 9-2 毎週月曜の初回起動時の先週まとめポップアップ(2026-12-22 仕様決定。requirements 11「9-2 の詳しい仕様」。できたら 1.0.2 として出し、そのあと 9-3)
