@@ -1,4 +1,4 @@
-import { SUBJECT_COUNT_RANGE, type DateKey } from '@shared/index';
+import { SUBJECT_COUNT_RANGE, type DateKey, type Weekday } from '@shared/index';
 
 /**
  * オンボーディング(受験ルート)の入力中の値(登録前に端末へ一時保存する。requirements 4-1)。
@@ -38,6 +38,11 @@ export type OnboardingDraft = {
   minDailyMinutes: number | null;
   /** 1日の努力目標勉強時間(分。ドラムロールで確定するまでは null) */
   goalDailyMinutes: number | null;
+  /**
+   * 休みの曜日(0=日〜6=土・重なりなし・昇順・0〜7個。初めは [] = 休みなし。requirements 11
+   * 「9-3 の詳しい仕様」)。登録時に選んだ休みは開始日から効く(buildGoalDocument.ts)
+   */
+  restWeekdays: readonly Weekday[];
 };
 
 /** 一覧にない資格を選んだことを示す certId の値(requirements 4-3) */
@@ -57,4 +62,5 @@ export const INITIAL_ONBOARDING_DRAFT: OnboardingDraft = {
   examDate: null,
   minDailyMinutes: null,
   goalDailyMinutes: null,
+  restWeekdays: [],
 };

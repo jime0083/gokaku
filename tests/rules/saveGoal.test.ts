@@ -181,6 +181,21 @@ describe('saveGoal(Emulator・実際のルールに対して実行)', () => {
     );
   });
 
+  it('9-3e: 休みの曜日を選んで登録すると、開始日からの1件がルールに通って保存される', async () => {
+    const firestore = testEnv.authenticatedContext(OWNER_UID).firestore();
+    const deps = createDeps(OWNER_UID, async () => {});
+
+    const now = registerDateNow();
+    const result = await saveGoal(deps, {
+      uid: OWNER_UID,
+      draft: examDraft(examDateAfter(now), { restWeekdays: [0, 6] as const }),
+      now,
+    });
+
+    const goalSnapshot = await getDoc(doc(firestore, 'users', OWNER_UID, 'goals', result.goalId));
+    expect(goalSnapshot.data()?.restSchedule).toEqual([{ from: result.goal.startDate, weekdays: [0, 6] }]);
+  });
+
   it('既に有効な目標がある場合は ActiveGoalAlreadyExistsError になり、goal を作成しない', async () => {
     // ensureUserAccount(サーバー)が既に activeGoalId を設定済みの状態を bypass で用意する
     await testEnv.withSecurityRulesDisabled(async (context) => {

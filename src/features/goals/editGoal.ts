@@ -1,4 +1,7 @@
-import { isValidSubjectCount, type DateKey } from '@shared/index';
+import {
+  addDays, appendRestScheduleChange, isValidSubjectCount, isValidWeekdays, restWeekdaysOn, toJstDateKey,
+  REST_SCHEDULE_MAX_ENTRIES, type DateKey, type RestSchedule, type Weekday,
+} from '@shared/index';
 
 import {
   validateDailyMinutes, validateDeviation, validateExamDate, validateGoalNotLessThanMin, validateTargetHours,
@@ -14,6 +17,8 @@ export type GoalEditDraft = {
   targetDeviationText: string;
   currentDeviationText: string;
   subjectCount: number;
+  /** 休みの曜日(明日から効く値。requirements 11「9-3 の詳しい仕様」) */
+  restWeekdays: readonly Weekday[];
 };
 export type GoalEditPatch = {
   targetHours: number;
@@ -23,15 +28,23 @@ export type GoalEditPatch = {
   targetDeviation?: number;
   currentDeviation?: number;
   subjectCount?: number;
+  /** 明日からの休みの曜日が変わったときだけ含む(変わらなければキー自体を持たない) */
+  restSchedule?: RestSchedule;
 };
 
-export function createGoalEditDraft(goal: GoalDocument): GoalEditDraft {
+/**
+ * now を渡すのは、restWeekdays(開いたときの「明日から」の値)を goal.restSchedule から
+ * 求めるため(時刻依存のロジックはテストできるよう注入する。CLAUDE.md)
+ */
+export function createGoalEditDraft(goal: GoalDocument, now: number): GoalEditDraft {
+  const tomorrow = addDays(toJstDateKey(now), 1);
   return {
     targetHoursText: String(goal.targetHours), examDate: goal.examDate,
     minDailyMinutes: goal.minDailyMinutes, goalDailyMinutes: goal.goalDailyMinutes,
     targetDeviationText: goal.type === 'exam' ? String(goal.targetDeviation) : '',
     currentDeviationText: goal.type === 'exam' ? String(goal.currentDeviation) : '',
     subjectCount: goal.type === 'exam' ? goal.subjectCount : 0,
+    restWeekdays: restWeekdaysOn(goal.restSchedule, tomorrow),
   };
 }
 
@@ -45,11 +58,20 @@ export function validateGoalEditDraft(type: GoalDocument['type'], draft: GoalEdi
     targetDeviation: type === 'exam' ? validateDeviation(draft.targetDeviationText, '目標偏差値') : null,
     currentDeviation: type === 'exam' ? validateDeviation(draft.currentDeviationText, '現在の偏差値') : null,
     subjectCount: type === 'exam' && !isValidSubjectCount(draft.subjectCount) ? '受験科目数は1〜8科目で選択してください' : null,
+    restWeekdays: isValidWeekdays(draft.restWeekdays) ? null : '休みの曜日が不正です',
   };
 }
 
-/** Construct an explicit allowlist patch; no spreading goal documents or caller input into writes. */
-export function buildGoalEditPatch(type: GoalDocument['type'], draft: GoalEditDraft, now: number): GoalEditPatch {
+/**
+ * Construct an explicit allowlist patch; no spreading goal documents or caller input into writes.
+ * currentRestSchedule は編集を開いた時点の目標の restSchedule(未設定なら undefined)。
+ * 明日からの休みの曜日が変わったときだけ、末尾に追記(または同日中の再変更なら置き換え)した
+ * restSchedule を patch に含める(requirements 11「9-3 の詳しい仕様」・9-3c のルールと一致)。
+ * 追記の結果が上限(REST_SCHEDULE_MAX_ENTRIES)を超える場合は保存しない(分かるエラー)
+ */
+export function buildGoalEditPatch(
+  type: GoalDocument['type'], draft: GoalEditDraft, now: number, currentRestSchedule?: RestSchedule,
+): GoalEditPatch {
   const errors = validateGoalEditDraft(type, draft, now);
   const error = Object.values(errors).find((value) => value !== null);
   if (error) throw new RangeError(error);
@@ -62,6 +84,15 @@ export function buildGoalEditPatch(type: GoalDocument['type'], draft: GoalEditDr
     patch.currentDeviation = Number(draft.currentDeviationText);
     patch.subjectCount = draft.subjectCount;
   }
+  const today = toJstDateKey(now);
+  const before = currentRestSchedule ?? [];
+  const after = appendRestScheduleChange(currentRestSchedule, today, draft.restWeekdays);
+  if (after.length > REST_SCHEDULE_MAX_ENTRIES) {
+    throw new RangeError('休みの曜日の変更回数が上限に達しました');
+  }
+  if (JSON.stringify(after) !== JSON.stringify(before)) {
+    patch.restSchedule = after;
+  }
   return patch;
 }
 
@@ -71,9 +102,10 @@ export type GoalEditDeps = {
 
 export async function saveGoalEdit(deps: GoalEditDeps, params: {
   uid: string; goalId: string; type: GoalDocument['type']; draft: GoalEditDraft; now: number;
+  currentRestSchedule?: RestSchedule;
 }): Promise<GoalEditPatch> {
   if (!params.uid || !params.goalId) throw new Error('有効な目標がありません');
-  const patch = buildGoalEditPatch(params.type, params.draft, params.now);
+  const patch = buildGoalEditPatch(params.type, params.draft, params.now, params.currentRestSchedule);
   // A single document update is atomic, and never creates/replaces a goal or touches history.
   await deps.update(params.uid, params.goalId, patch);
   return patch;

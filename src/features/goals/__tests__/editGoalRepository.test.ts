@@ -71,7 +71,7 @@ beforeEach(() => {
   jest.mocked(runTransaction).mockImplementation(async (_db, body) => body(tx as never));
 });
 
-const save = (draft = createGoalEditDraft(goal), type: GoalDocument['type'] = 'cert') =>
+const save = (draft = createGoalEditDraft(goal, now), type: GoalDocument['type'] = 'cert') =>
   updateGoalNumbers('original', type, draft, now);
 const noWrites = () => {
   expect(tx.update).not.toHaveBeenCalled();
@@ -105,7 +105,7 @@ describe('7-2-D native numeric-edit transaction', () => {
     const initialUser = { ...currentUser };
     const initialGoal = { ...currentGoal };
     const draft = {
-      ...createGoalEditDraft(currentGoal as GoalDocument),
+      ...createGoalEditDraft(currentGoal as GoalDocument, now),
       targetHoursText: '200', minDailyMinutes: 90, goalDailyMinutes: 180,
     };
     const patch = await save(draft, type);
@@ -140,7 +140,7 @@ describe('7-2-D native numeric-edit transaction', () => {
   it.each([false, true])('permits equal snapshots (targetHours-only change=%s)', async (hoursOnly) => {
     currentUser = { ...currentUser, ...metadata() };
     await save({
-      ...createGoalEditDraft(goal), targetHoursText: hoursOnly ? '200' : '100',
+      ...createGoalEditDraft(goal, now), targetHoursText: hoursOnly ? '200' : '100',
     });
     expect(tx.set).toHaveBeenCalledWith(entryRef, {
       schemaVersion: 1, revision: 2, committedAt: { serverTime: true },
@@ -188,7 +188,7 @@ describe('7-2-D native numeric-edit transaction', () => {
   });
 
   it('rejects invalid input before SDK/transaction', async () => {
-    await expect(save({ ...createGoalEditDraft(goal), targetHoursText: '0' })).rejects.toThrow();
+    await expect(save({ ...createGoalEditDraft(goal, now), targetHoursText: '0' })).rejects.toThrow();
     expect(getFirestore).not.toHaveBeenCalled();
     expect(runTransaction).not.toHaveBeenCalled();
     noWrites();

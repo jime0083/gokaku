@@ -1,5 +1,6 @@
 import type * as RNFBApp from '@react-native-firebase/app';
 import type * as RNFBFirestore from '@react-native-firebase/firestore';
+import type { RestSchedule } from '@shared/index';
 import {
   isJudgementSnapshot, isTimestampLike, type JudgementSnapshots,
 } from '@shared/judgementHistory';
@@ -46,7 +47,11 @@ function goalEditRevisions(
   return counters as Record<string, unknown> & { goal: number };
 }
 
-/** raw goalの最小projection。欠損・不正値をnullや画面初期値へ置き換えない。 */
+/**
+ * raw goalの最小projection。欠損・不正値をnullや画面初期値へ置き換えない。
+ * restSchedule は goal にその設定があるときだけ含む6項目、ないときは今までどおり5項目
+ * (9-3-0 の決定・9-3c のルールと一致。9-3e)
+ */
 function goalHistorySnapshot(
   goalId: string, goal: Record<string, unknown>,
 ): NonNullable<JudgementSnapshots['goal']> {
@@ -56,6 +61,7 @@ function goalHistorySnapshot(
     examDate: goal.examDate,
     minDailyMinutes: goal.minDailyMinutes,
     goalDailyMinutes: goal.goalDailyMinutes,
+    ...('restSchedule' in goal ? { restSchedule: goal.restSchedule } : {}),
   };
   if (!isJudgementSnapshot('goal', snapshot)) {
     throw new Error('判定履歴の目標snapshotが不正です');
@@ -63,9 +69,14 @@ function goalHistorySnapshot(
   return snapshot;
 }
 
-/** Numeric-only partial update; initialized users also save history in the same transaction. */
+/**
+ * Numeric-only partial update; initialized users also save history in the same transaction.
+ * currentRestSchedule は編集を開いた時点の目標の restSchedule(呼び出し側の goal.restSchedule。
+ * 9-3e)。saveGoalEdit が draft.restWeekdays との差分を patch.restSchedule に計算する
+ */
 export async function updateGoalNumbers(
   goalId: string, type: GoalDocument['type'], draft: GoalEditDraft, now: number,
+  currentRestSchedule?: RestSchedule,
 ): Promise<GoalEditPatch> {
   const uid = getCurrentUid();
   if (!uid) throw new Error('ログインしていません');
@@ -121,7 +132,7 @@ export async function updateGoalNumbers(
         }
       });
     },
-  }, { uid, goalId, type, draft, now });
+  }, { uid, goalId, type, draft, now, currentRestSchedule });
 }
 
 /** Read enough of the existing goal to prefill edits, without applying creation-date validation. */

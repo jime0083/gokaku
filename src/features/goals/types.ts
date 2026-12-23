@@ -1,4 +1,4 @@
-import type { DateKey } from '@shared/index';
+import type { DateKey, RestSchedule } from '@shared/index';
 
 /**
  * 目標(users/{uid}/goals/{goalId})のドキュメントの形(requirements 5)。
@@ -26,6 +26,11 @@ type GoalCommonFields = {
   status: 'active';
   /** 登録時刻(epoch ミリ秒) */
   createdAt: number;
+  /**
+   * 休みの曜日の設定(requirements 11「9-3 の詳しい仕様」)。設定がない(休みなしの)目標は
+   * フィールド自体を持たない(buildGoalDocument.ts)
+   */
+  restSchedule?: RestSchedule;
 };
 
 export type ExamGoalDocument = GoalCommonFields & {

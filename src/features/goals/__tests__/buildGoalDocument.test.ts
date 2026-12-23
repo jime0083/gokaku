@@ -174,3 +174,31 @@ describe('buildGoalDocument(共通の入力チェック)', () => {
     ).toThrow(RangeError);
   });
 });
+
+// 9-3e: 休みの曜日(restWeekdays)の goal への反映。requirements 11「9-3 の詳しい仕様」
+describe('buildGoalDocument(休みの曜日)', () => {
+  it('restWeekdays が空なら restSchedule フィールド自体を書かない', () => {
+    const goal = buildGoalDocument(examDraft(), NOW);
+    expect(goal).not.toHaveProperty('restSchedule');
+  });
+
+  it('restWeekdays を選ぶと、開始日からの1件を restSchedule に持つ', () => {
+    const goal = buildGoalDocument(examDraft({ restWeekdays: [0, 6] }), NOW);
+    expect(goal.restSchedule).toEqual([{ from: REGISTER_DATE, weekdays: [0, 6] }]);
+  });
+
+  it('資格ルートでも同様に開始日からの1件を持つ', () => {
+    const goal = buildGoalDocument(certDraft({ restWeekdays: [3] }), NOW);
+    expect(goal.restSchedule).toEqual([{ from: REGISTER_DATE, weekdays: [3] }]);
+  });
+
+  it.each([
+    ['範囲外の曜日', [7]],
+    ['降順(重なり扱い)', [3, 2]],
+    ['重複', [2, 2]],
+    ['8個以上', [0, 1, 2, 3, 4, 5, 6, 6]],
+    ['配列でない', 'bad'],
+  ])('restWeekdays が不正(%s)なら RangeError', (_label, value) => {
+    expect(() => buildGoalDocument(examDraft({ restWeekdays: value as never }), NOW)).toThrow(RangeError);
+  });
+});

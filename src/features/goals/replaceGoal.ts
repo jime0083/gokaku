@@ -60,7 +60,12 @@ function replacementGoalRevisions<Ref>(
   return counters as Record<string, unknown> & { goal: number };
 }
 
-/** 保存時readの値を最小projectionにし、不正値は補完しない。 */
+/**
+ * 保存時readの値を最小projectionにし、不正値は補完しない。
+ * restSchedule は goal(旧目標・新目標のいずれも)にその設定があるときだけ含む6項目、ないときは
+ * 今までどおり5項目(9-3-0 の決定・9-3c のルールと一致。9-3e: 新しい目標は休みなしから作るため
+ * 通常は旧目標だけが6項目になる)
+ */
 function replacementGoalSnapshot(
   goalId: string, goal: Record<string, unknown>,
 ): NonNullable<JudgementSnapshots['goal']> {
@@ -70,6 +75,7 @@ function replacementGoalSnapshot(
     examDate: goal.examDate,
     minDailyMinutes: goal.minDailyMinutes,
     goalDailyMinutes: goal.goalDailyMinutes,
+    ...('restSchedule' in goal ? { restSchedule: goal.restSchedule } : {}),
   };
   if (!isJudgementSnapshot('goal', snapshot)) {
     throw new Error('判定履歴の目標snapshotが不正です');

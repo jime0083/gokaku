@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { isValidWeekdays } from '@shared/index';
+
 import { INITIAL_ONBOARDING_DRAFT, type OnboardingDraft } from './types';
 
 /**
@@ -47,6 +49,12 @@ export function sanitizeOnboardingDraft(value: unknown): OnboardingDraft {
   }
   if (typeof value.goalDailyMinutes === 'number' || value.goalDailyMinutes === null) {
     merged.goalDailyMinutes = value.goalDailyMinutes as number | null;
+  }
+  // 古い下書き(このフィールドがまだ無い時期に保存されたもの。項目がない)は value.restWeekdays が
+  // undefined になり isValidWeekdays が false を返すため、初期値([] = 休みなし)のまま残る。
+  // 不正な値(範囲外・重複・降順等)も同様に初期値へフォールバックする(他の項目と同じ扱い)
+  if (isValidWeekdays(value.restWeekdays)) {
+    merged.restWeekdays = value.restWeekdays;
   }
   return merged;
 }

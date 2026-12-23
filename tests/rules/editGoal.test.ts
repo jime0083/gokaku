@@ -51,7 +51,7 @@ describe('6-2a numeric update allowlist', () => {
   });
   it('runs the actual save layer against Emulator, preserving id and making no partial write on rejection', async () => {
     const current = (await getDoc(ref())).data() as GoalDocument;
-    const draft = { ...createGoalEditDraft(current), targetHoursText: '2000', targetDeviationText: '64.1' };
+    const draft = { ...createGoalEditDraft(current, Date.now()), targetHoursText: '2000', targetDeviationText: '64.1' };
     const update = async (_owner: string, id: string, patch: object) => { await updateDoc(ref(id), patch); };
     await saveGoalEdit({ update }, { uid, goalId: 'exam', type: 'exam', draft, now: Date.now() });
     expect((await getDoc(ref())).data()).toEqual({ ...current, targetHours: 2000, targetDeviation: 64.1 });
@@ -119,5 +119,55 @@ describe('6-2a numeric update allowlist', () => {
     }
     expect((await getDoc(ref('cert'))).data()).toEqual({ ...certGoal(), targetHours: 2000,
       examDate: addDays(today(), 1), minDailyMinutes: 10, goalDailyMinutes: 960 });
+  });
+});
+
+// 9-3e: saveGoalEdit が計算する restSchedule の patch が、実際のルール(9-3c)に通ることを確認する
+describe('9-3e numeric edit with rest weekdays (Emulator)', () => {
+  it('休みなしの目標に休みの曜日を選ぶと、翌日からの1件がルールに通って保存される', async () => {
+    const current = (await getDoc(ref())).data() as GoalDocument;
+    const draft = { ...createGoalEditDraft(current, Date.now()), restWeekdays: [0, 6] as const };
+    const update = async (_owner: string, id: string, patch: object) => { await updateDoc(ref(id), patch); };
+    await saveGoalEdit({ update }, { uid, goalId: 'exam', type: 'exam', draft, now: Date.now(), currentRestSchedule: undefined });
+
+    const after = (await getDoc(ref())).data();
+    expect(after?.restSchedule).toEqual([{ from: addDays(today(), 1), weekdays: [0, 6] }]);
+  });
+
+  it('既に休みの曜日がある目標で、同じ日のうちにもう一度変えると末尾を置き換える(過去の記録は変えない)', async () => {
+    const withRest = { ...examGoal(), restSchedule: [
+      { from: addDays(today(), -10), weekdays: [1] },
+      { from: addDays(today(), 1), weekdays: [0, 6] },
+    ] };
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', uid, 'goals', 'exam'), withRest);
+    });
+    const current = (await getDoc(ref())).data() as GoalDocument;
+    const draft = { ...createGoalEditDraft(current, Date.now()), restWeekdays: [2] as const };
+    const update = async (_owner: string, id: string, patch: object) => { await updateDoc(ref(id), patch); };
+    await saveGoalEdit({ update }, { uid, goalId: 'exam', type: 'exam', draft, now: Date.now(), currentRestSchedule: current.restSchedule });
+
+    const after = (await getDoc(ref())).data();
+    expect(after?.restSchedule).toEqual([
+      { from: addDays(today(), -10), weekdays: [1] },
+      { from: addDays(today(), 1), weekdays: [2] },
+    ]);
+  });
+
+  it('休みの曜日を変えなければ restSchedule を書かず、サーバーの値も変わらない', async () => {
+    const withRest = { ...examGoal(), restSchedule: [{ from: addDays(today(), 1), weekdays: [3] }] };
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', uid, 'goals', 'exam'), withRest);
+    });
+    const current = (await getDoc(ref())).data() as GoalDocument;
+    const draft = createGoalEditDraft(current, Date.now());
+    expect(draft.restWeekdays).toEqual([3]);
+    const update = async (_owner: string, id: string, patch: object) => {
+      expect(patch).not.toHaveProperty('restSchedule');
+      await updateDoc(ref(id), patch);
+    };
+    await saveGoalEdit({ update }, { uid, goalId: 'exam', type: 'exam', draft, now: Date.now(), currentRestSchedule: current.restSchedule });
+
+    expect((await getDoc(ref())).data()?.restSchedule).toEqual(withRest.restSchedule);
   });
 });

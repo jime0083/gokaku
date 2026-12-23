@@ -378,8 +378,8 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
     expect(mockUpdateGoalNumbers).toHaveBeenCalledTimes(1);
     expect(mockUpdateGoalNumbers).toHaveBeenCalledWith('goal-1', 'exam', {
       targetHoursText: '20', examDate: '2026-10-30', targetDeviationText: '70.1', currentDeviationText: '55.1',
-      subjectCount: 4, minDailyMinutes: 130, goalDailyMinutes: 190,
-    }, expect.any(Number));
+      subjectCount: 4, minDailyMinutes: 130, goalDailyMinutes: 190, restWeekdays: [],
+    }, expect.any(Number), undefined);
     // 最低勉強時間を変えて保存したら、達成・未達成の通知を予約し直す(9-1c。requirements 11
     // 「アプリのタイマーで...最低勉強時間を変えたとき」。refreshAchievementNotifications の配線を確かめる)
     await waitFor(() => expect(Notifications.getAllScheduledNotificationsAsync).toHaveBeenCalled());

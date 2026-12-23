@@ -42,7 +42,8 @@ function minuteOptions(hour: number): number[] {
 export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
   goal: GoalDocument; goalId: string; onCancel: () => void; onSaved: (patch: GoalEditPatch) => void;
 }) {
-  const [draft, setDraft] = useState(() => createGoalEditDraft(goal));
+  // 休みの曜日の欄は 9-3g で追加する(draft.restWeekdays は開いた時点の「明日から」の値のまま変えずに保存する)
+  const [draft, setDraft] = useState(() => createGoalEditDraft(goal, Date.now()));
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [editingTime, setEditingTime] = useState<'minDailyMinutes' | 'goalDailyMinutes' | null>(null);
   const [hour, setHour] = useState(0);
@@ -80,7 +81,7 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
     let patch: GoalEditPatch;
     try {
       // Recheck with the current JST day even if midnight passed without a render.
-      patch = buildGoalEditPatch(goal.type, draft, now);
+      patch = buildGoalEditPatch(goal.type, draft, now, goal.restSchedule);
     } catch (error) {
       setValidationNow(now);
       setValidationError(error instanceof Error ? error.message : '入力を確認してください');
@@ -90,7 +91,7 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
     setSaving(true);
     setCommunicationError(false);
     try {
-      await updateGoalNumbers(goalId, goal.type, draft, now);
+      await updateGoalNumbers(goalId, goal.type, draft, now, goal.restSchedule);
     } catch {
       setCommunicationError(true);
       return;

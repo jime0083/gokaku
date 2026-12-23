@@ -7,7 +7,9 @@ import {
   isValidDeviationValue,
   isValidSubjectCount,
   isValidTargetHours,
+  isValidWeekdays,
   toJstDateKey,
+  type RestSchedule,
 } from '@shared/index';
 
 import { OTHER_CERTIFICATION_ID, type OnboardingDraft } from '../onboarding/types';
@@ -42,10 +44,21 @@ export function buildGoalDocument(draft: OnboardingDraft, now: number): GoalDocu
     throw new RangeError('1日の努力目標勉強時間は、1日の最低勉強時間以上である必要があります');
   }
 
+  if (!isValidWeekdays(draft.restWeekdays)) {
+    throw new RangeError(`休みの曜日が不正です: ${JSON.stringify(draft.restWeekdays)}`);
+  }
+
   const startDate = toJstDateKey(now);
   if (diffDays(startDate, examDate) < 1) {
     throw new RangeError('試験日は登録日の翌日以降である必要があります');
   }
+
+  // 休みの曜日を選んでいる(0〜7個のうち1個以上)場合だけ restSchedule を持たせる(開始日から効く。
+  // requirements 11「9-3 の詳しい仕様」)。選んでいなければフィールド自体を書かない(休みなしの目標は
+  // 今までどおりの形。9-3e の決定)
+  const restSchedule: RestSchedule | undefined = draft.restWeekdays.length > 0
+    ? [{ from: startDate, weekdays: draft.restWeekdays }]
+    : undefined;
 
   const common = {
     estimatedHours: null,
@@ -56,6 +69,7 @@ export function buildGoalDocument(draft: OnboardingDraft, now: number): GoalDocu
     startDate,
     status: 'active' as const,
     createdAt: now,
+    ...(restSchedule ? { restSchedule } : {}),
   };
 
   if (draft.type === 'exam') {

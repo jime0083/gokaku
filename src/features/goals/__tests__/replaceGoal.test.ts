@@ -43,6 +43,14 @@ it('atomically creates a fresh goal and changes only old status/user pointer, wi
   expect(store).toEqual({ user: { ...user, activeGoalId: 'new' }, old: { ...old, status: 'replaced' }, new: result.goal });
   expect(draft).toEqual(before);
 });
+it('9-3e: 旧目標に休みの曜日があっても、新しい目標は休みなしで作られ引き継がない', async () => {
+  const { deps, store } = setup();
+  store.old = { ...store.old, restSchedule: [{ from: '2026-01-02', weekdays: [0, 6] }] };
+  const result = await replaceGoal(deps, params);
+  expect(result.goal).not.toHaveProperty('restSchedule');
+  expect(store.new).toEqual(result.goal);
+  expect(store.old).toEqual({ ...old, restSchedule: [{ from: '2026-01-02', weekdays: [0, 6] }], status: 'replaced' });
+});
 it.each([null, 'different'])('rejects auth mismatch %s before transaction', async (uid) => {
   const { deps, setUid } = setup(); setUid(uid);
   await expect(replaceGoal(deps, params)).rejects.toBeInstanceOf(GoalReplacementAuthError);
@@ -137,6 +145,18 @@ describe('7-2 replacement history persistence', () => {
     });
     expect(deps.history!.serverTimestamp).toHaveBeenCalledTimes(1);
     expect(result.goal).toEqual(buildGoalDocument(draft, now));
+  });
+
+  it('9-3e: 旧目標に restSchedule があるときだけ before が6項目になり、休みなしの新目標の after は5項目のまま', async () => {
+    const { deps, store } = initialized();
+    store.old = { ...store.old, restSchedule: [{ from: '2026-01-02', weekdays: [0, 6] }] };
+    const before = { ...store.old };
+    const result = await replaceGoal(deps, params);
+    expect(store['owner/history/2']).toEqual({
+      schemaVersion: 1, revision: 2, committedAt: { serverTime: true },
+      before: { ...projection('old', before), restSchedule: before.restSchedule },
+      after: projection('new', result.goal),
+    });
   });
 
   it('retry rereads old values/counter while keeping one new goal reference', async () => {

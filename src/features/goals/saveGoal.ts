@@ -201,12 +201,15 @@ export async function saveGoal<Ref>(
         const history = deps.history!;
         const revision = revisions.goal + 1;
         const entryRef = history.getEntryDocRef(params.uid, revision);
+        // restSchedule は目標にその設定があるときだけ含む6項目、ないときは今までどおり5項目
+        // (9-3-0 の決定・9-3c のルールと一致。9-3e)
         const after: NonNullable<JudgementSnapshots['goal']> = {
           goalId: id,
           startDate: goal.startDate,
           examDate: goal.examDate,
           minDailyMinutes: goal.minDailyMinutes,
           goalDailyMinutes: goal.goalDailyMinutes,
+          ...('restSchedule' in goal ? { restSchedule: goal.restSchedule } : {}),
         };
         const entry = {
           schemaVersion: 1,
