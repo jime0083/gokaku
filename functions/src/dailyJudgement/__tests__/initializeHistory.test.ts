@@ -124,6 +124,22 @@ describe('initializeHistory server core / real Firestore Emulator', () => {
     expect((await ref.collection('goals').doc('active-goal').get()).data()).toEqual(goal);
   });
 
+  test('9-3b: goalにrestScheduleがあるときだけ6項目のsnapshotにする', async () => {
+    const restSchedule = [{ from: '2026-10-01', weekdays: [1] }];
+    await ref.collection('goals').doc('active-goal').update({ restSchedule });
+    expect(await run()).toEqual({ status: 'initialized' });
+    const entry = (await collection(ref, 'goal').doc('1').get()).data()!;
+    expect(entry.before).toEqual({ ...projection().goal, restSchedule });
+    expect(entry.after).toEqual({ ...projection().goal, restSchedule });
+  });
+
+  test('9-3b: 不正なrestScheduleは初期値へ補完せず全体拒否', async () => {
+    await ref.collection('goals').doc('active-goal').update({
+      restSchedule: [{ from: '2026-10-01', weekdays: [7] }], // weekdays は 0〜6
+    });
+    await rejectUnchanged();
+  });
+
   test.each([{}, { activeGoalId: null }])('legacy欠落3項目だけを根userにも保存しgoalなしをnullにする: %p', async (pointer) => {
     await ref.set({ ...pointer, unrelated: { keep: true } });
     expect(await run()).toEqual({ status: 'initialized' });

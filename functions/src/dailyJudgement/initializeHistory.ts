@@ -115,12 +115,15 @@ async function readCurrentSnapshots(
     const goalDoc = await tx.get(userRef.collection('goals').doc(goalId));
     const currentGoal: unknown = goalDoc.data();
     if (!goalDoc.exists || !isRecord(currentGoal)) throw new InitializeHistoryError();
+    // restSchedule は目標にフィールドがあるときだけ6項目のsnapshotにする(9-3-0の決定)。
+    const hasRestSchedule = hasOwn(currentGoal, 'restSchedule');
     goal = snapshot('goal', {
       goalId,
       startDate: currentGoal.startDate,
       examDate: currentGoal.examDate,
       minDailyMinutes: currentGoal.minDailyMinutes,
       goalDailyMinutes: currentGoal.goalDailyMinutes,
+      ...(hasRestSchedule ? { restSchedule: currentGoal.restSchedule } : {}),
     });
   }
   return { goal, settings, xLink, subscription };

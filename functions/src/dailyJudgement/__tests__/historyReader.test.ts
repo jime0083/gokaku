@@ -270,6 +270,16 @@ describe('historyReader real Firestore Emulator', () => {
     expect(await read()).toEqual({ status: 'noGoal' });
   });
 
+  test('goalのrestScheduleを含めて復元する(9-3b。分解で落とさない)', async () => {
+    const restSchedule = [{ from: '2026-10-01', weekdays: [1] }];
+    const withRest = { ...goal, restSchedule };
+    await entries(ref, 'goal').doc('1').set(entry('goal', 1, start, withRest, withRest));
+    expect(await read()).toEqual({
+      ...expectedAvailable(),
+      goal: { ...expectedAvailable().goal, restSchedule },
+    });
+  });
+
   test('null subscriptionはavailableの確認済み未購入', async () => {
     await entries(ref, 'subscription').doc('1')
       .set(entry('subscription', 1, start, null, null));

@@ -154,13 +154,29 @@ describe('judgeUserDay real Emulator: fixed historical day', () => {
     ['before-start', 'before_start_date'],
     ['expired', 'subscription_inactive'],
     ['unpaid', 'subscription_inactive'],
+    ['rest', 'rest_day'],
   ])('not judged: %s', async (kind, reason) => {
     if (kind === 'exam') await snapshot('goal', { ...goal, examDate: date });
     if (kind === 'before-start') await snapshot('goal', { ...goal, startDate: '2026-10-25' });
     if (kind === 'expired') await snapshot('subscription', { expiresAt: cutoff });
     if (kind === 'unpaid') await snapshot('subscription', null);
+    // date(2026-10-24)は土曜日(weekday=6)
+    if (kind === 'rest') await snapshot('goal', { ...goal, restSchedule: [{ from: '2026-10-01', weekdays: [6] }] });
     expect(await judge()).toEqual({ status: 'skipped', reason });
     expect(await saved()).toBeUndefined();
+  });
+
+  test('9-3b: 休みの曜日と課金切れが重なる日も rest_day(履歴から復元した restSchedule をそのまま判定に渡す)', async () => {
+    await snapshot('goal', { ...goal, restSchedule: [{ from: '2026-10-01', weekdays: [6] }] });
+    await snapshot('subscription', null);
+    expect(await judge()).toEqual({ status: 'skipped', reason: 'rest_day' });
+    expect(await saved()).toBeUndefined();
+  });
+
+  test('9-3b: restSchedule があっても休みの曜日でなければ今までどおり判定する', async () => {
+    // 月曜(weekday=1)だけが休み。date(土曜)は休みでないので判定する
+    await snapshot('goal', { ...goal, restSchedule: [{ from: '2026-10-01', weekdays: [1] }] });
+    await expectCreated(0);
   });
 
   test('9-P2: requirements 11 テスト用アカウントの延長(購入+30日)の履歴を持つ人は翌日0:00も判定される(届いていなければ pending)', async () => {

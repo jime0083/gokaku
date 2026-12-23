@@ -1829,7 +1829,8 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       完了条件: (1) 変える所の一覧とデータの形の案 (2) タスクの分け方 (3) 不明点の一覧(ユーザーに聞くこと)
   [x] 9-3a shared/restDays.ts(休みの日の判定・曜日・日数・変更の追加)と judgementHistory の goal の記録(5/6項目)の検査・比べ方  【セキュリティ確認】
       ※完了(2026-12-23): review・security PASS(npm test 141/2667・test:tz、typecheck・lint)。差し戻し1回(security: 並びが壊れた restSchedule で毎日が休みになる → 使う前に isValidRestSchedule で検査し不正なら RangeError。プロトタイプ経由の restSchedule を拒否)。上限 500 件。申し送り(9-3e): appendRestScheduleChange の出力が 500 件を超えないかを保存の前に確かめる
-  [ ] 9-3b dailyJudgement の rest_day と Functions(judgeUserDay・historyReader・initializeHistory)  【セキュリティ確認】(9-3a の後。9-3c・9-3d と並べてよい)
+  [x] 9-3b dailyJudgement の rest_day と Functions(judgeUserDay・historyReader・initializeHistory)  【セキュリティ確認】(9-3a の後。9-3c・9-3d と並べてよい)
+      ※完了(2026-12-23): review・security PASS(npm test 2703・test:tz・test:functions 64/2005、typecheck・lint)。休みの判定は期間の範囲のチェックの後・課金のチェックの前(どちらも dailyResults を作らず投稿しない。外から見た動きは同じ)。休みの日は dailyResults を作らない
   [ ] 9-3c firestore.rules と tests/rules(作成・数値の変更・3種類の履歴)  【セキュリティ確認】(9-3a の後)
   [ ] 9-3d pace・weeklySummary・achievementNotification の休み対応(9-3a の後)
   [ ] 9-3e アプリの書き込み(buildGoalDocument・saveGoal・replaceGoal・editGoal・editGoalRepository)  【セキュリティ確認】(9-3a・9-3c の後)

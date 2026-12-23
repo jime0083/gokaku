@@ -4,8 +4,19 @@
  * 判定する日:
  * - 判定時刻(judgedAt)の日本時間の日付の前日を判定する(0:00 に前日分を判定)
  * - 判定対象は 目標の開始日(登録日)〜試験日の前日。範囲外の日は判定しない(dailyResults を作らない)
+ * - 休みの曜日(goal.restSchedule。requirements 11「9-3 の詳しい仕様」)に当たる日も判定しない
+ *   (dailyResults を作らず、達成日数・経過日数にも数えない・X へ投稿しない)。
+ *   休みの判定は期間の範囲のチェックのあと・課金のチェックより先に行う(2026-12-23 決定。下記参照)
  * - 判定日の 0:00 時点で課金切れの場合も判定しない(dailyResults を作らず、達成日数・経過日数にも数えない)
  *   課金中 = 判定日の 0:00 時点で subscription.expiresAt より前であること
+ *
+ * 休みの日と課金切れの順番(2026-12-23 決定):
+ * - 休みの曜日はユーザー自身が決めた目標の設定(スケジュール)であり、課金状態とは無関係に
+ *   「この日は判定・投稿をしない」ことが決まっている。そのため休みの日かどうかを先に確認し、
+ *   休みの日なら課金状態を見るまでもなく 'rest_day' を返す
+ * - 課金切れは異常系(本来は判定すべきだが契約が切れている)の診断として区別したい情報のため、
+ *   休みの日(そもそも判定する必要がない想定どおりの日)とは別の理由として残す
+ * - dailyResults を作らない点では両者の結果は同じで、呼び出し側(judgeUserDay)の挙動に違いはない
  *
  * 勉強時間:
  * - その目標(goalId)で計測したセッションだけを使う(目標変更日は変更後の目標で測った分のみ)。
@@ -33,6 +44,7 @@
  */
 
 import { addDays, type DateKey, diffDays, isValidDateKey, jstStartOfDay, toJstDateKey } from './date';
+import { isRestDay, isValidRestSchedule, type RestSchedule } from './restDays';
 import {
   aggregateEffectiveDailyStudyMinutes,
   type CheckedStudySession,
@@ -53,6 +65,8 @@ export type JudgementGoal = {
   minDailyMinutes: number;
   /** 1日の努力目標勉強時間(分) */
   goalDailyMinutes: number;
+  /** 休みの曜日の設定(restDays.ts)。設定がない目標は undefined(休みなし) */
+  restSchedule?: RestSchedule;
 };
 
 /** 課金状態(users/{uid}.subscription の該当項目)。expiresAt は epoch ミリ秒 */
@@ -104,6 +118,7 @@ export type { ExcludedSession };
 export type NotJudgedReason =
   | 'before_start_date' // 判定する日が目標の開始日より前
   | 'exam_date_reached' // 判定する日が試験日当日以降
+  | 'rest_day' // 判定する日が休みの曜日(goal.restSchedule)に当たる
   | 'subscription_inactive'; // 判定日の 0:00 時点で課金切れ(有効期限切れ・課金状態なし)
 
 export type DailyJudgement =
@@ -132,6 +147,9 @@ function assertGoal(goal: JudgementGoal): void {
   }
   assertMinutes(goal.minDailyMinutes, 'minDailyMinutes');
   assertMinutes(goal.goalDailyMinutes, 'goalDailyMinutes');
+  if (goal.restSchedule !== undefined && !isValidRestSchedule(goal.restSchedule)) {
+    throw new RangeError(`restSchedule が不正です: ${JSON.stringify(goal.restSchedule)}`);
+  }
 }
 
 /** その時刻に課金中か(有効期限より前か)。expiresAt が数値でない不正値は RangeError */
@@ -194,7 +212,7 @@ function decidePost(
 
 /**
  * 判定時刻の前日分の達成判定と投稿要否を求める。
- * 判定しない日(開始日より前・試験日当日以降・課金切れ)は judged: false を返す。
+ * 判定しない日(開始日より前・試験日当日以降・休みの曜日・課金切れ)は judged: false を返す。
  * 目標・課金状態・判定時刻が不正な場合は RangeError(セッションの不正は除外して続行)。
  */
 export function judgeDailyResult(input: DailyJudgementInput): DailyJudgement {
@@ -210,6 +228,9 @@ export function judgeDailyResult(input: DailyJudgementInput): DailyJudgement {
   }
   if (diffDays(goal.examDate, date) >= 0) {
     return { judged: false, date, reason: 'exam_date_reached' };
+  }
+  if (isRestDay(goal.restSchedule, date)) {
+    return { judged: false, date, reason: 'rest_day' };
   }
   const cutoff = jstStartOfDay(judgeDate);
   if (!isSubscriptionActiveAt(user.subscription, cutoff)) {

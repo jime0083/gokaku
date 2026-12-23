@@ -210,6 +210,103 @@ describe('課金切れの日は判定しない', () => {
   });
 });
 
+describe('休みの曜日の日は判定しない(9-3b。requirements 11「9-3 の詳しい仕様」)', () => {
+  // TARGET(2026-10-07)は水曜日(weekday=3)
+  const restOnWednesday = [{ from: '2026-10-01', weekdays: [3] as const }];
+
+  it('その日が休みの曜日なら rest_day(達成していても)', () => {
+    const goal = { ...input().goal, restSchedule: restOnWednesday };
+    expect(judgeDailyResult(input({ goal, sessions: [studied(120)] }))).toEqual({
+      judged: false,
+      date: TARGET,
+      reason: 'rest_day',
+    });
+  });
+
+  it('restSchedule フィールドなしの目標は休みなし(今までどおり判定する)', () => {
+    const r = judged({ sessions: [studied(120)] });
+    expect(r.judged).toBe(true);
+  });
+
+  it('休みの曜日に当たらない日は今までどおり判定する', () => {
+    const goal = { ...input().goal, restSchedule: [{ from: '2026-10-01', weekdays: [1] as const }] };
+    const r = judged({ goal, sessions: [studied(120)] });
+    expect(r.judged).toBe(true);
+  });
+
+  it('休みの曜日と課金切れが重なる日は rest_day を返す(休みの判定が先。2026-12-23 決定)', () => {
+    const goal = { ...input().goal, restSchedule: restOnWednesday };
+    const user = { ...input().user, subscription: null };
+    expect(judgeDailyResult(input({ goal, user, sessions: [] }))).toEqual({
+      judged: false,
+      date: TARGET,
+      reason: 'rest_day',
+    });
+  });
+
+  it('試験日当日以降は休みの曜日でも exam_date_reached(期間の範囲のチェックが先)', () => {
+    const goal = { ...input().goal, examDate: TARGET, restSchedule: restOnWednesday };
+    expect(judgeDailyResult(input({ goal }))).toMatchObject({
+      judged: false,
+      reason: 'exam_date_reached',
+    });
+  });
+
+  it('7曜日すべて休みの目標は毎日 rest_day', () => {
+    const goal = {
+      ...input().goal,
+      restSchedule: [{ from: '2026-10-01', weekdays: [0, 1, 2, 3, 4, 5, 6] as const }],
+    };
+    const dates = [
+      ['2026-10-05', '2026-10-06'],
+      ['2026-10-06', '2026-10-07'],
+      ['2026-10-07', '2026-10-08'],
+      ['2026-10-08', '2026-10-09'],
+      ['2026-10-09', '2026-10-10'],
+      ['2026-10-10', '2026-10-11'],
+      ['2026-10-11', '2026-10-12'],
+    ] as const;
+    for (const [target, nextDay] of dates) {
+      expect(judgeDailyResult(input({ goal, judgedAt: jst(`${nextDay}T00:00:00`) }))).toEqual({
+        judged: false,
+        date: target,
+        reason: 'rest_day',
+      });
+    }
+  });
+
+  it('登録のときの休みは開始日から効く(from が開始日)', () => {
+    const goal = { ...input().goal, startDate: TARGET, restSchedule: [{ from: TARGET, weekdays: [3] as const }] };
+    expect(judgeDailyResult(input({ goal, sessions: [] }))).toEqual({
+      judged: false,
+      date: TARGET,
+      reason: 'rest_day',
+    });
+  });
+
+  it('翌日からの変更(from が明日)は当日に効かない', () => {
+    // 変更前は休みなしで今日(TARGET)まで判定、from=翌日の記録から休みになる
+    const tomorrow = '2026-10-08';
+    const goal = {
+      ...input().goal,
+      restSchedule: [{ from: tomorrow, weekdays: [2] as const }],
+    };
+    const r = judged({ goal, sessions: [studied(120)] });
+    expect(r.judged).toBe(true);
+  });
+
+  it('不正な restSchedule(from が昇順でない)は RangeError', () => {
+    const goal = {
+      ...input().goal,
+      restSchedule: [
+        { from: '2026-10-02', weekdays: [2] as const },
+        { from: '2026-10-01', weekdays: [1] as const },
+      ],
+    };
+    expect(() => judgeDailyResult(input({ goal }))).toThrow(RangeError);
+  });
+});
+
 describe('投稿要否(最低未達成 かつ X投稿ON かつ X連携済み かつ 課金中 のみ投稿)', () => {
   const unmet = [studied(30)];
 
