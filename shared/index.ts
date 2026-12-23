@@ -22,6 +22,7 @@ export * from './functionsRegion';
 export * from './homeSummary';
 export * from './missedStudyPost';
 export * from './pace';
+export * from './restDays';
 export * from './studyCheck';
 export * from './studyTime';
 export * from './weeklySummary';

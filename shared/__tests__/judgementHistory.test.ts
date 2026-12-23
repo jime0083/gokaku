@@ -18,6 +18,10 @@ const GOAL = {
   minDailyMinutes: 60,
   goalDailyMinutes: 120,
 };
+const GOAL_WITH_REST = {
+  ...GOAL,
+  restSchedule: [{ from: '2026-10-02', weekdays: [0, 6] }],
+};
 
 const entry = (
   revision: number,
@@ -105,6 +109,22 @@ describe('4streamの最小snapshot検査', () => {
     })).toBe(true);
   });
 
+  it('restSchedule がある目標は6項目を受理する(9-3-0の決定)', () => {
+    expect(isJudgementSnapshot('goal', GOAL_WITH_REST)).toBe(true);
+    expect(isJudgementSnapshot('goal', { ...GOAL, restSchedule: [] })).toBe(true);
+  });
+
+  it('own property ではない(プロトタイプ経由の)restSchedule は拒否する(セキュリティ確認での指摘)', () => {
+    // own property は GOAL と同じ5項目だが、restSchedule がプロトタイプ経由で見える。
+    // own でない restSchedule を見逃すと、後続処理がこの値をそのまま読んで
+    // 検査を経ていない restSchedule を信用してしまう。
+    const maliciousProto = { restSchedule: [{ from: '2000-01-01', weekdays: [0, 1, 2, 3, 4, 5, 6] }] };
+    const valueWithInheritedRestSchedule = Object.assign(Object.create(maliciousProto), GOAL);
+    expect(Object.prototype.hasOwnProperty.call(valueWithInheritedRestSchedule, 'restSchedule')).toBe(false);
+    expect('restSchedule' in valueWithInheritedRestSchedule).toBe(true);
+    expect(isJudgementSnapshot('goal', valueWithInheritedRestSchedule)).toBe(false);
+  });
+
   it.each([
     ['goal', undefined],
     ['goal', {}],
@@ -116,6 +136,13 @@ describe('4streamの最小snapshot検査', () => {
     ['goal', { ...GOAL, goalDailyMinutes: 1.5 }],
     ['goal', { ...GOAL, goalDailyMinutes: Infinity }],
     ['goal', { ...GOAL, targetHours: 100 }],
+    ['goal', { ...GOAL, restSchedule: undefined }], // restSchedule キー自体が余分(値がundefinedでも項目数は6)
+    ['goal', { ...GOAL_WITH_REST, restSchedule: [{ from: '2026-02-30', weekdays: [0] }] }],
+    ['goal', { ...GOAL_WITH_REST, restSchedule: [{ from: '2026-10-02', weekdays: [7] }] }],
+    ['goal', { ...GOAL_WITH_REST, restSchedule: [{ from: '2026-10-02', weekdays: [1, 0] }] }],
+    ['goal', { ...GOAL_WITH_REST, restSchedule: 'not-an-array' }],
+    ['goal', { ...GOAL_WITH_REST, restSchedule: null }],
+    ['goal', { ...GOAL_WITH_REST, restSchedule: [{ from: '2026-10-02', weekdays: [0], extra: 1 }] }],
     ['settings', null],
     ['settings', {}],
     ['settings', { xPostEnabled: 0 }],
@@ -249,6 +276,36 @@ describe('cutoff直前値の選択', () => {
       ],
     })).toEqual({ status: 'available', snapshot: reordered });
   });
+
+  it('restSchedule なし(5項目)からrestSchedule追加(6項目)へのつながりを認める', () => {
+    const before5 = { ...GOAL };
+    const matching5 = { ...GOAL };
+    expect(select({
+      stream: 'goal',
+      parentRevision: 2,
+      cutoff: ts(201),
+      entries: [
+        entry(1, START, before5, before5),
+        entry(2, CUTOFF, matching5, GOAL_WITH_REST),
+      ],
+    })).toEqual({ status: 'available', snapshot: GOAL_WITH_REST });
+  });
+
+  it('restSchedule の中身まで比較してつながりを認める(別インスタンスでも同じ内容ならOK)', () => {
+    const goalWithRestCopy = {
+      ...GOAL,
+      restSchedule: [{ from: '2026-10-02', weekdays: [0, 6] }], // 内容は同じ別インスタンス
+    };
+    expect(select({
+      stream: 'goal',
+      parentRevision: 2,
+      cutoff: ts(201),
+      entries: [
+        entry(1, START, GOAL_WITH_REST, GOAL_WITH_REST),
+        entry(2, CUTOFF, goalWithRestCopy, GOAL_WITH_REST),
+      ],
+    })).toEqual({ status: 'available', snapshot: GOAL_WITH_REST });
+  });
 });
 
 describe('導入後の欠損・不正・整合違反をエラー結果にする', () => {
@@ -331,6 +388,21 @@ describe('導入後の欠損・不正・整合違反をエラー結果にする'
       entries: [
         entry(1),
         { ...entry(2, CUTOFF, OFF, ON), schemaVersion: 2 },
+      ],
+    });
+  });
+
+  it('restSchedule の中身が違えばつながりを認めない(中まで比較する)', () => {
+    const goalWithDifferentRest = {
+      ...GOAL,
+      restSchedule: [{ from: '2026-10-02', weekdays: [1] }], // 内容が違う
+    };
+    expectInvalid({
+      stream: 'goal',
+      parentRevision: 2,
+      entries: [
+        entry(1, START, GOAL_WITH_REST, GOAL_WITH_REST),
+        entry(2, CUTOFF, goalWithDifferentRest, GOAL_WITH_REST),
       ],
     });
   });

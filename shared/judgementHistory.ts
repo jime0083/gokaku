@@ -4,6 +4,7 @@
  */
 import { isValidDateKey } from './date';
 import type { JudgementGoal, JudgementSubscription } from './dailyJudgement';
+import { isValidRestSchedule, type RestSchedule } from './restDays';
 
 export type TimestampLike = {
   readonly seconds: number;
@@ -11,7 +12,8 @@ export type TimestampLike = {
 };
 
 export type JudgementSnapshots = {
-  goal: (JudgementGoal & { goalId: string }) | null;
+  /** restSchedule は目標に設定があるときだけ含む(9-3-0 の決定。ないときは今までどおり5項目) */
+  goal: (JudgementGoal & { goalId: string; restSchedule?: RestSchedule }) | null;
   settings: { xPostEnabled: boolean };
   xLink: { xLinked: boolean };
   subscription: JudgementSubscription | null;
@@ -98,25 +100,37 @@ function isMinutes(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
+/** goal snapshot: restSchedule がある目標は6項目、ないときは今までどおり5項目を受け入れる */
+function isGoalSnapshot(value: unknown): value is JudgementSnapshots['goal'] {
+  if (value === null) return true;
+  if (!isRecord(value)) return false;
+  const hasRestSchedule = Object.prototype.hasOwnProperty.call(value, 'restSchedule');
+  // プロトタイプ経由でのみ見える 'restSchedule'(own property ではない)は拒否する。
+  // own property が5項目の正しい goal に見えても、後続処理が value.restSchedule を
+  // 検査抜きで読み取ってしまうと、継承元の値をそのまま信用してしまう。
+  if (!hasRestSchedule && 'restSchedule' in value) return false;
+  const fields = hasRestSchedule
+    ? ['goalId', 'startDate', 'examDate', 'minDailyMinutes', 'goalDailyMinutes', 'restSchedule']
+    : ['goalId', 'startDate', 'examDate', 'minDailyMinutes', 'goalDailyMinutes'];
+  return hasExactFields(value, fields)
+    && typeof value.goalId === 'string'
+    && value.goalId.length > 0
+    && typeof value.startDate === 'string'
+    && isValidDateKey(value.startDate)
+    && typeof value.examDate === 'string'
+    && isValidDateKey(value.examDate)
+    && isMinutes(value.minDailyMinutes)
+    && isMinutes(value.goalDailyMinutes)
+    && (!hasRestSchedule || isValidRestSchedule(value.restSchedule));
+}
+
 export function isJudgementSnapshot<S extends JudgementStream>(
   stream: S,
   value: unknown,
 ): value is JudgementSnapshots[S] {
   switch (stream) {
     case 'goal':
-      return value === null || (
-        hasExactFields(value, [
-          'goalId', 'startDate', 'examDate', 'minDailyMinutes', 'goalDailyMinutes',
-        ])
-        && typeof value.goalId === 'string'
-        && value.goalId.length > 0
-        && typeof value.startDate === 'string'
-        && isValidDateKey(value.startDate)
-        && typeof value.examDate === 'string'
-        && isValidDateKey(value.examDate)
-        && isMinutes(value.minDailyMinutes)
-        && isMinutes(value.goalDailyMinutes)
-      );
+      return isGoalSnapshot(value);
     case 'settings':
       return hasExactFields(value, ['xPostEnabled'])
         && typeof value.xPostEnabled === 'boolean';
@@ -150,13 +164,30 @@ export function isJudgementHistoryEntry<S extends JudgementStream>(
     && isJudgementSnapshot(stream, value.after);
 }
 
-/** 最小snapshotのフィールドはprimitiveのみ。キーの挿入順に依存しない。 */
+/**
+ * 値の深い比較(配列・プレーンオブジェクトを再帰的に比較。goal の restSchedule のための拡張)。
+ * 他のsnapshotの項目はprimitiveのみのため、挙動は従来の === 比較と変わらない。
+ */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => deepEqual(item, b[index]));
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+      && keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
+  }
+  return false;
+}
+
+/** 最小snapshotのフィールドはprimitiveのみ(goalのrestScheduleのみ配列)。キーの挿入順に依存しない。 */
 function sameSnapshot(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!isRecord(a) || !isRecord(b)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length
-    && keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]);
+    && keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
 }
 
 function invalid(
