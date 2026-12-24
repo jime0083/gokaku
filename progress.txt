@@ -1946,8 +1946,13 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       完了条件: (1) 今の作りのまとめ (2) 案と推奨 (3) ユーザーに決めてもらう点 (4) 実装タスクの案 (5) コードは変えない
       ※完了(2026-12-23): review PASS。設計は docs/design/10-1-timer-limits.md。推奨: 16時間は shared/studyCheck.ts の resolveSessionEnd に time_limit を足す(確認 ON の自動停止と同じ作り)。24時間はサーバー(recordStudySessionEvent)で弾き、400/invalid-argument にする(端末は送り直さない)。決めてもらう点は5つ(2026-12-23 ユーザーが決めた。requirements 12)
       ※2026-12-24 ユーザー指示: 10-1 を 10-2c の確認・1.0.4 の準備と並べて進める(別の worktree。1.0.4 の作業が終わるまで本体に取り込まない)
-  [ ] 10-1b shared/studyCheck.ts に 16時間の上限(STUDY_TIME_LIMIT_MS、終わりの理由 'time_limit')を足す。確認の ON・OFF に関係なく、開始から16時間で計測が終わったものとして扱う(止めた時刻 = 開始+16時間。それより前に止めた・確認の時間切れで止まった場合は今どおり)。shared の計算(dailyJudgement・homeSummary・weeklySummary)に自然に効くことをテストで確かめる。judgeUserDay.ts のコメント(OFF は無制限)を直す  【普通】
+  [x] 10-1b shared/studyCheck.ts に 16時間の上限(STUDY_TIME_LIMIT_MS、終わりの理由 'time_limit')を足す。確認の ON・OFF に関係なく、開始から16時間で計測が終わったものとして扱う(止めた時刻 = 開始+16時間。それより前に止めた・確認の時間切れで止まった場合は今どおり)。shared の計算(dailyJudgement・homeSummary・weeklySummary)に自然に効くことをテストで確かめる。judgeUserDay.ts のコメント(OFF は無制限)を直す  【普通】
       完了条件: (1) studyCheck のユニットテスト(OFF で16時間ちょうど・超え・前に停止、ON で応答し続けて16時間、確認の時間切れが先の場合) (2) 判定・ホーム・週のまとめで16時間を超えた分が数えられないテスト (3) test:tz (4) npm test・typecheck・lint
+      ※完了(2026-12-24): review PASS(npm test 2797・test:tz 578、typecheck・lint・functions build)。worktree のブランチ worktree-agent-adde27e28db8423e6(e59a5a3)。test:functions は本体への取り込みのときに流す
+  [ ] 10-1c アプリの自動停止: useTimerSession で、計測が 'time_limit' になったら確認の時間切れ(check_timeout)と同じ流れで止めて保存・送信し、次に開いたときのお知らせ(autoStopNotice)を出す。お知らせの文は通知と同じ(題「16時間がたちました」本文「計測を自動で止めました。続けるときはもう一度開始してください。」)。ライブアクティビティを終える。10-1b の後  【普通】
+      完了条件: (1) 画面テスト(本物のつなぎ方): 16時間たつとタイマーが止まり、記録の止めた時刻が開始+16時間、お知らせが出る (2) 確認 ON の時間切れが先の場合は今どおり (3) 16時間ちょうどで確認の時間切れが重なる場合 (4) npm test・typecheck・lint
+  [ ] 10-1f 設定の欄の文: 登録の「1日の時間」の画面と「目標数値の変更」の時間の行の下に「1回の計測は最長16時間で自動で止まります」を出す。10-1b の後(10-1c と並べてよい)  【普通】
+      完了条件: (1) 画面テスト(両方の画面で文が出る) (2) iPhone SE のスクショ(両方) (3) npm test・typecheck・lint
       ※実装タスク(10-2 の後。10-1a の設計の案をもとに、渡すときに詳しく書く): 10-1b shared の time_limit(確認 ON・OFF とも)/10-1c アプリの自動停止と次に開いたときのお知らせ/10-1d 16時間後の通知(JS・Swift)/10-1e サーバーの24時間の検査と、記録できなかったお知らせ(Swift の印を含む)/10-1f 設定の欄の文(登録の1日の時間・目標数値の変更)/10-1g E2E・シミュレータの確認
 
 [ ] 10-2 送れなかった計測の操作の溜め場所の一本化(requirements 12)
