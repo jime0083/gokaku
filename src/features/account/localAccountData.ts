@@ -94,10 +94,16 @@ function isLegacyArrayItem(key: string, item: unknown): item is RecordValue {
   return object(item) && item.uid === undefined &&
     (key === TIMER_SESSIONS_STORAGE_KEY ? validSession(item) : validEvent(item));
 }
+/** autoStopNotice の reason(10-1c)。省略時は 'check_timeout' として扱う(過去の保存形式との互換) */
+function validAutoStopNoticeReason(value: unknown): boolean {
+  return value === undefined || value === 'check_timeout' || value === 'time_limit';
+}
 function isLegacySingleValue(key: string, value: RecordValue): boolean {
   if (value.uid !== undefined) return false;
   if (key === ONBOARDING_DRAFT_STORAGE_KEY) return validDraft(value);
-  if (key === AUTO_STOP_NOTICE_STORAGE_KEY) return finite(value.stoppedAt);
+  if (key === AUTO_STOP_NOTICE_STORAGE_KEY) {
+    return finite(value.stoppedAt) && validAutoStopNoticeReason(value.reason);
+  }
   return false;
 }
 
@@ -155,7 +161,8 @@ function analyze(uid: string, entries: readonly RawEntry[]): {
       } else {
         valid = value.version === LOCAL_ACCOUNT_ENVELOPE_VERSION &&
           (key === ONBOARDING_DRAFT_STORAGE_KEY ? validDraft(value.value) :
-            object(value.value) && finite(value.value.stoppedAt));
+            object(value.value) && finite(value.value.stoppedAt) &&
+              validAutoStopNoticeReason(value.value.reason));
       }
       if (!valid) { unknownKeys.add(key); continue; }
       if (value.uid === uid) mutations.push({ key, raw: null });

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, renderRouter, screen, waitFor } from 'expo-rou
 import { AppState } from 'react-native';
 import type { ReactTestRendererNode } from 'react-test-renderer';
 
-import { STUDY_CHECK_INTERVAL_MS, STUDY_CHECK_RESPONSE_WINDOW_MS } from '@shared/index';
+import { STUDY_CHECK_INTERVAL_MS, STUDY_CHECK_RESPONSE_WINDOW_MS, STUDY_TIME_LIMIT_MS } from '@shared/index';
 
 import { startLocalSession } from '@/features/timer/storage';
 import { getCurrentUid } from '@/config/firebase';
@@ -497,6 +497,46 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
         expect.objectContaining({ action: 'stop', clientTimeMs: checkAt(startAt, 1) }),
         expect.objectContaining({ assertCurrentUid: expect.any(Function) }),
       );
+    });
+  });
+
+  describe('1回の計測の16時間の上限(10-1c。requirements 12, problem P-027)', () => {
+    it('確認OFF・16時間を超えると自動停止し、確認の時間切れとは別の題・本文のお知らせが出る', async () => {
+      mockFetchCheckEnabled.mockResolvedValue(false);
+      const startAt = new Date('2026-10-10T00:00:00+09:00').getTime();
+      jest.setSystemTime(startAt);
+      await renderTimerRouter();
+
+      await waitFor(() => screen.getByTestId('timer-toggle-button'));
+      await fireEvent.press(screen.getByTestId('timer-toggle-button'));
+      await waitFor(() => screen.getByTestId('timer-status-text'));
+
+      await act(async () => {
+        jest.advanceTimersByTime(STUDY_TIME_LIMIT_MS + 60 * 1000);
+      });
+
+      await waitFor(() => expect(screen.queryByTestId('timer-status-text')).toBeNull());
+      expect(screen.getByTestId('timer-today-total-text').props.children).toBe('今日の勉強時間 16時間0分');
+
+      await waitFor(() => screen.getByTestId('timer-time-limit-notice'));
+      expect(screen.getByTestId('timer-time-limit-notice-title').props.children).toBe('16時間がたちました');
+      expect(screen.getByTestId('timer-time-limit-notice-text').props.children).toBe(
+        '計測を自動で止めました。続けるときはもう一度開始してください。',
+      );
+      expect(screen.queryByTestId('timer-auto-stop-notice')).toBeNull();
+      expect(mockEnqueueAndSendStudyEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'stop', clientTimeMs: startAt + STUDY_TIME_LIMIT_MS }),
+        expect.objectContaining({ assertCurrentUid: expect.any(Function) }),
+      );
+
+      await fireEvent.press(screen.getByTestId('timer-time-limit-notice-close-button'));
+      await waitFor(() => expect(screen.queryByTestId('timer-time-limit-notice')).toBeNull());
+
+      // 再表示しても二度と出ない
+      await cleanup();
+      await renderTimerRouter();
+      await waitFor(() => screen.getByTestId('timer-elapsed-text'));
+      expect(screen.queryByTestId('timer-time-limit-notice')).toBeNull();
     });
   });
 

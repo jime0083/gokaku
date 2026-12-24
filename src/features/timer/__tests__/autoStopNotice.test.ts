@@ -80,4 +80,35 @@ describe('autoStopNotice(5-2b: 無応答による自動停止のお知らせ。r
     await clearAutoStopNotice();
     expect(await loadAutoStopNotice()).toBeNull();
   });
+
+  describe('reason(10-1c。requirements 12。16時間の上限による自動停止)', () => {
+    it('reason を省略・check_timeout は今までどおり reason を含まない形で保存する(過去の保存形式と同じ)', async () => {
+      await writeAutoStopNotice(12_345, 'user-a', 'check_timeout');
+      const raw = await AsyncStorage.getItem(AUTO_STOP_NOTICE_STORAGE_KEY);
+      expect(JSON.parse(raw!)).toEqual({ version: 2, uid: 'user-a', value: { stoppedAt: 12_345 } });
+      expect(await loadAutoStopNotice()).toEqual({ stoppedAt: 12_345, uid: 'user-a' });
+    });
+
+    it('time_limit は reason 付きで保存・読み込みされる(確認の時間切れとは区別する)', async () => {
+      await writeAutoStopNotice(12_345, 'user-a', 'time_limit');
+      const raw = await AsyncStorage.getItem(AUTO_STOP_NOTICE_STORAGE_KEY);
+      expect(JSON.parse(raw!)).toEqual({
+        version: 2, uid: 'user-a', value: { stoppedAt: 12_345, reason: 'time_limit' },
+      });
+      expect(await loadAutoStopNotice()).toEqual({ stoppedAt: 12_345, uid: 'user-a', reason: 'time_limit' });
+    });
+
+    it('UID なしでも time_limit の reason を保存・読み込みできる', async () => {
+      await writeAutoStopNotice(12_345, undefined, 'time_limit');
+      expect(await loadAutoStopNotice()).toEqual({ stoppedAt: 12_345, reason: 'time_limit' });
+    });
+
+    it('不正な reason(check_timeout・time_limit 以外)は読み込まない', async () => {
+      await AsyncStorage.setItem(
+        AUTO_STOP_NOTICE_STORAGE_KEY,
+        JSON.stringify({ stoppedAt: 12_345, reason: 'other' }),
+      );
+      expect(await loadAutoStopNotice()).toBeNull();
+    });
+  });
 });

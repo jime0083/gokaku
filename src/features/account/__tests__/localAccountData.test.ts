@@ -104,6 +104,7 @@ it.each([
   [DRAFT, { version: 3, uid: UID, value: INITIAL_ONBOARDING_DRAFT }],
   [DRAFT, envelope(UID, { ...INITIAL_ONBOARDING_DRAFT, subjectCount: '3' })],
   [NOTICE, envelope(UID, { stoppedAt: null })],
+  [NOTICE, envelope(UID, { stoppedAt: 200, reason: 'other' })],
   [META, { uid: UID, expiresAt: null }],
   [REPLACEMENT + UID, replacement(OTHER)],
   [REPLACEMENT + UID, { ...replacement(), oldSessionIds: [null] }],
@@ -111,6 +112,22 @@ it.each([
   [REPLACEMENT + '%ZZ', replacement()],
 ] as const)('rejects invalid single value at %s', (key, value) => {
   expect(parseLocalAccountData(UID, [entry(key, value)]).ownership).toBe('unknown');
+});
+it('accepts the autoStopNotice reason field (10-1c. requirements 12): legacy and v2 envelope, time_limit', () => {
+  // legacy(UID 無し。値はそのままでは「誰のものでもない」として known 扱い)
+  expect(parseLocalAccountData(UID, [entry(NOTICE, { stoppedAt: 200, reason: 'time_limit' })]))
+    .toMatchObject({ ownership: 'known' });
+  // v2 envelope で reason: 'time_limit' を持つ本人の notice は known かつ cleanup 対象になる
+  const h = harness([entry(NOTICE, envelope(UID, { stoppedAt: 200, reason: 'time_limit' }))]);
+  expect(parseLocalAccountData(UID, [entry(NOTICE, envelope(UID, { stoppedAt: 200, reason: 'time_limit' }))]))
+    .toMatchObject({ ownership: 'known' });
+  return cleanupLocalAccountData(UID, h.store, h.guard).then(() => {
+    expect([...h.data.keys()]).toEqual([]);
+  });
+});
+it('rejects a legacy autoStopNotice with an invalid reason (not check_timeout/time_limit)', () => {
+  expect(parseLocalAccountData(UID, [entry(NOTICE, { stoppedAt: 200, reason: 'other' })]).ownership)
+    .toBe('unknown');
 });
 it('ignores permission history, checkpoint and unrelated keys even with malformed raw', async () => {
   const entries: RawEntry[] = [

@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { STUDY_CHECK_INTERVAL_MS, STUDY_TIME_LIMIT_MS } from '@shared/index';
+
 import { createAccountOperationGate } from '../../account/accountOperationGate';
 
 import * as timerNotice from '../autoStopNotice';
@@ -201,6 +203,60 @@ it('legacy(uidの無い)計測中セッションは自動停止の対象にな�
   expect(mockEnqueue).not.toHaveBeenCalled();
   expect((await loadLocalSessions())[0]).toEqual({
     startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations: [],
+  });
+});
+
+describe('1回の計測の16時間の上限(10-1c。requirements 12, problem P-027)', () => {
+  it('確認OFF・16時間を超えると time_limit で自動停止し、reason 付きの notice を保存・表示する', async () => {
+    await startLocalSession(START_AT, 'seed', false, 'user-a');
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 60 * 60_000); // 17時間後
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
+    const expected = { stoppedAt: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a', reason: 'time_limit' as const };
+    expect(hook.result.current.autoStopNotice).toEqual(expected);
+    expect(await loadAutoStopNotice()).toEqual(expected);
+    expect(hook.result.current.isRunning).toBe(false);
+    expect((await loadLocalSessions())[0]?.stopAt).toBe(START_AT + STUDY_TIME_LIMIT_MS);
+    expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
+      sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a',
+    });
+  });
+
+  it('確認ON・確認の時間切れの時刻がちょうど16時間に重なる場合は time_limit を優先する(10-1bのレビューの申し送り)', async () => {
+    // 1〜7回目(2h,4h,...,14h)はすべて応答し、8回目(16時間ちょうど)だけ無応答のまま応答期限を過ぎる
+    const confirmations = Array.from({ length: 7 }, (_unused, index) =>
+      START_AT + (index + 1) * STUDY_CHECK_INTERVAL_MS + 60_000);
+    await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+      { startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations, uid: 'user-a' },
+    ]));
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 15 * 60_000); // 8回目の応答期限(16時間10分)を過ぎた時刻
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
+    expect(hook.result.current.autoStopNotice).toEqual({
+      stoppedAt: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a', reason: 'time_limit',
+    });
+    expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
+      sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a',
+    });
+    // 無応答による確認(勉強中?)の予約は取り消す(すでに計測が終わっているため、9回目を予約しない)
+    const notifications = jest.requireMock('../studyCheckNotifications');
+    expect(notifications.cancelStudyCheckNotification).toHaveBeenCalled();
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
+  });
+
+  it('legacy(uidの無い)計測中セッションは16時間の上限の対象にならない(problem P-179)', async () => {
+    await startLocalSession(START_AT, 'seed', false);
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 60 * 60_000);
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    expect(hook.result.current.autoStopNotice).toBeNull();
+    expect(hook.result.current.isRunning).toBe(false);
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect((await loadLocalSessions())[0]).toEqual({
+      startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: false, confirmations: [],
+    });
   });
 });
 

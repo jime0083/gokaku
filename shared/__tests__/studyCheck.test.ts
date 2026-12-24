@@ -281,6 +281,30 @@ describe('resolveSessionEnd: 16時間の上限(確認の ON/OFF に関係なく�
       endReason: 'check_timeout',
     });
   });
+
+  it('確認の時間切れの時刻がちょうど16時間に重なる場合は time_limit を優先する(10-1bのレビューの申し送り。境界)', () => {
+    // 8回目(16時間ちょうど)より前の7回はすべて応答し、8回目だけ無応答のまま18時間後に手動停止
+    // (8回目の応答期限 = 16時間10分 より後)。8回目の check_timeout の時刻は startAt+16時間と
+    // ちょうど一致するため、time_limit に置き換わる(check_timeout にはならない)
+    const confirmations = Array.from({ length: 7 }, (_unused, index) => checkAt(index + 1) + MIN);
+    const stopAt = START + 18 * 60 * MIN;
+    expect(resolveSessionEnd(session({ confirmations, stopAt }), stopAt)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS,
+      endReason: 'time_limit',
+    });
+    // 念のため: 8回目の check_timeout の時刻そのものが startAt+16時間と一致することを確かめる
+    expect(checkAt(8)).toBe(START + STUDY_TIME_LIMIT_MS);
+  });
+
+  it('確認の時間切れの時刻が16時間の1ミリ秒前なら check_timeout のまま(境界の反対側)', () => {
+    // 間隔を16時間より1ミリ秒短くし、1回目(唯一の)確認の時刻が16時間の1ミリ秒前になるようにする
+    const intervalMs = STUDY_TIME_LIMIT_MS - 1;
+    const stopAt = START + 20 * 60 * MIN;
+    expect(resolveSessionEnd(session({ stopAt }), stopAt, intervalMs)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS - 1,
+      endReason: 'check_timeout',
+    });
+  });
 });
 
 describe('resolveSessionEnd: 入力チェック', () => {

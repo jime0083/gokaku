@@ -70,7 +70,25 @@ export default function TimerScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      {autoStopNotice ? (
+      {autoStopNotice?.reason === 'time_limit' ? (
+        <View testID="timer-time-limit-notice" style={styles.notice}>
+          <View style={styles.noticeTextGroup}>
+            <Text testID="timer-time-limit-notice-title" style={styles.noticeTitle}>
+              16時間がたちました
+            </Text>
+            <Text testID="timer-time-limit-notice-text" style={styles.noticeBody}>
+              計測を自動で止めました。続けるときはもう一度開始してください。
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            testID="timer-time-limit-notice-close-button"
+            onPress={() => void dismissAutoStopNotice()}
+          >
+            <Text style={styles.noticeCloseText}>閉じる</Text>
+          </Pressable>
+        </View>
+      ) : autoStopNotice ? (
         <View testID="timer-auto-stop-notice" style={styles.notice}>
           <Text testID="timer-auto-stop-notice-text" style={styles.noticeText}>
             {`「勉強中？」に応答がなかったため、${formatJstHourMinute(autoStopNotice.stoppedAt)}で計測を停止しました`}
@@ -177,6 +195,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.sm,
     padding: spacing.md,
+  },
+  noticeTextGroup: {
+    flex: 1,
+    marginRight: spacing.md,
+  },
+  noticeTitle: {
+    fontSize: typography.caption.fontSize,
+    fontWeight: 'bold',
+    color: colors.text,
+  },
+  noticeBody: {
+    marginTop: spacing.xs,
+    fontSize: typography.caption.fontSize,
+    color: colors.text,
   },
   noticeText: {
     flex: 1,
