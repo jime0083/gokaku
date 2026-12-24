@@ -39,10 +39,12 @@ import {
 import {
   addStudyCheckConfirmListener,
   cancelStudyCheckNotification,
+  cancelStudyTimeLimitNotification,
   configureStudyCheckNotifications,
   consumeLastStudyCheckConfirmOnLaunch,
   requestNotificationPermissionOnce,
   scheduleStudyCheckNotification,
+  scheduleStudyTimeLimitNotification,
 } from './studyCheckNotifications';
 import { enqueueAndSendStudyEvent, flushStudyEventQueue } from './studyEventSender';
 
@@ -436,6 +438,7 @@ export function useTimerSession(): TimerSessionState {
       setAutoStopNoticeState(reason === 'time_limit' ? { stoppedAt, uid: expectedUid, reason } : { stoppedAt, uid: expectedUid });
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        cancelStudyTimeLimitNotification(),
         syncAchievementNotificationsFor(ownedUpdated, stoppedAt, lease, expectedUid),
         notifyNativeMeasurementStop(target.sessionId).catch(() => {}),
         enqueueAndSendStudyEvent({
@@ -481,6 +484,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         syncScheduledNotification(findActiveSession(ownedUpdated), now, lease),
+        scheduleStudyTimeLimitNotification(now, ownerUid),
         syncAchievementNotificationsFor(stored, now, lease, ownerUid, now),
         notifyNativeMeasurementStart(sessionId, now, checkEnabled).catch(() => {}),
         enqueueAndSendStudyEvent({
@@ -506,6 +510,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        cancelStudyTimeLimitNotification(),
         syncAchievementNotificationsFor(ownedUpdated, now, lease, expectedUid),
         ...(target ? [
           notifyNativeMeasurementStop(target.sessionId).catch(() => {}),

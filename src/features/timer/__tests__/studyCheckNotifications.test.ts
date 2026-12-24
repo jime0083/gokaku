@@ -8,9 +8,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 
+import { STUDY_TIME_LIMIT_MS } from '@shared/index';
+
 import {
   addStudyCheckConfirmListener,
   cancelStudyCheckNotification,
+  cancelStudyTimeLimitNotification,
   configureStudyCheckNotifications,
   consumeLastStudyCheckConfirmOnLaunch,
   isNotificationPermissionGranted,
@@ -18,8 +21,10 @@ import {
   requestNotificationPermissionOnce,
   resetStudyCheckNotificationsConfiguredForTest,
   scheduleStudyCheckNotification,
+  scheduleStudyTimeLimitNotification,
   STUDY_CHECK_ACTION_IDENTIFIER,
   STUDY_CHECK_NOTIFICATION_IDENTIFIER,
+  STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
 } from '@/features/timer/studyCheckNotifications';
 import {
   ACHIEVEMENT_NOTIFICATION_IDENTIFIER,
@@ -171,6 +176,71 @@ describe('予約・取り消し(識別子を使う)', () => {
     await cancelStudyCheckNotification();
     expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
       STUDY_CHECK_NOTIFICATION_IDENTIFIER,
+    );
+  });
+});
+
+describe('16時間の上限による自動停止の通知(10-1d。requirements 12, problem P-027)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('scheduleStudyTimeLimitNotification は開始時刻から16時間後に、固定の識別子(「勉強中?」とは別)で予約する', async () => {
+    const startAtMs = Date.now();
+    await scheduleStudyTimeLimitNotification(startAtMs);
+
+    expect(STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER).not.toBe(STUDY_CHECK_NOTIFICATION_IDENTIFIER);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+        content: expect.objectContaining({
+          title: '16時間がたちました',
+          body: '計測を自動で止めました。続けるときはもう一度開始してください。',
+        }),
+        trigger: { type: 'timeInterval', seconds: Math.round(STUDY_TIME_LIMIT_MS / 1000) },
+      }),
+    );
+  });
+
+  it.each(['user-a', ' user-a '])('新規予約の所有UID %pをそのままdataへ保持する', async (uid) => {
+    await scheduleStudyTimeLimitNotification(Date.now(), uid);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(expect.objectContaining({
+      identifier: STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+      content: {
+        title: '16時間がたちました',
+        body: '計測を自動で止めました。続けるときはもう一度開始してください。',
+        data: { uid },
+      },
+    }));
+  });
+
+  it('UID省略時はdataを付加しない', async () => {
+    await scheduleStudyTimeLimitNotification(Date.now());
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(expect.objectContaining({
+      content: {
+        title: '16時間がたちました',
+        body: '計測を自動で止めました。続けるときはもう一度開始してください。',
+      },
+    }));
+  });
+
+  it.each(['', '   ', '\t\n', null, 0, false, {}, []])('不正UID %pはOS操作前にrejectする', async (uid) => {
+    await expect(scheduleStudyTimeLimitNotification(Date.now(), uid as string))
+      .rejects.toThrow('study-time-limit-notification-invalid-uid');
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(Notifications.getPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it('通知の許可がないときは何もしない(予約を呼ばない)', async () => {
+    (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValueOnce({ status: 'denied', granted: false });
+
+    await scheduleStudyTimeLimitNotification(Date.now(), 'user-a');
+
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it('cancelStudyTimeLimitNotification は同じ識別子を取り消す', async () => {
+    await cancelStudyTimeLimitNotification();
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
     );
   });
 });

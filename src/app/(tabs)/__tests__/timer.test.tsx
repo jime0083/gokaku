@@ -116,7 +116,11 @@ jest.mock('@/features/timer/lockscreenSync', () => ({
 const studyCheckNotifications =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require('@/features/timer/studyCheckNotifications') as typeof import('@/features/timer/studyCheckNotifications');
-const { STUDY_CHECK_ACTION_IDENTIFIER, STUDY_CHECK_NOTIFICATION_IDENTIFIER } = studyCheckNotifications;
+const {
+  STUDY_CHECK_ACTION_IDENTIFIER,
+  STUDY_CHECK_NOTIFICATION_IDENTIFIER,
+  STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+} = studyCheckNotifications;
 
 /**
  * renderRouter の初期レンダリングを await act で包む(renderRouter 自体は同期的に返すが、
@@ -594,10 +598,18 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
 
         await waitFor(() => expect(scheduleSpy).toHaveBeenCalledWith(startAt + 120_000, TIMER_TEST_UID));
         expect(mockGetStudyCheckDevOverride).toHaveBeenCalled();
-        expect(Notifications.scheduleNotificationAsync).toHaveBeenLastCalledWith(
+        expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
           expect.objectContaining({
             identifier: STUDY_CHECK_NOTIFICATION_IDENTIFIER,
             trigger: { type: 'timeInterval', seconds: 120 },
+          }),
+        );
+        // 16時間の上限(10-1d)は開発用の短縮設定(STUDY_CHECK_INTERVAL_MS 等)の影響を受けず、
+        // 常に STUDY_TIME_LIMIT_MS(固定16時間)で予約する
+        expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            identifier: STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+            trigger: { type: 'timeInterval', seconds: STUDY_TIME_LIMIT_MS / 1000 },
           }),
         );
       });
@@ -643,7 +655,7 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       });
     });
 
-    it('確認OFFのときは通知を予約しない', async () => {
+    it('確認OFFのときは「勉強中?」の通知を予約しない(10-1d: 16時間の上限の通知は確認ON/OFFに関わらず予約する)', async () => {
       mockFetchCheckEnabled.mockResolvedValue(false);
       const startAt = new Date('2026-10-10T10:00:00+09:00').getTime();
       jest.setSystemTime(startAt);
@@ -653,7 +665,15 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
       await fireEvent.press(screen.getByTestId('timer-toggle-button'));
       await waitFor(() => screen.getByTestId('timer-status-text'));
 
-      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalledWith(
+        expect.objectContaining({ identifier: STUDY_CHECK_NOTIFICATION_IDENTIFIER }),
+      );
+      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          identifier: STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+          trigger: { type: 'timeInterval', seconds: STUDY_TIME_LIMIT_MS / 1000 },
+        }),
+      );
     });
 
     it('停止すると予約していた通知を取り消す', async () => {
@@ -672,6 +692,10 @@ describe('タイマー画面(5-1a・5-2b。requirements 3-2, 4-6)', () => {
         expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
           STUDY_CHECK_NOTIFICATION_IDENTIFIER,
         ),
+      );
+      // 16時間の上限の通知(10-1d)も、止めたら一緒に取り消す
+      expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+        STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
       );
     });
 

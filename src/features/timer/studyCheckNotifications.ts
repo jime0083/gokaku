@@ -4,6 +4,8 @@ import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { STUDY_TIME_LIMIT_MS } from '@shared/index';
+
 import { fetchCheckEnabled } from './checkEnabledRepository';
 import { isAchievementOrMissedNotificationIdentifier } from './achievementNotificationScheduler';
 
@@ -165,6 +167,45 @@ export async function scheduleStudyCheckNotification(checkAtMs: number, ownerUid
 /** 予約中の確認の通知を取り消す(予約がなくても安全に呼べる) */
 export async function cancelStudyCheckNotification(): Promise<void> {
   await Notifications.cancelScheduledNotificationAsync(STUDY_CHECK_NOTIFICATION_IDENTIFIER);
+}
+
+/**
+ * 16時間の上限による自動停止を知らせるローカル通知(10-1d。requirements 12, problem P-027)の識別子。
+ * 「勉強中?」確認の通知(STUDY_CHECK_NOTIFICATION_IDENTIFIER)とは別の識別子にすることで、
+ * 互いに消し合わない(それぞれ cancel しても他方は残る)。
+ * ロック画面・ControlWidget から始めたとき(targets/_shared/StudySyncCore.swift の
+ * StudySyncTimeLimitNotification)も同じ識別子を使う(通知センターには区別がないため)
+ */
+export const STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER = 'study-time-limit-notification';
+
+/**
+ * 計測の開始時刻(startAtMs)から16時間(STUDY_TIME_LIMIT_MS。shared/studyCheck.ts)後に、
+ * 自動停止を知らせるローカル通知を1件予約する(既存の予約があれば置き換える。10-1d)。
+ * 通知の許可がないときは何もしない(requirements 12 完了条件 (3))
+ */
+export async function scheduleStudyTimeLimitNotification(startAtMs: number, ownerUid?: string): Promise<void> {
+  if (ownerUid !== undefined && (typeof ownerUid !== 'string' || ownerUid.trim().length === 0)) {
+    throw new Error('study-time-limit-notification-invalid-uid');
+  }
+  const granted = await isNotificationPermissionGranted();
+  if (!granted) {
+    return;
+  }
+  const seconds = Math.max(1, Math.round((startAtMs + STUDY_TIME_LIMIT_MS - Date.now()) / 1000));
+  await Notifications.scheduleNotificationAsync({
+    identifier: STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER,
+    content: {
+      title: '16時間がたちました',
+      body: '計測を自動で止めました。続けるときはもう一度開始してください。',
+      ...(ownerUid === undefined ? {} : { data: { uid: ownerUid } }),
+    },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds },
+  });
+}
+
+/** 予約中の16時間の上限の通知を取り消す(予約がなくても安全に呼べる) */
+export async function cancelStudyTimeLimitNotification(): Promise<void> {
+  await Notifications.cancelScheduledNotificationAsync(STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER);
 }
 
 /** 「勉強中」応答(今の受け取った時刻を応答時刻とする。requirements 3-2, 5-2c) */

@@ -922,6 +922,42 @@ enum StudySyncCheckNotification {
     }
 }
 
+/// 1回の計測が16時間(STUDY_TIME_LIMIT_MS)に達して自動で止まったことを知らせる通知
+/// (10-1d。requirements 12, problem P-027)。JS 側(src/features/timer/studyCheckNotifications.ts の
+/// STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER)とまったく同じ識別子・文言を使う(通知センターには
+/// どちらから予約したかの区別がないため)。「勉強中?」確認の通知(StudySyncCheckNotification)とは
+/// 別の識別子にすることで、互いに消し合わない。確認 ON/OFF に関わらず、計測を開始したら必ず予約する
+enum StudySyncTimeLimitNotification {
+    /// 予約する通知の識別子(JS の STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER と同じ)
+    static let notificationIdentifier = "study-time-limit-notification"
+    /// 1回の計測の上限(16時間)。shared/studyCheck.ts の STUDY_TIME_LIMIT_MS(ミリ秒)と同じ値
+    static let timeLimitIntervalSeconds: TimeInterval = 16 * 60 * 60
+
+    /// 計測の開始時刻(startedAt)から timeLimitIntervalSeconds 後に通知を1件予約する
+    /// (既存の予約があれば置き換える)
+    static func schedule(startedAt: Date) async {
+        let content = UNMutableNotificationContent()
+        content.title = "16時間がたちました"
+        content.body = "計測を自動で止めました。続けるときはもう一度開始してください。"
+        let fireAt = startedAt.addingTimeInterval(timeLimitIntervalSeconds)
+        let seconds = max(1, fireAt.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        let request = UNNotificationRequest(
+            identifier: notificationIdentifier,
+            content: content,
+            trigger: trigger
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 予約中の16時間の上限の通知を取り消す(予約がなくても安全に呼べる)
+    static func cancel() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [notificationIdentifier]
+        )
+    }
+}
+
 /// ロック画面(ライブアクティビティの停止ボタン。StopStudyIntent)で止めた最後の計測
 /// (5-3c-5a。requirements 3-2「ロック画面で止めたあとにアプリを開いたときは…」)。
 /// アプリが次に開かれたとき(5-3c-5b)に、この sessionId・stopAt を使って端末内の記録を
