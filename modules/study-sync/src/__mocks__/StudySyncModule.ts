@@ -4,6 +4,7 @@ import type {
   AchievementNotificationSharedState,
   ActiveStudySession,
   LastLockscreenStop,
+  PendingNativeStudyEvent,
 } from '../StudySync.types';
 
 /**
@@ -61,6 +62,7 @@ const studySyncModuleMock = {
   ),
   flushQueue: jest.fn<Promise<number>, []>(() => Promise.resolve(0)),
   getPendingQueueCount: jest.fn<number, []>(() => 0),
+  getPendingStudyEvents: jest.fn<PendingNativeStudyEvent[], [uid: string]>(() => []),
   getPendingQueueWaitingForTokenCount: jest.fn<number, []>(() => 0),
   debugSendStudySyncEvent: jest.fn<
     Promise<boolean>,

@@ -68,6 +68,24 @@ export type AccountOperationBlock = {
   operationId: string;
 };
 
+/**
+ * Swift 側の送信待ちキュー(targets/_shared/StudySyncCore.swift の StudySyncQueue)にある1件
+ * (10-2b。requirements 12「送れなかった計測の操作の溜め場所の一本化」案C。
+ * docs/design/10-2-pending-queue.md 4章)。getPendingStudyEvents が返す読み出し専用の形で、
+ * 送信・削除は行わない。JS 側の PendingStudyEvent(src/features/timer/studyEventQueue.ts)と違い、
+ * goalId を持つ(StudySyncEvent は操作の時点の goalId をキューに積む時点で埋め込んでいるため)
+ */
+export type PendingNativeStudyEvent = {
+  sessionId: string;
+  goalId: string;
+  action: 'start' | 'stop' | 'confirm';
+  /** 端末時刻(epoch ミリ秒) */
+  clientTimeMs: number;
+  idempotencyKey: string;
+  /** action が 'start' のときだけ値を持つ */
+  checkEnabled?: boolean;
+};
+
 /** 専用lease内で検査したnative状態。pendingRecordsは対象UIDだけ。 */
 export type AccountOperationInspection = {
   measuring: boolean;

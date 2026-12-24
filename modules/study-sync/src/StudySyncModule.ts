@@ -6,6 +6,7 @@ import type {
   AchievementNotificationSharedState,
   ActiveStudySession,
   LastLockscreenStop,
+  PendingNativeStudyEvent,
 } from './StudySync.types';
 
 /**
@@ -88,6 +89,13 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
   stopMeasurement(uid: string, goalId: string, sessionId: string): Promise<boolean>;
   flushQueue(): Promise<number>;
   getPendingQueueCount(): number;
+  /**
+   * 指定した uid の、Swift 側の送信待ちキュー(StudySyncQueue)にある未送信の操作を
+   * 古い順で返す(読み出し専用。10-2b)。送信・削除は行わない。
+   * JS の送信待ち(src/features/timer/studyEventQueue.ts の loadStudyEventQueue)と横断して
+   * 「本人の未送信の操作」を読むためのヘルパー(src/features/timer/pendingStudyOperations.ts)が使う
+   */
+  getPendingStudyEvents(uid: string): PendingNativeStudyEvent[];
   /**
    * 開発ビルド専用: キューに溜まっている項目のうち、「トークンを待つ」印が付いている件数(5-3c-6)。
    * Swift 側は #if DEBUG 内でのみ登録するため Release には存在しない。__DEV__ のときだけ呼ぶこと。

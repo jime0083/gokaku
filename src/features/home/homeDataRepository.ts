@@ -13,16 +13,31 @@
  * (`match /{document=**} { allow read: if isOwner(uid); }`)ため、
  * サブコレクション(goals・dailyResults・sessions)への where 絞り込みのクエリも本人は実行できる。
  *
- * 端末の送信前の計測を足す(8-6f-3。requirements 4-6「端末にあってまだサーバーに届いていない計測
- * (停止の送信中・圏外で送れていないもの)も足す。同じ計測を二重に数えない」。problem P-214):
- * 「停止」はサーバーへの送信(recordStudyEvent)の完了を待たずに画面が戻るため、停止直後にホームへ
- * 切り替えると、サーバーの該当セッションがまだ stopAt=null(計測中)のことがある。送信待ちの列
- * (studyEventQueue.loadPendingStopSessionIds)で「停止がまだ届いていないセッションID」を調べ、
- * その sessionId の端末の記録(storage.loadLocalSessions。ログイン中の uid の分だけ)で、サーバーの
- * 一覧にある同じ sessionId の項目を置き換える(未送信ならサーバーに無いので新規に足す)。
- * goal の切り替えは送信待ちの列が空になってから行う(6-3a)ため、この一覧に入っている sessionId は
- * 必ず今の目標(activeGoalId)の計測になる。計測中(まだ止めていない)のセッションは対象にしない
- * (今までどおりサーバーに同期されてから表示する)
+ * 端末の送信前の計測を足す(8-6f-3・10-2c。requirements 4-6「端末にあってまだサーバーに届いていない計測
+ * (停止の送信中・圏外で送れていないもの)も足す。同じ計測を二重に数えない」。problem P-214・P-215):
+ * 「停止」はサーバーへの送信(recordStudyEvent/nativeSync)の完了を待たずに画面・ロック画面が戻るため、
+ * 停止直後にホームへ切り替えると、サーバーの該当セッションがまだ stopAt=null(計測中)のことがある。
+ * JS・Swift の送信待ちを横断して読むヘルパー(pendingStudyOperations.loadPendingStudyOperations。10-2b)で
+ * 「停止がまだ届いていないセッションID」を調べ、次の2段階で足す:
+ * 1. その sessionId の端末の記録(storage.loadLocalSessions。ログイン中の uid の分だけ)で、サーバーの
+ *    一覧にある同じ sessionId の項目を置き換える(未送信ならサーバーに無いので新規に足す。
+ *    mergePendingLocalSessions)。アプリ内タイマーで開始した計測は、ロック画面で止められても
+ *    端末の記録(storage.ts)に残っている(停止はまだ反映されていなくても起動時の取り込みで残る)ため、
+ *    この段階で拾える
+ * 2. アプリを開かないままロック画面(Swift)だけで開始・停止した計測は端末の記録(storage.ts)に
+ *    一度も残らないため、1で拾いきれない。この場合は Swift 側の送信待ちそのもの(開始・停止・確認)
+ *    から1件を組み立てて足す(mergePendingLockscreenStops)。サーバー・端末のどちらかにすでに
+ *    記録がある(=1で解決済み、またはすでに stopAt が入っている)場合は触らない(二重に数えない)。
+ *    組み立てに必要な「開始」操作が見つからない場合は、データを失わない側に倒して何もしない
+ *    (lockscreenSync.ts の reconcileWithLockscreen と同じ考え方)
+ * goal の切り替えは送信待ちの列が空になってから行う(6-3a。JS 側の送信待ちだけを見る。2026-12-23
+ * ユーザー決定で変更しない)ため、JS 側(mergePendingLocalSessions)の sessionId は必ず今の目標
+ * (activeGoalId)の計測になる。一方 Swift 側(App Group の StudySyncQueue)は目標の切り替えと
+ * 無関係に溜まるため、目標を切り替えた後も古い goalId 宛ての操作が残り得る(docs/design/
+ * 10-2-pending-queue.md 5章。2026-12-23 ユーザー決定でこの残り方自体は受け入れる)。このため
+ * mergePendingLockscreenStops は、操作(PendingStudyOperation.goalId。10-2c 差し戻し)が今の目標
+ * (activeGoalId)宛てのものだけを対象にし、古い goalId 宛ての操作はホームの積み上げに混ぜない。
+ * 計測中(まだ止めていない)のセッションは対象にしない(今までどおりサーバーに同期されてから表示する)
  *
  * @react-native-firebase/* は src/config/firebase.ts と同じ理由で、実際に呼び出す関数の中でだけ
  * require する(型だけ import type で取る)
@@ -36,8 +51,8 @@ import {
 
 import { getCurrentUid } from '@/config/firebase';
 import { resolveGoalDisplayName, type GoalDisplayName } from '@/features/goals/goalDisplayName';
+import { loadPendingStudyOperations, type PendingStudyOperation } from '@/features/timer/pendingStudyOperations';
 import { loadLocalSessions, type LocalStudySession } from '@/features/timer/storage';
-import { loadPendingStopSessionIds } from '@/features/timer/studyEventQueue';
 
 /** 最新の未読X通知と、承認済みの表示文言(requirements 4-6)。 */
 export type HomeNotice = (XNotice & { message: string }) | null;
@@ -145,12 +160,14 @@ function parseSession(id: string, data: Record<string, unknown> | undefined): Ju
 
 /**
  * サーバーの sessions(goalId で絞り込み済み)に、端末にあってまだ届いていない「停止」を足す
- * (8-6f-3。problem P-214)。
- * - pendingStopSessionIds に入っている sessionId の端末の記録(uid が一致するものだけ)で、
- *   サーバー側の同じ sessionId の項目を置き換える(サーバーにまだ無ければ新規に足す)。
- *   goalId は今の目標(activeGoalId)にする(送信待ちが残っている間は goal を切り替えられないため、
- *   必ず今の目標の計測になる。6-3a)
- * - 計測中(stopAt が null)の端末の記録は対象にしない(今までどおりサーバー同期後に表示する)
+ * (8-6f-3・10-2c。problem P-214)。
+ * - pendingStopSessionIds(JS・Swift どちらが起点の送信待ちかは問わない。10-2b)に入っている
+ *   sessionId の端末の記録(uid が一致するものだけ)で、サーバー側の同じ sessionId の項目を
+ *   置き換える(サーバーにまだ無ければ新規に足す)。goalId は今の目標(activeGoalId)にする
+ *   (送信待ちが残っている間は goal を切り替えられないため、必ず今の目標の計測になる。6-3a)
+ * - 計測中(stopAt が null)の端末の記録は対象にしない(今までどおりサーバー同期後に表示する)。
+ *   ロック画面だけで開始・停止した計測は端末の記録(storage.ts)に一度も残らないため、
+ *   この関数では拾えない(後段の mergePendingLockscreenStops が担当)
  */
 function mergePendingLocalSessions(
   serverSessions: readonly JudgementSession[],
@@ -177,6 +194,90 @@ function mergePendingLocalSessions(
     confirmations: session.confirmations,
   }));
   return [...kept, ...converted];
+}
+
+/**
+ * ロック画面(Swift)だけで開始・停止した計測(端末の記録 storage.ts には一度も残らない)を足す
+ * (10-2c。problem P-215)。mergePendingLocalSessions のあとに呼ぶ想定。
+ *
+ * Swift 側の送信待ち(pendingOperations のうち source: 'lockscreen')のうち、**goalId が今の目標
+ * (activeGoalId)と一致するものだけ**を対象にする(10-2c 差し戻し)。6-3a で目標を切り替えた後も
+ * App Group の StudySyncQueue には古い goalId 宛ての操作が残り得るため(上の import 直下の説明・
+ * docs/design/10-2-pending-queue.md 5章)、goalId が無い・今の目標と違う操作は組み立てにも
+ * stopAt の穴埋めにも使わない(何もしない)。一致する「停止」がある sessionId ごとに:
+ * - すでに sessions(mergePendingLocalSessions 適用後。サーバー由来・端末由来のどちらも含む)に
+ *   同じ sessionId があり、stopAt が入っている場合は触らない(すでに届いている・別経路で解決済み。
+ *   二重に数えない)。既存セッションの goalId が今の目標と違う場合も触らない(他の目標の記録)
+ * - 同じ sessionId が sessions にあり、stopAt が null の場合(「開始」はサーバーに届いたが「停止」は
+ *   まだロック画面の送信待ちに残っている)は、その stopAt だけを送信待ちの時刻で置き換える
+ * - sessions のどこにも無い場合(「開始」もサーバーに届いていない=完全にロック画面だけで完結した
+ *   計測)は、同じ sessionId の goalId が一致する「開始」(source: 'lockscreen')操作から
+ *   startAt・checkEnabled を、「確認」(source: 'lockscreen')操作から confirmations を組み立てて
+ *   新規に足す。goalId が一致する「開始」操作が見つからない場合は組み立てられないため何もしない
+ *   (データを失わない側に倒す。lockscreenSync.ts の reconcileWithLockscreen と同じ考え方)
+ */
+function mergePendingLockscreenStops(
+  sessions: readonly JudgementSession[],
+  pendingOperations: readonly PendingStudyOperation[],
+  activeGoalId: string,
+): readonly JudgementSession[] {
+  // 今の目標(activeGoalId)宛ての操作だけを対象にする。古い goalId 宛て・goalId が無い操作は
+  // ここでは一切使わない(10-2c 差し戻し)
+  const lockscreenOps = pendingOperations.filter(
+    (operation) => operation.source === 'lockscreen' && operation.goalId === activeGoalId,
+  );
+  const stopSessionIds = [
+    ...new Set(
+      lockscreenOps
+        .filter((operation) => operation.action === 'stop')
+        .map((operation) => operation.sessionId),
+    ),
+  ];
+  if (stopSessionIds.length === 0) {
+    return sessions;
+  }
+
+  const latestStopAt = (sessionId: string): number =>
+    Math.max(
+      ...lockscreenOps
+        .filter((operation) => operation.sessionId === sessionId && operation.action === 'stop')
+        .map((operation) => operation.clientTimeMs),
+    );
+
+  let result = sessions;
+  for (const sessionId of stopSessionIds) {
+    const existing = result.find((session) => session.id === sessionId);
+    if (existing) {
+      if (existing.stopAt !== null || existing.goalId !== activeGoalId) {
+        continue; // すでに停止済み、または他の目標の記録(二重に数えない・混ぜない)
+      }
+      const stopAt = latestStopAt(sessionId);
+      result = result.map((session) => (session.id === sessionId ? { ...session, stopAt } : session));
+      continue;
+    }
+    const startOperation = lockscreenOps.find(
+      (operation) => operation.sessionId === sessionId && operation.action === 'start',
+    );
+    if (!startOperation) {
+      continue; // goalId が一致する開始が分からない間は組み立てない(データを失わない側に倒す)
+    }
+    const confirmations = lockscreenOps
+      .filter((operation) => operation.sessionId === sessionId && operation.action === 'confirm')
+      .map((operation) => operation.clientTimeMs)
+      .sort((a, b) => a - b);
+    result = [
+      ...result,
+      {
+        id: sessionId,
+        goalId: activeGoalId,
+        startAt: startOperation.clientTimeMs,
+        stopAt: latestStopAt(sessionId),
+        checkEnabled: startOperation.checkEnabled === true,
+        confirmations,
+      },
+    ];
+  }
+  return result;
 }
 
 /**
@@ -239,16 +340,22 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
       .map((docSnap) => parseSession(docSnap.id, docSnap.data()))
       .filter((value): value is JudgementSession => value !== null);
 
-    // 端末の送信前の計測を足す(8-6f-3・problem P-214。上の import 直下の説明を参照)
-    const pendingStopSessionIds = await loadPendingStopSessionIds(uid);
+    // 端末の送信前の計測を足す(8-6f-3・10-2c・problem P-214・P-215。上の import 直下の説明を参照)
+    const pendingOperations = await loadPendingStudyOperations(uid);
+    const pendingStopSessionIds = new Set(
+      pendingOperations
+        .filter((operation) => operation.action === 'stop')
+        .map((operation) => operation.sessionId),
+    );
     const localSessions = pendingStopSessionIds.size > 0 ? await loadLocalSessions() : [];
-    const sessions = mergePendingLocalSessions(
+    const mergedWithLocalSessions = mergePendingLocalSessions(
       serverSessions,
       localSessions,
       uid,
       activeGoalId,
       pendingStopSessionIds,
     );
+    const sessions = mergePendingLockscreenStops(mergedWithLocalSessions, pendingOperations, activeGoalId);
 
     return {
       status: 'ok',
