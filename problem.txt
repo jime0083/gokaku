@@ -3543,3 +3543,9 @@
 - 発生: ユーザーが iPhone SE のシミュレータで、ロック画面からの停止の確認をしようとしたところ、ホームに「目標未設定」とだけ出た
 - 原因: 確認に使うテスト用サーバー(Emulator)と Metro が動いていなかった。10-2c の確認の担当が最後に `npm run dev:state -- stop` で止め、その後メインが確認の準備(dev:state home)をする前に、ユーザーが確認を始めた。開発用のアプリはログインの記録だけが端末に残り、目標のデータは Emulator にあるため、Emulator がない状態では目標が読めず「目標未設定」になる。アプリの不具合ではない
 - 対応: メインが dev:state home で準備をやり直し、準備ができたことを伝えてから確認してもらう。手確認をお願いするときは、準備が済んでから手順を渡す
+
+## P-244: stop が start より先に届くと、stopAt が startAt より前のセッションが作られうる(10-1e の security で見つかった既存の懸念)
+- 記録日: 2026-12-24
+- 状態: 記録のみ(調査は後で。10-1e で新しく生まれたものではない)
+- 内容: recordStudySessionEvent は stop・confirm が start より先に届く順番を許している(以前からの仕様)。そのため、古い clientTimeMs の stop を先に送り、あとから24時間以内の新しい start を送ると、stopAt < startAt のセッションができうる。shared/studyCheck.ts の assertSession は stopAt >= startAt を前提に RangeError を投げるので、その人のホームの集計・毎日の判定で例外になる見込み(判定は runDailyJudgements のユーザーごとの try/catch で、その人だけ失敗になる見込み。未確認)
+- 対応の案: 調査タスクとして切り出す(どこで起きるか、正規の操作で起きうるか、サーバーで弾くか、計算で安全に扱うか)
