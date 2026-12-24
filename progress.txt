@@ -1974,8 +1974,21 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       ※実装タスク(10-2 の後。10-1a の設計の案をもとに、渡すときに詳しく書く): 10-1b shared の time_limit(確認 ON・OFF とも)/10-1c アプリの自動停止と次に開いたときのお知らせ/10-1d 16時間後の通知(JS・Swift)/10-1e サーバーの24時間の検査と、記録できなかったお知らせ(Swift の印を含む)/10-1f 設定の欄の文(登録の1日の時間・目標数値の変更)/10-1g E2E・シミュレータの確認
 
 [ ] 10-3 X の自動投稿に画像を添付する(2026-12-24 ユーザー検討中。requirements 12。料金を確かめてから入れるか決める)
-  [ ] 10-3a 調査: 画像付き投稿の料金・必要な許可(スコープ)・連携のやり直しの要否・画像の権利の確かめ方を調べ、テスト用の X アカウントで実際の料金を確かめる単一の手順を作る  【調査・検証】
+  [x] 10-3a 調査: 画像付き投稿の料金・必要な許可(スコープ)・連携のやり直しの要否・画像の権利の確かめ方を調べ、テスト用の X アカウントで実際の料金を確かめる単一の手順を作る  【調査・検証】
       完了条件: (1) 公式の資料で分かったこと・未確認のことの一覧(出典つき) (2) 料金を確かめる手順(誰が・何を・どこで見るか。本番の利用者に影響しない) (3) 入れる場合の作業の見込み (4) コードは変えない
+      ※完了(2026-12-25): review PASS(差し戻し2回: REQUIRED_SCOPES の場所の数、10-3f の置き場所の未決定)。設計は docs/design/10-3-x-post-image.md。料金を確かめる手順は2章(1.0.5 を本番に入れた後に行う)
+  [x] 10-3b requirements.md の更新(2026-12-25 メインが 12章に記録済み)
+  [ ] 10-3c 認可で media も求める(必須にはしない。authorizationFlow の REQUIRED_SCOPE と authorizationLogging の許可リストに media。必須の検査の4か所 tokenTransport・tokenStore・candidateStore・activeTokenStore は変えない)  【セキュリティ確認】
+      完了条件: (1) 認可の URL に media が入る (2) media のない今のトークンの refresh・定期投稿の読み出しが失敗しない(テスト) (3) media ありのトークンも通る (4) test:functions・npm test・typecheck・lint
+  [ ] 10-3d 画像のアップロードの部品 mediaTransport.ts(新規。initialize/append/finalize、image/png・tweet_image、時間切れ・上限・応答の検査・秘密情報を出さない)と、同梱の画像(functions/assets/、今の PNG のまま)。実行時の読み込みの道筋をテストで確かめる。読み込み・アップロードの失敗は呼び出し側が画像なしで投稿できる形で返す  【セキュリティ確認】
+      完了条件: (1) 成功・各段階の失敗・時間切れ・大きすぎる応答のテスト(モック。X に実際に送らない) (2) build した lib から画像を読めること (3) ログに秘密情報が出ない (4) test:functions・npm test・typecheck・lint
+  [ ] 10-3e 投稿の流れにつなぐ(postingWorker・postingSchedule・xUsage。保存済みの scope に media か media.write があればアップロードして media_id を付ける。なし・失敗なら今の文だけ。再試行で使い回すかを決める。30分に収まるかの見積もり)。10-3c・10-3d の後  【セキュリティ確認】
+      完了条件: (1) media あり→画像付き、なし→画像なし、アップロード失敗→画像なしのテスト (2) 使用量の記録にアップロード (3) activeTokenStore の必須の検査を変えていない (4) test:functions・npm test・typecheck・lint
+  [ ] 10-3f users/{uid}.xMediaGranted をサーバーが書く(candidateStore の確定・activeTokenStore の saveRefresh・postingJobStore の relink_required)。アプリから書けないことのルールのテスト。10-3c の後  【セキュリティ確認】
+      完了条件: (1) 3つの時点で正しい値が書かれる(Emulator) (2) buildServerHistory の検査が通る (3) アプリから書けない(test:rules) (4) test:functions・test:rules・typecheck・lint
+  [ ] 10-3g ホームの再連携の案内(出す条件: xLinked が true・xMediaGranted が true でない・未読の relink_required がない。文言「Xへの投稿に画像を付けるため、Xの連携をやり直してください」とボタン「連携し直す」。閉じるボタンなし。ボタンは設定の X 再連携と同じ流れ)。10-3f の後
+      完了条件: (1) 画面テスト(本物のつなぎ方。案内だけ出る・連携切れなら連携切れだけ・再連携の後は出ない) (2) iPhone SE のスクショ (3) npm test・typecheck・lint
+  [ ] 10-3h 通しの確認(Emulator・モック)、審査用のメモ(英文)に画像の添付と media の許可を書き足す、1.0.5 として提出、本番へのデプロイ(ユーザー承認)。デプロイの後に料金を確かめる(設計の2章)
 [x] 10-2 送れなかった計測の操作の溜め場所の一本化(requirements 12)
     内容: アプリ(JS・AsyncStorage)とロック画面(Swift・App Group)で別々にある溜め場所を1つにする
     ※2026-12-23 ユーザー指示: 9-4 の後に行い、終わったら 1.0.4 として提出する
