@@ -1916,22 +1916,23 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
       ※2026-12-23 ユーザー決定: iOS 27 の実機は手元にないので、自分の iPhone を iOS 27 に上げて確かめる(9-X2)。iOS 27 の実機に入れるには Xcode 27.3 が要る見込みのため、実機の確認とアーカイブは同じ Xcode 27.3 で行う(確かめたビルドと提出するビルドをそろえる)。作業ツリーで Xcode を切り替える前に clear-caches.sh を流す(P-233)
       ※2026-12-24: iPhone の iOS 27 への更新に時間がかかるため、ユーザーが iOS 27.3 のシミュレータで確認(9-X2 の代わり。実機の課金・Apple ログイン・通知の届き方・ロック画面のコントロールは iOS 27 では未確認のまま)。9-3k を入れたので提出用の作業ツリーを 9430cb6 に作り直し、本番の prebuild(syuchyuchyu・1.0.3(4)・暗号化 false・scene 対応・Release・StoreKit なし)
       ※完了(2026-12-24): ユーザーがアーカイブ・アップロードし、1.0.3 として審査に提出した。提出用の作業ツリーは消した。ユーザーのシミュレータでの確認(9-3E-2 の残り)も済んだ
-[ ] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
+[x] 9-4 開発に使う道具の更新候補の確認(P-161-C をリリース後に移した。2026-12-16 ユーザー決定。Phase 9 の優先順位はいちばん低い。中身は下の P-161-C の記録のとおり)
   [x] 9-4a 調査: 今の依存の監査と、更新候補の一覧(2026-12-23 ユーザー指示で 9-3E と並べて進める)  【調査・検証】
       内容: root・functions で npm audit を流し(dev 込み・dev 除外)、P-161 のときからの変化をまとめる。残りの警告ごとに、アプリの本番(iOS の JS・Functions)に入るか・開発用だけか、直せる版(親の要求の範囲内の互換の更新か、major か)を調べ、1系統ずつの小タスクの案にする。依存・lock・node_modules は変えない(E2E が同時に動いているため)
       完了条件: (1) 監査の結果(件数・P-161 との差) (2) 警告ごとの、本番に入るか・直し方・major かどうかの表 (3) 小タスクの案と優先順位 (4) 依存・lock・node_modules を変えていないこと
       ※2026-12-23 ユーザー決定(B): 1.0.3 は今の依存のまま出す(Functions の反映も今の依存のまま)。部品の更新(9-4a の小タスクの案)は 1.0.3 の提出の後に回す
       ※完了(2026-12-23): review PASS(差し戻し1回: zod の経路を「未特定」としていた → @expo/cli の直接の依存 ^3.25.76 と確かめて直した)。まとめは docs/dependency-audit-20261223.md。root dev除外36件(critical2/high20)、functions 11件(critical2)。新しく critical: cross-spawn・websocket-driver(依存は変えておらず、監査のデータが増えたため)。どこまで更新するかはユーザーに確認中
       ※2026-12-23 ユーザー決定: 今回は小さな更新(親の要求の範囲内・major でない)だけを行う。大きな更新(major。Expo SDK 58 を含む)は 10-1 が終わった後から少しずつ進める。順番は 1.0.3 の提出 → 9-4b〜9-4h → 10-2 → 1.0.4 として提出
-  [ ] 9-4b functions: fast-xml-parser 5.11.2→5.12.1(lock だけ)。1.0.3 の提出の後  【セキュリティ確認】
-  [ ] 9-4c functions: semver(jsonwebtoken の下)7.8.5→7.8.6(lock だけ)  【セキュリティ確認】
-  [ ] 9-4d functions: websocket-driver 0.7.5→0.8.3(critical。lock だけ)  【セキュリティ確認】
+  [x] 9-4b functions: fast-xml-parser 5.11.2→5.12.1(lock だけ)。1.0.3 の提出の後  【セキュリティ確認】
+  [x] 9-4c functions: semver(jsonwebtoken の下)7.8.5→7.8.6(lock だけ)  【セキュリティ確認】
+  [x] 9-4d functions: websocket-driver 0.7.5→0.8.3(critical。lock だけ)  【セキュリティ確認】
       ※2026-12-23(9-4b〜9-4d): worktree のブランチ worktree-agent-a1e364d91ff92dd8c(a0b1511・285947a・e4e199b)。review・security PASS(lock の差分は対象と専用の下位だけ、対象の警告が消えた、Node 22 で npm ci が通る、Emulator なしの Jest・typecheck・build・lint)。残り: test:functions・test:rules(Emulator)→ 1.0.3 の提出の後に本体へ取り込む
-  [ ] 9-4e root: node-forge 1.4.2→1.4.5(開発だけ)
-  [ ] 9-4f root: @typescript-eslint/* 8.71.1→8.77.0(開発だけ)
-  [ ] 9-4g functions: @google-cloud/firestore 9.3.1→9.4.1(google-gax 6 系に変わる。検証を厚く)  【セキュリティ確認】
-  [ ] 9-4h root: firebase-tools 15.32.1→15.40.0(開発だけ。Emulator の回帰を確かめる)
+  [x] 9-4e root: node-forge 1.4.2→1.4.5(開発だけ)
+  [x] 9-4f root: @typescript-eslint/* 8.71.1→8.77.0(開発だけ)
+  [x] 9-4g functions: @google-cloud/firestore 9.3.1→9.4.1(google-gax 6 系に変わる。検証を厚く)  【セキュリティ確認】
+  [x] 9-4h root: firebase-tools 15.32.1→15.40.0(開発だけ。Emulator の回帰を確かめる)
       ※2026-12-24(9-4e〜9-4h): 同じ worktree のブランチに fefdd2c・531581a・53cb199・7b31c14。review PASS(lock の差分は対象と専用の下位だけ、package.json は変えていない。npm ci・jest 2767・typecheck・lint・functions の build、Emulator の test:functions 2005・test:rules 683 も緑。9-4b〜9-4d の Emulator のテストもこれで済んだ)。functions の監査 11→4件。9-4g の security も PASS(出どころ・公開者は今までどおり、追加の部品なし、google-auth-library・gaxios・grpc-js の変更は安全側。functions の監査は critical 0)。本体への取り込みは 1.0.3 の提出の後
+      ※完了(2026-12-24): master に取り込んだ(a289a11)。10-2b・10-2c(9cc8234)と一緒に統合の確認 PASS(npm test 2787・test:tz・typecheck・lint・test:swift 140・test:functions 2005・test:rules 683)。本番への反映(functions の deploy)は 1.0.4 の準備のとき。major の更新は 10-1 の後
       (各タスクの共通の完了条件: 対象だけが変わること(lock の差分)・監査で対象の警告が消えること・npm test・test:functions・test:rules・typecheck・lint が緑。詳しくは docs/dependency-audit-20261223.md の小タスク案)
 
 =====================================
