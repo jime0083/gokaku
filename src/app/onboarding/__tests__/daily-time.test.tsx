@@ -138,6 +138,13 @@ describe('DailyTimeScreen(オンボーディング 6歩目。P-014 対応: タ�
     expect(screen.getByText('1日の最低目標時間と努力目標時間を入力してください')).toBeOnTheScreen();
     expect(screen.getByTestId('daily-time-work-from-home-animation')).toBeOnTheScreen();
   });
+
+  it('「1回の計測は最長16時間で自動で止まります」を表示する(10-1f。requirements 12)', async () => {
+    await renderScreen();
+    expect(screen.getByTestId('daily-time-time-limit-notice')).toHaveTextContent(
+      '1回の計測は最長16時間で自動で止まります',
+    );
+  });
 });
 
 describe('DailyTimeScreen の必要勉強時間の概算の要素(9-0e requirements 11「オンボーディングの修正」4。' +
