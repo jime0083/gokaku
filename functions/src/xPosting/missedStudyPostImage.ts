@@ -5,6 +5,9 @@
  * never throws: a missing or unreadable file is a MissedStudyPostImageResult
  * failure, so the caller (10-3e) can post without an image.
  *
+ * 10-3x: 10-3(画像付き投稿)は 2026-12-25 ユーザー決定で却下。10-3e(この部品を投稿の流れに
+ * つなぐタスク)は取り込まれておらず、この部品はどこからも呼ばれていない。コードは残す方針。
+ *
  * Path arithmetic: tsc compiles this file (functions/src/xPosting/...) with
  * rootDir ".." and outDir "lib" (functions/tsconfig.build.json), so at
  * runtime it lives at functions/lib/functions/src/xPosting/*.js. From that

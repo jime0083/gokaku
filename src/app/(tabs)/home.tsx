@@ -86,9 +86,9 @@ function summarizeHomeData(data: HomeData, now: number): LoadState {
  * 名前の中で折り返す)。
  * X通知は最新未読1件を表示し、閉じる操作は既読API成功後にだけ反映する。
  * 再連携の既読化はサーバーの確定transactionに任せ、ホーム復帰時に再取得する。
- * X投稿に画像を付けるための再連携の案内(10-3g)は、上の notice(relink_required)のすぐ下に出す。
- * 出す条件・出し分けは homeDataRepository.showMediaRelinkNotice(未読の relink_required がある間は
- * notice のほうだけを出す)。閉じるボタンはなく、押すと設定の X 再連携と同じ流れ(x-link/mode=relink)に進む
+ * X投稿に画像を付けるための再連携の案内(10-3g)は、10-3(画像付き投稿)の却下(2026-12-25
+ * ユーザー決定)に合わせて 10-3x でこの画面からは出さないようにした。判定自体
+ * (homeDataRepository.showMediaRelinkNotice)は残っているが、ここでは使わない。
  */
 export default function HomeScreen() {
   const router = useRouter();
@@ -166,15 +166,6 @@ export default function HomeScreen() {
   const relinkNotice = () => {
     if (!canOperateHomeAction() || noticeLock.current !== null || state.status !== 'ok'
       || state.data.notice?.kind !== 'relink_required') return;
-    router.push({ pathname: '/x-link', params: { mode: 'relink' } });
-  };
-
-  /**
-   * 10-3g: X投稿に画像を付けるための再連携の案内のボタン。設定の X 再連携(settings.tsx)・
-   * 上の relinkNotice(連携が切れたときの notice)と同じ流れ(x-link の mode=relink)に進む
-   */
-  const relinkForMedia = () => {
-    if (!canOperateHomeAction() || state.status !== 'ok' || !state.data.showMediaRelinkNotice) return;
     router.push({ pathname: '/x-link', params: { mode: 'relink' } });
   };
 
@@ -382,8 +373,6 @@ export default function HomeScreen() {
             noticeError={noticeError?.id === state.data.notice?.id ? noticeError?.message ?? null : null}
             onNoticeClose={() => { void closeNotice(); }}
             onNoticeRelink={relinkNotice}
-            showMediaRelinkNotice={state.data.showMediaRelinkNotice}
-            onMediaRelink={relinkForMedia}
             startTooOldNotice={startTooOldNotice}
             onStartTooOldNoticeClose={() => { void closeStartTooOldNotice(); }}
             onReplacement={openReplacement}
@@ -419,8 +408,6 @@ type HomeContentProps = {
   noticeError: string | null;
   onNoticeClose: () => void;
   onNoticeRelink: () => void;
-  showMediaRelinkNotice: boolean;
-  onMediaRelink: () => void;
   startTooOldNotice: StartTooOldNotice | null;
   onStartTooOldNoticeClose: () => void;
   onReplacement: () => void;
@@ -436,8 +423,6 @@ function HomeContent({
   noticeError,
   onNoticeClose,
   onNoticeRelink,
-  showMediaRelinkNotice,
-  onMediaRelink,
   startTooOldNotice,
   onStartTooOldNoticeClose,
   onReplacement,
@@ -499,19 +484,6 @@ function HomeContent({
                 disabled={noticeBusy} onPress={onNoticeClose} />
             </View>
           ) : null}
-        </View>
-      ) : null}
-
-      {showMediaRelinkNotice ? (
-        <View testID="home-media-relink-notice" style={styles.notice}>
-          <Text testID="home-media-relink-notice-text" style={styles.noticeText}>
-            Xへの投稿に画像を付けるため、Xの連携をやり直してください
-          </Text>
-          <View style={styles.noticeActions}>
-            <View style={styles.noticeAction}>
-              <PrimaryButton title="連携し直す" testID="home-media-relink-button" onPress={onMediaRelink} />
-            </View>
-          </View>
         </View>
       ) : null}
 

@@ -79,7 +79,9 @@ function sanitizedShapeReason(value: TokenResponseShapeReason | undefined): stri
 
 /**
  * 必須スコープ(tweet.read・tweet.write・users.read・offline.access)と、
- * 10-3c で認可の URL に足した任意のスコープ(media)だけをそのまま記録し、それ以外は捨てる(多重防御)
+ * media(10-3c で認可の URL に足していた任意のスコープ。10-3x で却下され今は求めないが、
+ * 過去に許可されたトークンに残っていても記録できるよう許可リストはそのまま残す)だけを
+ * そのまま記録し、それ以外は捨てる(多重防御)
  */
 const KNOWN_SCOPE_VALUES: readonly string[] = [
   'tweet.read', 'tweet.write', 'users.read', 'offline.access', 'media',

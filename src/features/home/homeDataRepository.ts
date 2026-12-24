@@ -78,9 +78,10 @@ export type HomeData = {
   restScheduleInvalid: boolean;
   /**
    * X投稿に画像を付けるための再連携の案内(10-3g。requirements 12, docs/design/10-3-x-post-image.md
-   * 3-2節)を出すかどうか。出す条件: users/{uid}.xLinked が true・xMediaGranted が true でない
+   * 3-2節)を出すかどうかの判定。出す条件: users/{uid}.xLinked が true・xMediaGranted が true でない
    * (項目なしを含む)・未読の「X連携が切れています」(xNotice の kind が relink_required)がない。
-   * 連携が切れている人には今の notice(relink_required)だけを出し、こちらは出さない
+   * 10-3(画像付き投稿)は 2026-12-25 ユーザー決定で却下。10-3x でホーム画面(home.tsx)は
+   * この値を使わなくなった(案内を出さない)が、コードは残す方針のため計算自体は続ける
    */
   showMediaRelinkNotice: boolean;
 };

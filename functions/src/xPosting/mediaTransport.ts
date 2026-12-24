@@ -4,6 +4,9 @@
  * and a user access token. Results carry no retry or application policy;
  * on any failure the caller posts without an image (10-3e).
  *
+ * 10-3x: 10-3(画像付き投稿)は 2026-12-25 ユーザー決定で却下。10-3e(この部品を投稿の流れに
+ * つなぐタスク)は取り込まれておらず、この部品はどこからも呼ばれていない。コードは残す方針。
+ *
  * media_type is fixed to image/png and media_category to tweet_image
  * (requirements 12章 10-3. the only media this app ever uploads).
  *
