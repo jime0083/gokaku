@@ -6,6 +6,7 @@ import { parseWeeklySummaryNotice, WEEKLY_SUMMARY_NOTICE_PREFIX } from '../home/
 import { ONBOARDING_DRAFT_STORAGE_KEY } from '../onboarding/storage';
 import { INITIAL_ONBOARDING_DRAFT } from '../onboarding/types';
 import { AUTO_STOP_NOTICE_STORAGE_KEY } from '../timer/autoStopNotice';
+import { START_TOO_OLD_NOTICE_STORAGE_KEY } from '../timer/startTooOldNotice';
 import { TIMER_SESSIONS_STORAGE_KEY } from '../timer/storage';
 import { STUDY_EVENT_QUEUE_STORAGE_KEY } from '../timer/studyEventQueue';
 
@@ -25,7 +26,7 @@ export type LocalAccountInspection = {
 // replacementStorageの既存キー形式。checkpoint・OS通知許可の要求履歴は含めない。
 const REPLACEMENT_PREFIX = 'onboarding:replacement:v1:';
 const SINGLE_KEYS = [ONBOARDING_DRAFT_STORAGE_KEY, AUTO_STOP_NOTICE_STORAGE_KEY,
-  DEVICE_TOKEN_META_STORAGE_KEY];
+  DEVICE_TOKEN_META_STORAGE_KEY, START_TOO_OLD_NOTICE_STORAGE_KEY];
 const ARRAY_KEYS = [TIMER_SESSIONS_STORAGE_KEY, STUDY_EVENT_QUEUE_STORAGE_KEY];
 /** 新しい単件保存だけが使用する形式。旧形式への所有UIDの追認は行わない。 */
 export const LOCAL_ACCOUNT_ENVELOPE_VERSION = 2;
@@ -94,10 +95,16 @@ function isLegacyArrayItem(key: string, item: unknown): item is RecordValue {
   return object(item) && item.uid === undefined &&
     (key === TIMER_SESSIONS_STORAGE_KEY ? validSession(item) : validEvent(item));
 }
+/** autoStopNotice の reason(10-1c)。省略時は 'check_timeout' として扱う(過去の保存形式との互換) */
+function validAutoStopNoticeReason(value: unknown): boolean {
+  return value === undefined || value === 'check_timeout' || value === 'time_limit';
+}
 function isLegacySingleValue(key: string, value: RecordValue): boolean {
   if (value.uid !== undefined) return false;
   if (key === ONBOARDING_DRAFT_STORAGE_KEY) return validDraft(value);
-  if (key === AUTO_STOP_NOTICE_STORAGE_KEY) return finite(value.stoppedAt);
+  if (key === AUTO_STOP_NOTICE_STORAGE_KEY) {
+    return finite(value.stoppedAt) && validAutoStopNoticeReason(value.reason);
+  }
   return false;
 }
 
@@ -150,12 +157,16 @@ function analyze(uid: string, entries: readonly RawEntry[]): {
         valid = parseWeeklySummaryNotice(key, raw) !== null;
       } else if (key === DEVICE_TOKEN_META_STORAGE_KEY) {
         valid = finite(value.expiresAt);
+      } else if (key === START_TOO_OLD_NOTICE_STORAGE_KEY) {
+        // 10-1e: {uid} 以外のフィールドを持たない(uid は上の uidString(value.uid) で確認済み)
+        valid = true;
       } else if (key.startsWith(REPLACEMENT_PREFIX)) {
         valid = validReplacement(key, value);
       } else {
         valid = value.version === LOCAL_ACCOUNT_ENVELOPE_VERSION &&
           (key === ONBOARDING_DRAFT_STORAGE_KEY ? validDraft(value.value) :
-            object(value.value) && finite(value.value.stoppedAt));
+            object(value.value) && finite(value.value.stoppedAt) &&
+              validAutoStopNoticeReason(value.value.reason));
       }
       if (!valid) { unknownKeys.add(key); continue; }
       if (value.uid === uid) mutations.push({ key, raw: null });

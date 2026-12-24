@@ -6,6 +6,7 @@ import {
   resolveSessionEnd,
   toJstDateKey,
   type CheckedStudySession,
+  type SessionEndReason,
   type StudySession,
 } from '@shared/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -38,10 +39,12 @@ import {
 import {
   addStudyCheckConfirmListener,
   cancelStudyCheckNotification,
+  cancelStudyTimeLimitNotification,
   configureStudyCheckNotifications,
   consumeLastStudyCheckConfirmOnLaunch,
   requestNotificationPermissionOnce,
   scheduleStudyCheckNotification,
+  scheduleStudyTimeLimitNotification,
 } from './studyCheckNotifications';
 import { enqueueAndSendStudyEvent, flushStudyEventQueue } from './studyEventSender';
 
@@ -51,7 +54,10 @@ const TICK_INTERVAL_MS = 1000;
 export type TimerSessionState = {
   /** 端末内の保存を読み込み中(初回のみ) */
   isLoading: boolean;
-  /** 計測中か(「勉強中？」への無応答による自動停止が確定した場合は false になる。5-2b) */
+  /**
+   * 計測中か(「勉強中？」への無応答による自動停止(5-2b)・16時間の上限による自動停止(10-1c。
+   * requirements 12)のいずれかが確定した場合は false になる)
+   */
   isRunning: boolean;
   /** 計測中セッションの経過時間(ミリ秒)。計測していない・自動停止後は 0 */
   elapsedMs: number;
@@ -66,7 +72,11 @@ export type TimerSessionState = {
   pendingCheck: boolean;
   /** 確認への応答(ボタン「勉強中」)。応答を端末に保存しサーバーへ送る */
   confirm: () => Promise<void>;
-  /** 無応答による自動停止のお知らせ(requirements 3-2, 2026-10-10 追記)。閉じるまで表示する */
+  /**
+   * 自動停止のお知らせ(requirements 3-2, 2026-10-10 追記)。閉じるまで表示する。
+   * reason で理由を区別する(10-1c。requirements 12): 'check_timeout'(省略時を含む)は無応答、
+   * 'time_limit' は16時間の上限(画面は別のお知らせとして表示する。src/app/(tabs)/timer.tsx)
+   */
   autoStopNotice: AutoStopNotice | null;
   /** お知らせの「閉じる」。以後同じお知らせは表示しない */
   dismissAutoStopNotice: () => Promise<void>;
@@ -89,9 +99,20 @@ function toCheckedSession(session: LocalStudySession): CheckedStudySession {
 }
 
 /**
+ * アプリを開かないと確定しない自動停止の理由か(10-1c。requirements 3-2, 12)。
+ * - 'check_timeout': 「勉強中？」への無応答(5-2b)
+ * - 'time_limit': 1回の計測が16時間(STUDY_TIME_LIMIT_MS)に達した(problem P-027)
+ * どちらも、resolveSessionEnd が返す「仮想の終了」を実データ(stopAt・サーバーへの送信)に確定させる
+ * 処理(下の effect)を同じしくみで行う
+ */
+function isAutoStopEndReason(reason: SessionEndReason): reason is 'check_timeout' | 'time_limit' {
+  return reason === 'check_timeout' || reason === 'time_limit';
+}
+
+/**
  * 計測中セッションの「勉強中？」通知予約を、現在の状態に合わせる(5-2c。requirements 3-2)。
  * - 計測していない・確認OFF: 予約を取り消す
- * - すでに無応答が確定している(check_timeout): 取り消す(停止自体の保存は別の処理が行う)
+ * - すでに自動停止が確定している(check_timeout・time_limit): 取り消す(停止自体の保存は別の処理が行う。10-1c)
  * - それ以外: まだ応答していない最初の確認の時刻(先の確認でもよい)を予約する
  * 開始・応答・停止のたびに加え、画面を開いたとき・他のアプリから戻ったときにも呼ぶ
  * (requirements 3-2「予約の状態を、計測中のセッションに合わせて直す」)
@@ -112,7 +133,7 @@ async function syncScheduledNotification(
   }
   const { intervalMs, responseWindowMs } = getStudyCheckTiming();
   const end = resolveSessionEnd(toCheckedSession(activeSession), now, intervalMs, responseWindowMs);
-  if (end.endReason === 'check_timeout') {
+  if (isAutoStopEndReason(end.endReason)) {
     await cancelStudyCheckNotification();
     lease.assertCurrentUid();
     return;
@@ -386,15 +407,15 @@ export function useTimerSession(): TimerSessionState {
     return () => clearInterval(interval);
   }, [storedActive]);
 
-  // 無応答による自動停止の検知と反映(5-2b。requirements 3-2)。
-  // sessions・tick が変わるたびに判定し、無応答が確定していれば一度だけ停止を保存・送信する
+  // 無応答・16時間の上限による自動停止の検知と反映(5-2b・10-1c。requirements 3-2, 12)。
+  // sessions・tick が変わるたびに判定し、自動停止が確定していれば一度だけ停止を保存・送信する
   useEffect(() => {
     if (!storedActive || autoStoppingRef.current) {
       return;
     }
     const { intervalMs, responseWindowMs } = getStudyCheckTiming();
     const end = resolveSessionEnd(toCheckedSession(storedActive), tick, intervalMs, responseWindowMs);
-    if (end.endReason !== 'check_timeout') {
+    if (!isAutoStopEndReason(end.endReason)) {
       return;
     }
     autoStoppingRef.current = true;
@@ -404,18 +425,20 @@ export function useTimerSession(): TimerSessionState {
       const target = findActiveSession(loaded);
       if (!target || target.sessionId !== storedActive.sessionId) return;
       const currentEnd = resolveSessionEnd(toCheckedSession(target), tick, intervalMs, responseWindowMs);
-      if (currentEnd.endReason !== 'check_timeout') return;
+      if (!isAutoStopEndReason(currentEnd.endReason)) return;
       const stoppedAt = currentEnd.endAt;
+      const reason = currentEnd.endReason;
       const updated = await stopLocalSession(tick, stoppedAt, expectedUid);
       lease.assertCurrentUid();
       const ownedUpdated = updated.filter((session) => session.uid === expectedUid);
       setSessions(ownedUpdated);
       sessionsRef.current = ownedUpdated;
-      await writeAutoStopNotice(stoppedAt, expectedUid);
+      await writeAutoStopNotice(stoppedAt, expectedUid, reason);
       lease.assertCurrentUid();
-      setAutoStopNoticeState({ stoppedAt, uid: expectedUid });
+      setAutoStopNoticeState(reason === 'time_limit' ? { stoppedAt, uid: expectedUid, reason } : { stoppedAt, uid: expectedUid });
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        cancelStudyTimeLimitNotification(),
         syncAchievementNotificationsFor(ownedUpdated, stoppedAt, lease, expectedUid),
         notifyNativeMeasurementStop(target.sessionId).catch(() => {}),
         enqueueAndSendStudyEvent({
@@ -433,7 +456,7 @@ export function useTimerSession(): TimerSessionState {
   const effectiveEnd = storedActive
     ? resolveSessionEnd(toCheckedSession(storedActive), tick, checkIntervalMs, checkResponseWindowMs)
     : null;
-  const isRunning = effectiveEnd !== null && effectiveEnd.endReason !== 'check_timeout';
+  const isRunning = effectiveEnd !== null && !isAutoStopEndReason(effectiveEnd.endReason);
   const elapsedMs = isRunning && storedActive ? Math.max(0, tick - storedActive.startAt) : 0;
   const pendingCheck =
     isRunning && storedActive
@@ -461,6 +484,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         syncScheduledNotification(findActiveSession(ownedUpdated), now, lease),
+        scheduleStudyTimeLimitNotification(now, ownerUid),
         syncAchievementNotificationsFor(stored, now, lease, ownerUid, now),
         notifyNativeMeasurementStart(sessionId, now, checkEnabled).catch(() => {}),
         enqueueAndSendStudyEvent({
@@ -486,6 +510,7 @@ export function useTimerSession(): TimerSessionState {
       setTick(Date.now());
       await settleTimerChildren([
         cancelStudyCheckNotification(),
+        cancelStudyTimeLimitNotification(),
         syncAchievementNotificationsFor(ownedUpdated, now, lease, expectedUid),
         ...(target ? [
           notifyNativeMeasurementStop(target.sessionId).catch(() => {}),

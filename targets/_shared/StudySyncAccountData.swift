@@ -10,6 +10,9 @@ struct StudySyncAccountData {
         case lastLockscreenStop = "studySync.lastLockscreenStop.v1"
         /// 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d)
         case achievementNotificationState = "studySync.achievementNotificationState.v1"
+        /// 開始時刻が24時間以上前のためサーバーに記録できなかった計測の uid(10-1e。requirements 12、
+        /// problem P-027)。生の値(raw)そのものが uid の文字列(currentGoalId と同じ形)
+        case startTooOldNotice = "studySync.startTooOldNotice.v1"
 
         var receiptKey: String { "studySync.ownerReceipt.v1.\(rawValue)" }
     }
@@ -350,6 +353,9 @@ struct StudySyncAccountData {
                 JstAchievementDate.isValidDateKey(state.startDate) &&
                 JstAchievementDate.isValidDateKey(state.examDate) &&
                 JstAchievementDate.isValidDateKey(state.writtenForDate)
+        case .startTooOldNotice:
+            guard let value = raw as? String else { return false }
+            return validIdentity(value)
         }
     }
 
@@ -362,6 +368,7 @@ struct StudySyncAccountData {
         case .checkEnabledSetting: return (lhs as? NSNumber) == (rhs as? NSNumber)
         case .lastLockscreenStop: return (lhs as? Data) == (rhs as? Data)
         case .achievementNotificationState: return (lhs as? Data) == (rhs as? Data)
+        case .startTooOldNotice: return (lhs as? String) == (rhs as? String)
         }
     }
 }

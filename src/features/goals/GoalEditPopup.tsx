@@ -164,6 +164,7 @@ export function GoalEditPopup({ goal, goalId, onCancel, onSaved }: {
               <Text style={styles.label}>1日の努力目標勉強時間</Text><Text testID="edit-goal-value" style={styles.value}>{minutesText(draft.goalDailyMinutes)}</Text>
             </Pressable>
             <ErrorText message={errors.goalDailyMinutes || errors.dailyOrder} />
+            <Text testID="edit-time-limit-notice" style={styles.notice}>1回の計測は最長16時間で自動で止まります</Text>
             <Text style={styles.label}>休みの曜日</Text>
             <RestWeekdayPicker testIDPrefix="edit-rest-weekday" value={draft.restWeekdays}
               onChange={(restWeekdays) => change({ restWeekdays })} />

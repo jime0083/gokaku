@@ -253,6 +253,9 @@ export default function DailyTimeScreen() {
         />
         <ErrorText message={visibleGoalError} testID="goal-daily-minutes-error" />
         <ErrorText message={goalVsMinError} testID="goal-vs-min-error" />
+        <Text testID="daily-time-time-limit-notice" style={styles.timeLimitNotice}>
+          1回の計測は最長16時間で自動で止まります
+        </Text>
       </StepScreen>
 
       {editing !== null ? (
@@ -328,6 +331,11 @@ const styles = StyleSheet.create({
     fontSize: typography.body.fontSize,
     fontWeight: 'bold',
     color: colors.primary,
+  },
+  timeLimitNotice: {
+    marginTop: spacing.md,
+    fontSize: typography.caption.fontSize,
+    color: colors.textSecondary,
   },
   backdrop: {
     position: 'absolute',

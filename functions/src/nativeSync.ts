@@ -48,6 +48,8 @@ import {
  * - 本文の形が不正(ID の形・action・clientTimeMs・start なのに checkEnabled が無い等) → 400 invalid_body
  * - Authorization が無い・トークンが不正・期限切れ・uid が持ち主と違う → 401 unauthorized(送り直しても変わらないので捨てる)
  * - 架空の goalId(本人の目標として存在しない) → 400 goal_not_found(送り直しても変わらないので捨てる)
+ * - start の開始時刻が24時間以上前(10-1e。requirements 12、problem P-027) → 400 start_too_old
+ *   (送り直しても変わらないので捨てる。Swift 側はこの400を受けて「記録できなかった」印を App Group に残す)
  * - 1分あたりの呼び出し回数の上限超え → 429 rate_limited(少し待てば通る。送り直してよい。5-3b-2)
  * - confirmations の上限超え → 429 confirmation_limit_exceeded(送り直しても変わらないので捨てる)
  * - それ以外の予期しない失敗 → 500 internal(送り直してよい)
@@ -216,6 +218,11 @@ export const nativeSync = onRequest(NATIVE_SYNC_OPTIONS, async (req, res) => {
     if (error instanceof RecordStudySessionEventError) {
       if (error.reason === 'goal-not-found') {
         res.status(400).json({ error: 'goal_not_found' });
+        return;
+      }
+      if (error.reason === 'start-too-old') {
+        // 10-1e(requirements 12、problem P-027): 開始時刻が24時間以上前のため記録できなかった
+        res.status(400).json({ error: 'start_too_old' });
         return;
       }
       if (error.reason === 'confirmation-limit-exceeded') {

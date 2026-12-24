@@ -3,6 +3,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getWritableAccount } from '../account/accountWriteGuard';
 import { toJstDateKey } from '../domain';
 import { ensureAdminApp } from '../firebaseAdmin';
+import { MS_PER_MINUTE } from '../../../shared/studyTime';
 
 /**
  * 計測の開始・停止・「勉強中？」確認への応答を受け取り、時刻の補正(requirements 3-2)をして
@@ -40,6 +41,12 @@ import { ensureAdminApp } from '../firebaseAdmin';
  * sessions.endReason は保存しない(2026-11-17 決定。problem P-041)。停止理由(手動 / 無応答の自動停止)は
  * 判定・表示のどこからも使われていないため、sessions ドキュメントの形から外した。判定・表示に必要な値は
  * confirmations[] から shared/studyCheck.ts で毎回計算する
+ *
+ * 24時間より前の開始の拒否(10-1e。requirements 12、problem P-027): start でこのイベントが実際に
+ * startAt として書き込まれる場合(既に startAt がある場合は no-op なので検査しない)、補正後の時刻が
+ * サーバー受信時刻より START_TOO_OLD_MAX_AGE_MS(24時間)以上前なら RecordStudySessionEventError
+ * ('start-too-old') を投げて書き込まない(端末は送り直さず捨てる。呼び出し側(recordStudyEvent・
+ * nativeSync)が 400/invalid-argument に変換する)
  */
 
 export const RECORD_STUDY_EVENT_ACTIONS = ['start', 'stop', 'confirm'] as const;
@@ -53,6 +60,13 @@ export type RecordStudyEventAction = (typeof RECORD_STUDY_EVENT_ACTIONS)[number]
  * (間隔が伸びても安全域は十分なので、上限の数値自体は変更しない)
  */
 export const MAX_CONFIRMATIONS_PER_SESSION = 500;
+
+/**
+ * start の開始時刻(clientTimeMs を時刻の補正後にした値)が、サーバー受信時刻よりこの値以上前なら
+ * 受け付けない(10-1e。requirements 12、problem P-027)。2026-12-23 ユーザー決定:
+ * 「開始時刻が今より24時間以上前の記録は受け付けない」。ちょうど24時間も拒否する(以上なので)
+ */
+export const START_TOO_OLD_MAX_AGE_MS = 24 * 60 * MS_PER_MINUTE;
 
 // requirements.md 5: sessions.source(app/lockscreen)
 export const RECORD_STUDY_EVENT_SOURCES = ['app', 'lockscreen'] as const;
@@ -83,7 +97,10 @@ export function createProductionRecordStudySessionEventDeps(): RecordStudySessio
 
 export type RecordStudySessionEventResult = { status: 'recorded' | 'duplicate' };
 
-export type RecordStudySessionEventErrorReason = 'goal-not-found' | 'confirmation-limit-exceeded';
+export type RecordStudySessionEventErrorReason =
+  | 'goal-not-found'
+  | 'confirmation-limit-exceeded'
+  | 'start-too-old';
 
 /** 内部の詳細を含まない、呼び出し側(Callable・nativeSync)が文言に変換するためのエラー */
 export class RecordStudySessionEventError extends Error {
@@ -135,6 +152,20 @@ export async function recordStudySessionEvent(
         // 端末時刻の日付について 0:00 の判定が確定済み(requirements 3-2)
         correctedTimeMs = serverReceivedAtMs;
       }
+    }
+
+    // 10-1e(requirements 12、problem P-027): start でこのイベントが実際に startAt として
+    // 書き込まれる場合だけ検査する(既に startAt がある場合、このイベントは no-op のため拒否しない)。
+    // ちょうど24時間も拒否する(「24時間以上前なら受け付けない」)
+    if (
+      input.action === 'start' &&
+      !('startAt' in existing) &&
+      serverReceivedAtMs - correctedTimeMs >= START_TOO_OLD_MAX_AGE_MS
+    ) {
+      throw new RecordStudySessionEventError(
+        'start-too-old',
+        '開始時刻が24時間以上前のため記録できません',
+      );
     }
 
     // すでにある値は残して無視する(最初に書き込まれた値を正とする)

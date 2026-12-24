@@ -2,7 +2,7 @@ import { calculateHomeSummary, formatWithThousandsSeparator, splitHoursMinutes, 
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as StoreReview from 'expo-store-review';
 import { useCallback, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getCurrentUid } from '@/config/firebase';
@@ -21,6 +21,12 @@ import { markWeeklySummaryShown } from '@/features/home/weeklySummaryNoticeStora
 import { WeeklySummaryPopup } from '@/features/home/WeeklySummaryPopup';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
 import { settingsPopupStyles } from '@/features/settings/SettingsPopup';
+import {
+  adoptNativeStartTooOldNotice,
+  clearStartTooOldNotice,
+  loadStartTooOldNotice,
+  type StartTooOldNotice,
+} from '@/features/timer/startTooOldNotice';
 import { colors } from '@/theme/colors';
 import { radius } from '@/theme/radius';
 import { spacing } from '@/theme/spacing';
@@ -97,10 +103,33 @@ export default function HomeScreen() {
   const [noticeError, setNoticeError] = useState<{ id: string; message: string } | null>(null);
   const [weeklySummary, setWeeklySummary] = useState<WeeklySummaryPopupState>({ status: 'hidden' });
   const weeklySummaryLock = useRef(false);
+  const [startTooOldNotice, setStartTooOldNotice] = useState<StartTooOldNotice | null>(null);
 
   const canOperateHomeAction = () => {
     const context = homeContext.current;
     return context.active && context.owner !== null && context.owner === getCurrentUid() && isReady();
+  };
+
+  /**
+   * 24時間以上前に始めた計測が記録できなかったお知らせ(10-1e。requirements 3-2, 12)。
+   * ロック画面側の印(App Group)を端末の印(AsyncStorage)に取り込んでから読む。
+   * ネットワークに触れないため fetchHomeData とは独立に進め、取得した uid が今も現在の uid と
+   * 一致するときだけ反映する(アカウント切替の最中の表示を防ぐ)
+   */
+  const syncStartTooOldNotice = async (uid: string) => {
+    await adoptNativeStartTooOldNotice(uid).catch(() => {});
+    const stored = await loadStartTooOldNotice().catch(() => null);
+    if (getCurrentUid() !== uid || !homeContext.current.active) return;
+    setStartTooOldNotice(stored && stored.uid === uid ? stored : null);
+  };
+
+  const closeStartTooOldNotice = async () => {
+    if (!canOperateHomeAction() || !startTooOldNotice) return;
+    const { uid } = startTooOldNotice;
+    await clearStartTooOldNotice();
+    if (getCurrentUid() === uid) {
+      setStartTooOldNotice(null);
+    }
   };
 
   const closeNotice = async () => {
@@ -231,6 +260,12 @@ export default function HomeScreen() {
       const uid = getCurrentUid();
       invalidateNoticeOperation();
       const generation = homeContext.current.generation;
+      // 10-1e: 通信に触れないため fetchHomeData を待たずに進める(見つかり次第すぐ反映する)
+      if (uid) {
+        void syncStartTooOldNotice(uid);
+      } else {
+        setStartTooOldNotice(null);
+      }
       const result = await fetchHomeData();
       // UID・取得世代・表示状態が変わった応答は反映しない。
       if (!focused || !foreground || id !== requestId
@@ -335,6 +370,8 @@ export default function HomeScreen() {
             noticeError={noticeError?.id === state.data.notice?.id ? noticeError?.message ?? null : null}
             onNoticeClose={() => { void closeNotice(); }}
             onNoticeRelink={relinkNotice}
+            startTooOldNotice={startTooOldNotice}
+            onStartTooOldNoticeClose={() => { void closeStartTooOldNotice(); }}
             onReplacement={openReplacement}
             replacementBusy={replacementBusy}
             replacementError={!replacementConfirm ? replacementError : null}
@@ -368,6 +405,8 @@ type HomeContentProps = {
   noticeError: string | null;
   onNoticeClose: () => void;
   onNoticeRelink: () => void;
+  startTooOldNotice: StartTooOldNotice | null;
+  onStartTooOldNoticeClose: () => void;
   onReplacement: () => void;
   replacementBusy: boolean;
   replacementError: string | null;
@@ -381,6 +420,8 @@ function HomeContent({
   noticeError,
   onNoticeClose,
   onNoticeRelink,
+  startTooOldNotice,
+  onStartTooOldNoticeClose,
   onReplacement,
   replacementBusy,
   replacementError,
@@ -440,6 +481,21 @@ function HomeContent({
                 disabled={noticeBusy} onPress={onNoticeClose} />
             </View>
           ) : null}
+        </View>
+      ) : null}
+
+      {startTooOldNotice ? (
+        <View testID="home-start-too-old-notice" style={styles.startTooOldNotice}>
+          <Text testID="home-start-too-old-notice-text" style={styles.startTooOldNoticeText}>
+            24時間以上前に始めた計測は記録できませんでした
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            testID="home-start-too-old-notice-close-button"
+            onPress={onStartTooOldNoticeClose}
+          >
+            <Text style={styles.startTooOldNoticeCloseText}>閉じる</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -567,6 +623,28 @@ const styles = StyleSheet.create({
   noticeText: {
     fontSize: typography.caption.fontSize,
     color: colors.text,
+  },
+  // 10-1e: 自動停止のお知らせ(src/app/(tabs)/timer.tsx)と同じ形(行・閉じるリンク)。
+  // 上の X 通知のお知らせ(notice・noticeText)とは別のキーにして、見た目を変えずに独立させる
+  startTooOldNotice: {
+    marginTop: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  startTooOldNoticeText: {
+    flex: 1,
+    marginRight: spacing.md,
+    fontSize: typography.caption.fontSize,
+    color: colors.text,
+  },
+  startTooOldNoticeCloseText: {
+    fontSize: typography.caption.fontSize,
+    fontWeight: 'bold',
+    color: colors.primary,
   },
   percent: {
     fontSize: 48,

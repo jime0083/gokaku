@@ -269,6 +269,143 @@ describe('recordStudySessionEvent', () => {
     expect(session?.startAt).toBe(pastClientTimeMs);
   });
 
+  describe('24時間より前の開始の拒否(10-1e。requirements 12、problem P-027)', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    it('ちょうど24時間前の開始は拒否される(境界。以上なので拒否)', async () => {
+      const uid = uniqueId('uid-start-too-old-exact');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+
+      const error = await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs: serverNowMs - DAY_MS }),
+        deps,
+      ).catch((e) => e);
+
+      expect(error).toBeInstanceOf(RecordStudySessionEventError);
+      expect((error as RecordStudySessionEventError).reason).toBe('start-too-old');
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session).toBeNull();
+    });
+
+    it('24時間より1ミリ秒以上前の開始は拒否される', async () => {
+      const uid = uniqueId('uid-start-too-old-over');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+
+      const error = await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs: serverNowMs - DAY_MS - 1 }),
+        deps,
+      ).catch((e) => e);
+
+      expect(error).toBeInstanceOf(RecordStudySessionEventError);
+      expect((error as RecordStudySessionEventError).reason).toBe('start-too-old');
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session).toBeNull();
+    });
+
+    it('24時間に1ミリ秒足りない開始は受け付けられる(境界)', async () => {
+      const uid = uniqueId('uid-start-not-too-old');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+      const clientTimeMs = serverNowMs - DAY_MS + 1;
+
+      const result = await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs }),
+        deps,
+      );
+      expect(result).toEqual({ status: 'recorded' });
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session?.startAt).toBe(clientTimeMs);
+    });
+
+    it('既に startAt がある場合(no-op)は、24時間以上前の start が来ても拒否しない', async () => {
+      const uid = uniqueId('uid-start-too-old-noop');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+      const firstStartAtMs = serverNowMs - 60_000;
+
+      await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs: firstStartAtMs }),
+        deps,
+      );
+
+      // 別の idempotencyKey(リプレイではない)で、同じ sessionId に24時間以上前の開始を送っても
+      // 既に startAt があるため何も書き込まれない no-op。拒否もしない
+      const result = await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'start', clientTimeMs: serverNowMs - DAY_MS - 1 }),
+        deps,
+      );
+      expect(result).toEqual({ status: 'recorded' });
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session?.startAt).toBe(firstStartAtMs);
+    });
+
+    it('stop・confirm は24時間以上前でも拒否されない(検査は start だけ)', async () => {
+      const uid = uniqueId('uid-start-too-old-stop');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(uid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+      const oldTimeMs = serverNowMs - DAY_MS - 1;
+
+      const stopResult = await recordStudySessionEvent(
+        uid,
+        buildInput({ sessionId, goalId, action: 'stop', clientTimeMs: oldTimeMs }),
+        deps,
+      );
+      expect(stopResult).toEqual({ status: 'recorded' });
+
+      const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+      expect(session?.stopAt).toBe(oldTimeMs);
+    });
+
+    it('HttpsError(invalid-argument, reason: start-too-old)として呼び出し側に返る', async () => {
+      const authUid = uniqueId('uid-start-too-old-http');
+      const goalId = uniqueId('goal');
+      const sessionId = uniqueId('session');
+      await createGoal(authUid, goalId);
+      const serverNowMs = Date.now();
+      const deps = buildDeps(serverNowMs);
+      const authData = { uid: authUid, token: {} as never, rawToken: '' };
+
+      const error = await handleRecordStudyEventRequest(
+        {
+          auth: authData,
+          data: buildInput({ sessionId, goalId, action: 'start', clientTimeMs: serverNowMs - DAY_MS }),
+        },
+        deps,
+      ).catch((e) => e);
+
+      expect(error).toMatchObject({
+        code: 'invalid-argument',
+        details: { reason: 'start-too-old' },
+      });
+      const session = await getFirestoreDoc(`users/${authUid}/sessions/${sessionId}`);
+      expect(session).toBeNull();
+    });
+  });
+
   it('架空の goalId(本人の目標として存在しない)は RecordStudySessionEventError(goal-not-found)', async () => {
     const uid = uniqueId('uid-no-goal');
     const sessionId = uniqueId('session');

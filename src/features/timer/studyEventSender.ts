@@ -16,6 +16,7 @@ import { accountOperationGate } from '@/features/account/accountOperationRuntime
 import { fetchActiveGoalId } from '@/features/goals/activeGoalRepository';
 
 import { generateLocalId } from './id';
+import { writeStartTooOldNotice } from './startTooOldNotice';
 import {
   appendStudyEvent,
   loadStudyEventQueue,
@@ -58,6 +59,21 @@ function isPermanentFailure(error: unknown): boolean {
     return typeof reason === 'string' && PERMANENT_RESOURCE_EXHAUSTED_REASONS.has(reason);
   }
   return false;
+}
+
+/**
+ * invalid-argument の中でも、開始時刻が24時間以上前のためサーバーが start を拒否した場合か
+ * (10-1e。requirements 3-2, 12。functions/src/studySession/recordStudySessionEvent.ts の
+ * 'start-too-old')。この場合だけ、記録を諦めて捨てたことを端末に残し、次にホームを開いたときに
+ * 知らせる(アプリの再送では直せない恒久的な失敗のため)
+ */
+function isStartTooOldFailure(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  if (code !== 'invalid-argument') {
+    return false;
+  }
+  const reason = (error as { details?: { reason?: unknown } } | null | undefined)?.details?.reason;
+  return reason === 'start-too-old';
 }
 
 async function callRecordStudyEvent(event: PendingStudyEvent, goalId: string): Promise<void> {
@@ -114,7 +130,17 @@ async function sendPendingEvent(
   } catch (error) {
     if (!matchesEventOwner(event, expectedUid)) return 'kept';
     lease.assertCurrentUid();
-    return isPermanentFailure(error) ? 'dropped' : 'kept';
+    if (!isPermanentFailure(error)) {
+      return 'kept';
+    }
+    if (isStartTooOldFailure(error)) {
+      try {
+        await writeStartTooOldNotice(expectedUid);
+      } catch {
+        // 印の保存に失敗しても、記録そのものは恒久的な失敗として列から外す(ここで立て直せないため)
+      }
+    }
+    return 'dropped';
   }
 }
 

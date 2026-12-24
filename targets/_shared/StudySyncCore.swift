@@ -539,6 +539,10 @@ enum StudySyncLastSyncError {
 ///   応答。いずれも「少し待てば・設定が直れば通る可能性がある」失敗)。キューに残す(印は付けない)
 /// - discard(reason): 捨てる(400・413・429 confirmation_limit_exceeded。送り直しても結果が変わらない)。
 ///   キューに戻さない(理由だけ StudySyncLastSyncError に記録する)
+/// - discardStartTooOld(reason): 捨てる(400 start_too_old。10-1e。requirements 12、problem P-027)。
+///   discard と同じく送り直しても結果が変わらないが、加えて「記録できなかった」印(App Group。
+///   StudySyncSharedState.setStartTooOldNotice)を残す。次に JS がホーム画面を開いたときに
+///   取り込んで知らせる
 /// - waitingForToken(reason): 401。アプリが setAuthContext で新しいトークンを保存するまで、
 ///   「トークンを待つ」印を付けてキューに残す(Keychain にトークンが無い場合も同じ扱い。
 ///   どちらも「有効なトークンが無い」という同じ状態のため)
@@ -548,6 +552,7 @@ enum StudySyncPostResult: Equatable {
     case success
     case retry(reason: String)
     case discard(reason: String)
+    case discardStartTooOld(reason: String)
     case waitingForToken(reason: String)
 }
 
@@ -642,6 +647,16 @@ enum StudySyncAPI {
                     stopped = true
                 }
                 // 通常の既定動作は捨てて後続を引き続き試みる。
+            case .discardStartTooOld(let reason):
+                // discard と同じ扱いに加え、「記録できなかった」印を残す(10-1e。requirements 12、
+                // problem P-027)。この印は App Group に残り、次に JS がホーム画面を開いたときに
+                // 取り込んで知らせる(ロック画面から送った分もここを通る)
+                StudySyncLastSyncError.set(reason)
+                _ = StudySyncSharedState.setStartTooOldNotice(uid: item.event.uid)
+                if retainDiscarded {
+                    newQueue.append(item)
+                    stopped = true
+                }
             }
         }
 
@@ -652,9 +667,19 @@ enum StudySyncAPI {
         return sentCount
     }
 
-    /// post の結果を StudySyncLastSyncError に記録し、必要ならキューに積む。戻り値は送れたか
+    /// post の結果を StudySyncLastSyncError に記録し、必要ならキューに積む。戻り値は送れたか。
+    ///
+    /// `setStartTooOldNotice` はテスト専用の注入口(10-1e。8-6e-2a と同じ方針): 省略時は
+    /// `StudySyncSharedState.setStartTooOldNotice` そのもの(本番の呼び出し元(sendUnlocked)は
+    /// 引数を渡していないため挙動は変わらない)。discardStartTooOld のときに呼ぶことと、
+    /// 他の discard では呼ばないことを、App Group に触れずに XCTest から確かめるための変更。
+    /// アクセス範囲は internal(他の注入口付き関数と同じ理由。動きは変えない)
     @discardableResult
-    private static func applyAndEnqueueIfNeeded(event: StudySyncEvent, result: StudySyncPostResult) -> Bool {
+    static func applyAndEnqueueIfNeeded(
+        event: StudySyncEvent,
+        result: StudySyncPostResult,
+        setStartTooOldNotice: (String) -> Bool = StudySyncSharedState.setStartTooOldNotice
+    ) -> Bool {
         switch result {
         case .success:
             StudySyncLastSyncError.set(nil)
@@ -673,6 +698,10 @@ enum StudySyncAPI {
             return false
         case .discard(let reason):
             StudySyncLastSyncError.set(reason)
+            return false
+        case .discardStartTooOld(let reason):
+            StudySyncLastSyncError.set(reason)
+            _ = setStartTooOldNotice(event.uid)
             return false
         }
     }
@@ -755,6 +784,11 @@ enum StudySyncAPI {
             // アプリが setAuthContext で新しいトークンを保存するまで待つ
             return .waitingForToken(reason: "サーバーが 401 を返した(トークンが無効・期限切れ)")
         case 400:
+            // start_too_old(開始時刻が24時間以上前。10-1e)だけ、捨てることに加えて
+            // 「記録できなかった」印を残す(requirements 12、problem P-027)
+            if errorField(from: body) == "start_too_old" {
+                return .discardStartTooOld(reason: "サーバーが 400(start_too_old)を返した")
+            }
             // invalid_body(本文の形が不正)・goal_not_found(架空の goalId)のいずれも、
             // 送り直しても結果は変わらない(nativeSync.ts のコメント参照)
             return .discard(reason: "サーバーが 400 を返した(本文が不正、または存在しない目標)")
@@ -922,6 +956,42 @@ enum StudySyncCheckNotification {
     }
 }
 
+/// 1回の計測が16時間(STUDY_TIME_LIMIT_MS)に達して自動で止まったことを知らせる通知
+/// (10-1d。requirements 12, problem P-027)。JS 側(src/features/timer/studyCheckNotifications.ts の
+/// STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER)とまったく同じ識別子・文言を使う(通知センターには
+/// どちらから予約したかの区別がないため)。「勉強中?」確認の通知(StudySyncCheckNotification)とは
+/// 別の識別子にすることで、互いに消し合わない。確認 ON/OFF に関わらず、計測を開始したら必ず予約する
+enum StudySyncTimeLimitNotification {
+    /// 予約する通知の識別子(JS の STUDY_TIME_LIMIT_NOTIFICATION_IDENTIFIER と同じ)
+    static let notificationIdentifier = "study-time-limit-notification"
+    /// 1回の計測の上限(16時間)。shared/studyCheck.ts の STUDY_TIME_LIMIT_MS(ミリ秒)と同じ値
+    static let timeLimitIntervalSeconds: TimeInterval = 16 * 60 * 60
+
+    /// 計測の開始時刻(startedAt)から timeLimitIntervalSeconds 後に通知を1件予約する
+    /// (既存の予約があれば置き換える)
+    static func schedule(startedAt: Date) async {
+        let content = UNMutableNotificationContent()
+        content.title = "16時間がたちました"
+        content.body = "計測を自動で止めました。続けるときはもう一度開始してください。"
+        let fireAt = startedAt.addingTimeInterval(timeLimitIntervalSeconds)
+        let seconds = max(1, fireAt.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        let request = UNNotificationRequest(
+            identifier: notificationIdentifier,
+            content: content,
+            trigger: trigger
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 予約中の16時間の上限の通知を取り消す(予約がなくても安全に呼べる)
+    static func cancel() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [notificationIdentifier]
+        )
+    }
+}
+
 /// ロック画面(ライブアクティビティの停止ボタン。StopStudyIntent)で止めた最後の計測
 /// (5-3c-5a。requirements 3-2「ロック画面で止めたあとにアプリを開いたときは…」)。
 /// アプリが次に開かれたとき(5-3c-5b)に、この sessionId・stopAt を使って端末内の記録を
@@ -1017,6 +1087,36 @@ extension StudySyncSharedState {
 
     static func clearLastLockscreenStop() {
         defaults?.removeObject(forKey: lastLockscreenStopKey)
+    }
+
+    /// 開始時刻が24時間以上前のためサーバーに記録できなかった計測の uid を置くキー(10-1e。
+    /// requirements 12、problem P-027)。StudySyncAccountData.Field.startTooOldNotice と同じ値
+    private static let startTooOldNoticeKey = "studySync.startTooOldNotice.v1"
+
+    /// 開始時刻が24時間以上前のため記録できなかった計測の uid を読む。無ければ nil
+    static func startTooOldNoticeUid() -> String? {
+        defaults?.string(forKey: startTooOldNoticeKey)
+    }
+
+    /// nativeSync が 400 start_too_old を返したときに呼ぶ(StudySyncAPI の discard 経路から)。
+    /// setLastLockscreenStop(_:uid:) と同じ形(invalidate→write→record)。呼び出し元が既に
+    /// StudySyncAccountGate の lease を保持している前提(ここでは gate を取得し直さない)
+    @discardableResult
+    static func setStartTooOldNotice(uid: String) -> Bool {
+        guard !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        do {
+            try StudySyncAccountData.invalidateOwnerReceipt(field: .startTooOldNotice)
+            defaults?.set(uid, forKey: startTooOldNoticeKey)
+            try StudySyncAccountData.recordOwnerReceipt(field: .startTooOldNotice, uid: uid, value: uid)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// JS が端末の印(AsyncStorage)に取り込んだ後に呼ぶ(StudySyncModule.clearStartTooOldNotice)
+    static func clearStartTooOldNotice() {
+        defaults?.removeObject(forKey: startTooOldNoticeKey)
     }
 
     #if DEBUG

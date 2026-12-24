@@ -81,6 +81,7 @@ struct StopStudyIntent: LiveActivityIntent {
                 )
                 StudySyncSharedState.clearActiveSession()
                 StudySyncCheckNotification.cancel()
+                StudySyncTimeLimitNotification.cancel()
                 // 9-1d(requirements 11「9-1 の詳しい仕様」): 達成の通知を取り消し、今日まだ
                 // 最低勉強時間に届いていなければ今日の未達成の通知を予約し直す
                 await StudySyncAchievementNotificationHandler.handleMeasurementStop(
@@ -186,6 +187,10 @@ struct StartStudyIntent: LiveActivityIntent {
             if checkEnabled {
                 await StudySyncCheckNotification.scheduleFirstCheck(uid: session.uid)
             }
+
+            // 10-1d(requirements 12, problem P-027): 確認 ON/OFF に関わらず、計測を開始したら
+            // 16時間後の自動停止の通知を必ず予約する
+            await StudySyncTimeLimitNotification.schedule(startedAt: startedAt)
 
             // 9-1d(requirements 11「9-1 の詳しい仕様」): 達成の通知(5の倍数の日だけ)を予約する。
             // 届く時刻が今日の未達成の通知の時刻より前なら、今日の未達成の通知を取り消す

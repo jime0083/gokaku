@@ -351,6 +351,13 @@ describe('6-2a GoalEditPopup through the settings tab(home から 3-15 で移設
     expect(screen.getByTestId('edit-subject-value').props.children).toBe(3);
   });
 
+  it('「1回の計測は最長16時間で自動で止まります」を時間の行の下に表示する(10-1f。requirements 12)', async () => {
+    await openEdit();
+    expect(screen.getByTestId('edit-time-limit-notice')).toHaveTextContent(
+      '1回の計測は最長16時間で自動で止まります',
+    );
+  });
+
   it('受験科目数は範囲の端(1〜8)で増減ボタンが押せなくなる(9-3j・problem P-239)', async () => {
     await openEdit();
     expect(screen.getByTestId('edit-subject-value').props.children).toBe(3);

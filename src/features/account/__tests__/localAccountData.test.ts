@@ -15,6 +15,7 @@ const EVENTS = 'timer:studyEventQueue:v1';
 const DRAFT = 'onboarding:draft:v1';
 const NOTICE = 'timer:autoStopNotice:v1';
 const META = 'deviceToken:meta:v1';
+const START_TOO_OLD = 'timer:startTooOldNotice:v1';
 const REPLACEMENT = 'onboarding:replacement:v1:';
 const session = (uid = UID, stopAt: number | null = 200) => ({
   uid, sessionId: 's', startAt: 100, stopAt, checkEnabled: true, confirmations: [],
@@ -48,7 +49,7 @@ it.each(['', ' ', '{', 'null', '{}', 'false', '0', '""', '[null]'])(
     });
   },
 );
-it.each([SESSIONS, EVENTS, DRAFT, NOTICE, META, REPLACEMENT + UID])(
+it.each([SESSIONS, EVENTS, DRAFT, NOTICE, META, START_TOO_OLD, REPLACEMENT + UID])(
   'rejects malformed data at %s', (key) => {
     expect(parseLocalAccountData(UID, [entry(key, {})]).ownership).toBe('unknown');
   },
@@ -104,6 +105,7 @@ it.each([
   [DRAFT, { version: 3, uid: UID, value: INITIAL_ONBOARDING_DRAFT }],
   [DRAFT, envelope(UID, { ...INITIAL_ONBOARDING_DRAFT, subjectCount: '3' })],
   [NOTICE, envelope(UID, { stoppedAt: null })],
+  [NOTICE, envelope(UID, { stoppedAt: 200, reason: 'other' })],
   [META, { uid: UID, expiresAt: null }],
   [REPLACEMENT + UID, replacement(OTHER)],
   [REPLACEMENT + UID, { ...replacement(), oldSessionIds: [null] }],
@@ -111,6 +113,22 @@ it.each([
   [REPLACEMENT + '%ZZ', replacement()],
 ] as const)('rejects invalid single value at %s', (key, value) => {
   expect(parseLocalAccountData(UID, [entry(key, value)]).ownership).toBe('unknown');
+});
+it('accepts the autoStopNotice reason field (10-1c. requirements 12): legacy and v2 envelope, time_limit', () => {
+  // legacy(UID 無し。値はそのままでは「誰のものでもない」として known 扱い)
+  expect(parseLocalAccountData(UID, [entry(NOTICE, { stoppedAt: 200, reason: 'time_limit' })]))
+    .toMatchObject({ ownership: 'known' });
+  // v2 envelope で reason: 'time_limit' を持つ本人の notice は known かつ cleanup 対象になる
+  const h = harness([entry(NOTICE, envelope(UID, { stoppedAt: 200, reason: 'time_limit' }))]);
+  expect(parseLocalAccountData(UID, [entry(NOTICE, envelope(UID, { stoppedAt: 200, reason: 'time_limit' }))]))
+    .toMatchObject({ ownership: 'known' });
+  return cleanupLocalAccountData(UID, h.store, h.guard).then(() => {
+    expect([...h.data.keys()]).toEqual([]);
+  });
+});
+it('rejects a legacy autoStopNotice with an invalid reason (not check_timeout/time_limit)', () => {
+  expect(parseLocalAccountData(UID, [entry(NOTICE, { stoppedAt: 200, reason: 'other' })]).ownership)
+    .toBe('unknown');
 });
 it('ignores permission history, checkpoint and unrelated keys even with malformed raw', async () => {
   const entries: RawEntry[] = [
@@ -504,6 +522,7 @@ describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {
       entry(EVENTS, [event(), event(OTHER), legacyEvent]),
       entry(NOTICE, envelope(OTHER, { stoppedAt: 200 })),
       entry(META, { uid: OTHER, expiresAt: 500 }),
+      entry(START_TOO_OLD, { uid: OTHER }),
       entry(REPLACEMENT + OTHER, replacement(OTHER)),
       entry(subscriptionCacheKey(OTHER), subscriptionCache(OTHER)),
       [relinkIntentKey(OTHER), JSON.stringify({ version: 1, uid: OTHER })],
@@ -520,6 +539,7 @@ describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {
       entry(EVENTS, [event()]),
       entry(NOTICE, envelope(UID, { stoppedAt: 200 })),
       entry(META, { uid: UID, expiresAt: 500 }),
+      entry(START_TOO_OLD, { uid: UID }),
       entry(REPLACEMENT + UID, replacement()),
       entry(subscriptionCacheKey(UID), subscriptionCache()),
       [relinkIntentKey(UID), JSON.stringify({ version: 1, uid: UID })],

@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { STUDY_CHECK_INTERVAL_MS, STUDY_TIME_LIMIT_MS } from '@shared/index';
+
 import { createAccountOperationGate } from '../../account/accountOperationGate';
 
 import * as timerNotice from '../autoStopNotice';
@@ -17,6 +19,8 @@ const mockEnqueue = jest.fn();
 const mockFlush = jest.fn();
 const mockNativeStart = jest.fn();
 const mockScheduleNotification = jest.fn();
+const mockScheduleTimeLimitNotification = jest.fn();
+const mockCancelTimeLimitNotification = jest.fn();
 const mockSyncAchievementNotifications = jest.fn();
 
 jest.mock('@/config/firebase', () => ({ getCurrentUid: mockGetCurrentUid }));
@@ -41,10 +45,12 @@ jest.mock('../studyCheckDevOverride', () => ({
 jest.mock('../studyCheckNotifications', () => ({
   addStudyCheckConfirmListener: jest.fn(() => ({ remove: jest.fn() })),
   cancelStudyCheckNotification: jest.fn(async () => undefined),
+  cancelStudyTimeLimitNotification: mockCancelTimeLimitNotification,
   configureStudyCheckNotifications: jest.fn(),
   consumeLastStudyCheckConfirmOnLaunch: jest.fn(() => null),
   requestNotificationPermissionOnce: mockRequestPermission,
   scheduleStudyCheckNotification: mockScheduleNotification,
+  scheduleStudyTimeLimitNotification: mockScheduleTimeLimitNotification,
 }));
 // 達成・未達成の通知(9-1c)。ここでは「正しい引数で呼ばれるか」だけを確かめ、計算・予約の中身は
 // achievementNotificationSync.test.ts で確かめる
@@ -79,6 +85,8 @@ beforeEach(() => {
   mockFlush.mockReset().mockResolvedValue(undefined);
   mockNativeStart.mockReset().mockResolvedValue(undefined);
   mockScheduleNotification.mockReset().mockResolvedValue(undefined);
+  mockScheduleTimeLimitNotification.mockReset().mockResolvedValue(undefined);
+  mockCancelTimeLimitNotification.mockReset().mockResolvedValue(undefined);
   mockSyncAchievementNotifications.mockReset().mockResolvedValue(undefined);
 });
 afterEach(async () => {
@@ -101,6 +109,27 @@ it('開始UIDをsessionと開始eventで共有する', async () => {
   expect(mockEnqueue.mock.calls[0][0]).toEqual(expect.objectContaining({
     sessionId: session?.sessionId, action: 'start', clientTimeMs: START_AT, uid: 'user-a',
   }));
+});
+
+it('開始したら16時間後の自動停止の通知を予約する(10-1d。requirements 12)', async () => {
+  const hook = await openHook();
+  await act(async () => { await hook.result.current.start(); });
+  expect(mockScheduleTimeLimitNotification).toHaveBeenCalledWith(START_AT, 'user-a');
+});
+
+it('確認OFFで開始しても16時間後の自動停止の通知を予約する(確認ON/OFFに関わらず予約する)', async () => {
+  mockFetchCheckEnabled.mockResolvedValue(false);
+  const hook = await openHook();
+  await act(async () => { await hook.result.current.start(); });
+  expect(mockScheduleTimeLimitNotification).toHaveBeenCalledWith(START_AT, 'user-a');
+});
+
+it('止めたら16時間後の自動停止の通知を取り消す', async () => {
+  await startLocalSession(START_AT, 'seed', true, 'user-a');
+  mockGetCurrentUid.mockReturnValue('user-a');
+  const hook = await openHook();
+  await act(async () => { await hook.result.current.stop(); });
+  expect(mockCancelTimeLimitNotification).toHaveBeenCalled();
 });
 
 it('今日の勉強時間は、ログイン中のUIDの停止済み記録だけを合算する(problem P-179)', async () => {
@@ -189,6 +218,8 @@ it('自動停止event/noticeは元sessionのUIDを保持する', async () => {
   expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
     sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + 120 * 60_000, uid: 'user-a',
   });
+  // 無応答(check_timeout)による自動停止でも、16時間後の自動停止の通知は不要になるため取り消す(10-1d)
+  expect(mockCancelTimeLimitNotification).toHaveBeenCalled();
 });
 
 it('legacy(uidの無い)計測中セッションは自動停止の対象にならない(problem P-179)', async () => {
@@ -201,6 +232,63 @@ it('legacy(uidの無い)計測中セッションは自動停止の対象にな�
   expect(mockEnqueue).not.toHaveBeenCalled();
   expect((await loadLocalSessions())[0]).toEqual({
     startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations: [],
+  });
+});
+
+describe('1回の計測の16時間の上限(10-1c。requirements 12, problem P-027)', () => {
+  it('確認OFF・16時間を超えると time_limit で自動停止し、reason 付きの notice を保存・表示する', async () => {
+    await startLocalSession(START_AT, 'seed', false, 'user-a');
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 60 * 60_000); // 17時間後
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
+    const expected = { stoppedAt: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a', reason: 'time_limit' as const };
+    expect(hook.result.current.autoStopNotice).toEqual(expected);
+    expect(await loadAutoStopNotice()).toEqual(expected);
+    expect(hook.result.current.isRunning).toBe(false);
+    expect((await loadLocalSessions())[0]?.stopAt).toBe(START_AT + STUDY_TIME_LIMIT_MS);
+    expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
+      sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a',
+    });
+    // time_limit で自動停止したあとは、同じ通知を残さない(10-1d)
+    expect(mockCancelTimeLimitNotification).toHaveBeenCalled();
+  });
+
+  it('確認ON・確認の時間切れの時刻がちょうど16時間に重なる場合は time_limit を優先する(10-1bのレビューの申し送り)', async () => {
+    // 1〜7回目(2h,4h,...,14h)はすべて応答し、8回目(16時間ちょうど)だけ無応答のまま応答期限を過ぎる
+    const confirmations = Array.from({ length: 7 }, (_unused, index) =>
+      START_AT + (index + 1) * STUDY_CHECK_INTERVAL_MS + 60_000);
+    await AsyncStorage.setItem(TIMER_SESSIONS_STORAGE_KEY, JSON.stringify([
+      { startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: true, confirmations, uid: 'user-a' },
+    ]));
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 15 * 60_000); // 8回目の応答期限(16時間10分)を過ぎた時刻
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    await waitFor(() => expect(hook.result.current.autoStopNotice).not.toBeNull());
+    expect(hook.result.current.autoStopNotice).toEqual({
+      stoppedAt: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a', reason: 'time_limit',
+    });
+    expect(mockEnqueue.mock.calls[mockEnqueue.mock.calls.length - 1]?.[0]).toEqual({
+      sessionId: 'seed', action: 'stop', clientTimeMs: START_AT + STUDY_TIME_LIMIT_MS, uid: 'user-a',
+    });
+    // 無応答による確認(勉強中?)の予約は取り消す(すでに計測が終わっているため、9回目を予約しない)
+    const notifications = jest.requireMock('../studyCheckNotifications');
+    expect(notifications.cancelStudyCheckNotification).toHaveBeenCalled();
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
+    expect(mockCancelTimeLimitNotification).toHaveBeenCalled();
+  });
+
+  it('legacy(uidの無い)計測中セッションは16時間の上限の対象にならない(problem P-179)', async () => {
+    await startLocalSession(START_AT, 'seed', false);
+    jest.setSystemTime(START_AT + STUDY_TIME_LIMIT_MS + 60 * 60_000);
+    mockGetCurrentUid.mockReturnValue('user-a');
+    const hook = await openHook();
+    expect(hook.result.current.autoStopNotice).toBeNull();
+    expect(hook.result.current.isRunning).toBe(false);
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect((await loadLocalSessions())[0]).toEqual({
+      startAt: START_AT, stopAt: null, sessionId: 'seed', checkEnabled: false, confirmations: [],
+    });
   });
 });
 
@@ -282,6 +370,10 @@ describe('normal producer gate', () => {
         } else {
           const notifications = jest.requireMock('../studyCheckNotifications');
           expect(notifications.cancelStudyCheckNotification).toHaveBeenCalled();
+          expect(mockCancelTimeLimitNotification).toHaveBeenCalled();
+        }
+        if (operation === 'start') {
+          expect(mockScheduleTimeLimitNotification).toHaveBeenCalledWith(START_AT, 'user-a');
         }
         acquired = mockAccountGate.acquireAccount('user-a').then(() => { entered = true; });
         await act(async () => { await Promise.resolve(); });
@@ -318,6 +410,8 @@ describe('normal producer gate', () => {
       expect(mockNativeStart).not.toHaveBeenCalled();
       expect(mockEnqueue).not.toHaveBeenCalled();
       expect(mockScheduleNotification).not.toHaveBeenCalled();
+      expect(mockScheduleTimeLimitNotification).not.toHaveBeenCalled();
+      expect(mockCancelTimeLimitNotification).not.toHaveBeenCalled();
       const native = jest.requireMock('../lockscreenSync');
       expect(native.notifyNativeMeasurementStop).not.toHaveBeenCalled();
       expect(native.addNativeConfirmation).not.toHaveBeenCalled();
@@ -342,6 +436,8 @@ describe('normal producer gate', () => {
       expect(mockRequestPermission).not.toHaveBeenCalled();
       expect(mockNativeStart).not.toHaveBeenCalled();
       expect(mockScheduleNotification).not.toHaveBeenCalled();
+      expect(mockScheduleTimeLimitNotification).not.toHaveBeenCalled();
+      expect(mockCancelTimeLimitNotification).not.toHaveBeenCalled();
     },
   );
 
@@ -353,6 +449,7 @@ describe('normal producer gate', () => {
     expect(hook.result.current.isRunning).toBe(true);
     expect(mockEnqueue).toHaveBeenCalled();
     expect(mockScheduleNotification).toHaveBeenCalled();
+    expect(mockScheduleTimeLimitNotification).toHaveBeenCalledWith(START_AT, 'user-a');
   });
 
   it('a failed sender still settles the native child before releasing its root', async () => {
@@ -375,6 +472,7 @@ describe('normal producer gate', () => {
       expect(entered).toBe(false);
       expect(hook.result.current.isRunning).toBe(true);
       expect(mockScheduleNotification).toHaveBeenCalled();
+      expect(mockScheduleTimeLimitNotification).toHaveBeenCalledWith(START_AT, 'user-a');
       await act(async () => { native.resolve(); });
       expect(await outcome).toBe(failure);
       await acquired;
@@ -405,6 +503,8 @@ describe('P077 public ownership', () => {
     expect(mockFlush).not.toHaveBeenCalled();
     expect(mockNativeStart).not.toHaveBeenCalled();
     expect(mockScheduleNotification).not.toHaveBeenCalled();
+    expect(mockScheduleTimeLimitNotification).not.toHaveBeenCalled();
+    expect(mockCancelTimeLimitNotification).not.toHaveBeenCalled();
     const native = jest.requireMock('../lockscreenSync');
     expect(native.notifyNativeMeasurementStop).not.toHaveBeenCalled();
     expect(native.addNativeConfirmation).not.toHaveBeenCalled();

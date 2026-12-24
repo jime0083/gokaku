@@ -39,6 +39,9 @@ const { enqueueAndSendStudyEvent, flushStudyEventQueue, flushStudyEventQueueForA
 const { appendStudyEvent, loadStudyEventQueue } =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require('@/features/timer/studyEventQueue') as typeof import('@/features/timer/studyEventQueue');
+const { loadStartTooOldNotice } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('@/features/timer/startTooOldNotice') as typeof import('@/features/timer/startTooOldNotice');
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { accountOperationGate } = require('../../account/accountOperationRuntime') as typeof import('../../account/accountOperationRuntime');
@@ -273,6 +276,28 @@ describe('studyEventSender(5-1b-2)', () => {
     // 外れた後に flush を呼んでも、もう何も送らない(列が空のため)
     await flushStudyEventQueue();
     expect(mockCallable).toHaveBeenCalledTimes(1);
+  });
+
+  it('開始時刻が24時間以上前(start-too-old)の場合も列から外れ、次にホームで知らせる印を残す(10-1e)', async () => {
+    mockCallable.mockRejectedValue({ code: 'invalid-argument', details: { reason: 'start-too-old' } });
+
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
+
+    expect(await loadStudyEventQueue()).toEqual([]);
+    expect(await loadStartTooOldNotice()).toEqual({ uid: 'user-a' });
+
+    // 外れた後に flush を呼んでも、もう何も送らない(列が空のため)
+    await flushStudyEventQueue();
+    expect(mockCallable).toHaveBeenCalledTimes(1);
+  });
+
+  it('start-too-old 以外の invalid-argument(goal-not-found 等)では印を残さない', async () => {
+    mockCallable.mockRejectedValue({ code: 'invalid-argument', details: { reason: 'goal-not-found' } });
+
+    await enqueueAndSendStudyEvent({ ...BASE_EVENT, uid: 'user-a' });
+
+    expect(await loadStudyEventQueue()).toEqual([]);
+    expect(await loadStartTooOldNotice()).toBeNull();
   });
 
   it('確認の上限に達した(resource-exhausted)場合も列から外れ、送り直されない(5-2b。5-2a からの申し送り)', async () => {

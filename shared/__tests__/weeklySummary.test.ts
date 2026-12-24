@@ -197,6 +197,16 @@ describe('calculateWeeklySummary', () => {
     });
   });
 
+  it('確認OFFで止めずに放置した計測は16時間を超えた分を合計に数えない(problem P-027)', () => {
+    // 先週水曜(01-03)10:00 に開始し、止めずに now(01-10 10:00。7日後)まで放置(確認OFF)。
+    // 16時間の上限(開始+16時間 = 01-04 02:00)で打ち切られた扱いになるため、セッション由来の
+    // 合計は 01-03分(840分)+01-04分(120分)=960分(16時間ちょうど)で、本来ならその後も
+    // 積み増せてしまっていた分は含めない
+    const running = studied('2024-01-03', 0, { startAt: jst('2024-01-03T10:00:00'), stopAt: null });
+    const summary = calculateWeeklySummary(input({ sessions: [running] }));
+    expect(summary).toMatchObject({ status: 'ok', totalMinutes: 960 });
+  });
+
   it('他の目標の dailyResults・セッションは数えない', () => {
     const summary = calculateWeeklySummary(
       input({

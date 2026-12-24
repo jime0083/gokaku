@@ -113,11 +113,24 @@ describe('judgeUserDay real Emulator: fixed historical day', () => {
   });
 
   test.each([undefined, null])('OFF long-running cross-day session is not narrowed by start window (%p)', async (stopAt) => {
+    // Starts the previous evening (before dayStart) and is still running. Even with the 16-hour
+    // cap (shared/studyCheck.ts STUDY_TIME_LIMIT_MS), the effective end (startAt + 16h) lands
+    // 6 hours into the judged day, so this still confirms the sessions query is not narrowed to a
+    // startAt >= dayStart window (a session that started before the judged day still counts the
+    // portion that falls within it).
     await session('long', {
-      startAt: jstStartOfDay('2026-09-01'),
+      startAt: dayStart - 10 * 60 * minute,
       ...(stopAt === undefined ? {} : { stopAt }),
     });
-    await expectCreated(1440);
+    await expectCreated(6 * 60);
+  });
+
+  test('OFF session past the 16-hour cap does not count minutes beyond the limit', async () => {
+    // Starts at the beginning of the judged day and never stops. Without the 16-hour cap this
+    // would run through the whole day (1440 minutes); the cap (STUDY_TIME_LIMIT_MS) stops it after
+    // 960 minutes (16 hours), so the minutes beyond the cap are not counted.
+    await session('capped', { startAt: dayStart });
+    await expectCreated(16 * 60);
   });
 
   test('after-cutoff stop and future starts cannot change fixed-day judgement', async () => {
