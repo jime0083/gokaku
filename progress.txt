@@ -1939,7 +1939,7 @@ Phase 9: リリース後の追加機能(着手前に詳細仕様を再ヒアリ�
 Phase 10: 将来的に必要になった場合(リリース後に明確に問題になったら着手する。requirements 12)
 =====================================
 
-[ ] 10-1 確認 OFF のときの計測の上限と、開始時刻の受け付け範囲(problem P-027)
+[x] 10-1 確認 OFF のときの計測の上限と、開始時刻の受け付け範囲(problem P-027)
     内容: 確認 OFF でも1回の計測に上限を付けて自動停止し、開始時刻が今より大きく過去の記録を受け付けない(上限の値は着手時にユーザーに確認する)
     ※2026-12-23 ユーザー決定: 上限 16時間、開始時刻は 24時間以上前なら受け付けない
   [x] 10-1a 調査・設計: 16時間の自動停止と 24時間の受け付け範囲を、アプリ(JS)・ロック画面(Swift)・ライブアクティビティ・サーバー(recordStudySessionEvent・判定)のどこでどう行うか、止めた時刻の扱い、通知、古い版との食い違い、テストの方法を調べ、案と実装タスクの分け方を出す  【調査・検証】
@@ -1947,8 +1947,9 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       ※完了(2026-12-23): review PASS。設計は docs/design/10-1-timer-limits.md。推奨: 16時間は shared/studyCheck.ts の resolveSessionEnd に time_limit を足す(確認 ON の自動停止と同じ作り)。24時間はサーバー(recordStudySessionEvent)で弾き、400/invalid-argument にする(端末は送り直さない)。決めてもらう点は5つ(2026-12-23 ユーザーが決めた。requirements 12)
       ※2026-12-24 ユーザー指示: 10-1 を 10-2c の確認・1.0.4 の準備と並べて進める(別の worktree。1.0.4 の作業が終わるまで本体に取り込まない)
       ※2026-12-24 ユーザー決定: 10-1 も 1.0.4 に入れる。10-1b〜10-1f・10-1b2 を master に取り込んだ
-  [ ] 10-1g 統合の確認と E2E: master で全テスト(npm test・test:tz・typecheck・lint・test:swift・test:functions・test:rules)、iPhone SE と Pro Max のアプリを作り直して npm run e2e(2機種)、10-1f のスクショ(登録の1日の時間・目標数値の変更)  【普通】
+  [x] 10-1g 統合の確認と E2E: master で全テスト(npm test・test:tz・typecheck・lint・test:swift・test:functions・test:rules)、iPhone SE と Pro Max のアプリを作り直して npm run e2e(2機種)、10-1f のスクショ(登録の1日の時間・目標数値の変更)  【普通】
       完了条件: (1) 全テストが緑 (2) E2E が2機種で全部成功 (3) 10-1f のスクショ (4) 終わったあとプロセスが残っていない
+      ※完了(2026-12-24): PASS。npm test 2857・test:tz・typecheck・lint・test:swift 149・test:functions 2013・test:rules 683。E2E は SE 8/8 と register_and_timer、Pro Max 6/6 と register_and_timer。10-1f のスクショは .maestro/screenshots/10-1f/(メインも確認)
   [x] 10-1b shared/studyCheck.ts に 16時間の上限(STUDY_TIME_LIMIT_MS、終わりの理由 'time_limit')を足す。確認の ON・OFF に関係なく、開始から16時間で計測が終わったものとして扱う(止めた時刻 = 開始+16時間。それより前に止めた・確認の時間切れで止まった場合は今どおり)。shared の計算(dailyJudgement・homeSummary・weeklySummary)に自然に効くことをテストで確かめる。judgeUserDay.ts のコメント(OFF は無制限)を直す  【普通】
       完了条件: (1) studyCheck のユニットテスト(OFF で16時間ちょうど・超え・前に停止、ON で応答し続けて16時間、確認の時間切れが先の場合) (2) 判定・ホーム・週のまとめで16時間を超えた分が数えられないテスト (3) test:tz (4) npm test・typecheck・lint
       ※完了(2026-12-24): review PASS(npm test 2797・test:tz 578、typecheck・lint・functions build)。worktree のブランチ worktree-agent-adde27e28db8423e6(e59a5a3)。test:functions は本体への取り込みのときに流す
@@ -1964,7 +1965,7 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
   [x] 10-1e サーバーの24時間の検査とお知らせ: recordStudySessionEvent で start の開始時刻が受け取った時刻より24時間以上前なら拒否(400/invalid-argument。nativeSync にも分岐)。端末は送り直さずに捨て、JS・Swift の両方で「記録できなかった」印を残し、次にホームを開いたときに「24時間以上前に始めた計測は記録できませんでした」を自動停止のお知らせと同じ形で出す。10-1d の後(Swift のファイルがぶつかるため)  【セキュリティ確認】
       完了条件: (1) Emulator のテスト(24時間ちょうど・超え・未満、Callable・nativeSync の両方) (2) JS・Swift の捨て方と印のテスト (3) ホームのお知らせの画面テスト (4) test:functions・test:swift・npm test・typecheck・lint
       ※完了(2026-12-24): review・security PASS(npm test 2857・test:swift 149・test:functions 2013・typecheck・lint)。worktree のブランチ(796b314)。ちょうど24時間も拒否。サーバーの時刻だけで判定。印は所有者の管理で他のアカウントに出ない
-  [ ] 10-1f 設定の欄の文: 登録の「1日の時間」の画面と「目標数値の変更」の時間の行の下に「1回の計測は最長16時間で自動で止まります」を出す。10-1b の後(10-1c と並べてよい)  【普通】
+  [x] 10-1f 設定の欄の文: 登録の「1日の時間」の画面と「目標数値の変更」の時間の行の下に「1回の計測は最長16時間で自動で止まります」を出す。10-1b の後(10-1c と並べてよい)  【普通】
       完了条件: (1) 画面テスト(両方の画面で文が出る) (2) iPhone SE のスクショ(両方) (3) npm test・typecheck・lint
       ※2026-12-24: review PASS((1)(3)。npm test 2799・typecheck・lint)。worktree のブランチ(2a6a5c3)。目標数値の変更では最低・努力目標の2行の下に1か所。残り: (2) スクショ(本体への取り込みの後)
       ※実装タスク(10-2 の後。10-1a の設計の案をもとに、渡すときに詳しく書く): 10-1b shared の time_limit(確認 ON・OFF とも)/10-1c アプリの自動停止と次に開いたときのお知らせ/10-1d 16時間後の通知(JS・Swift)/10-1e サーバーの24時間の検査と、記録できなかったお知らせ(Swift の印を含む)/10-1f 設定の欄の文(登録の1日の時間・目標数値の変更)/10-1g E2E・シミュレータの確認
