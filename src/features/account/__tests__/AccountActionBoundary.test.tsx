@@ -172,6 +172,7 @@ beforeEach(() => {
     data: {
       goalId: 'goal-a', goal, goalName: { type: 'cert', name: goal.certOtherName },
       dailyResults: [], sessions: [], notice: null, restScheduleInvalid: false,
+      showMediaRelinkNotice: false,
     },
   });
   listeners.clear();

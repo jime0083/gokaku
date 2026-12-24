@@ -131,6 +131,7 @@ function okResult(overrides: {
   sessions?: JudgementSession[];
   notice?: HomeData['notice'];
   goalName?: GoalDisplayName;
+  showMediaRelinkNotice?: boolean;
 }): HomeDataResult {
   return {
     status: 'ok',
@@ -147,6 +148,8 @@ function okResult(overrides: {
       notice: overrides.notice ?? null,
       // 9-3h: restSchedule のない目標(今までどおり)
       restScheduleInvalid: false,
+      // 10-3g: 既定は出さない(今までのテストに影響しない)
+      showMediaRelinkNotice: overrides.showMediaRelinkNotice ?? false,
     },
   };
 }
@@ -1025,6 +1028,68 @@ describe('7-3c home notice display and operations', () => {
     expect(ack).not.toHaveBeenCalled();
     expect(await loadRelinkIntent('owner')).toBe(false);
     expect(screen.getByTestId('home-percent-text')).toHaveTextContent('0.0%');
+  });
+});
+
+describe('10-3g X投稿用の画像の再連携の案内(requirements 12, docs/design/10-3-x-post-image.md 3-2)', () => {
+  const MEDIA_MESSAGE = 'Xへの投稿に画像を付けるため、Xの連携をやり直してください';
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
+  });
+
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('画像の案内だけが出る(連携切れのお知らせは出ない)', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10, showMediaRelinkNotice: true }));
+    await renderHomeRouter();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('home-media-relink-notice-text')).toHaveTextContent(MEDIA_MESSAGE));
+    expect(screen.getByTestId('home-media-relink-button')).toHaveTextContent('連携し直す');
+    expect(screen.queryByTestId('home-notice-banner')).toBeNull();
+  });
+
+  it('連携が切れているとき(未読のX連携切れのお知らせ)は、連携切れのお知らせだけが出る', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({
+      targetHours: 10,
+      notice: {
+        schemaVersion: 1, id: 'a'.repeat(64), date: '2026-10-09', linkRevision: 1,
+        kind: 'relink_required', readAt: null, message: 'X連携が切れています',
+      },
+      // homeDataRepository が「未読のrelink_requiredがある間は、こちらは出さない」と計算した値(3-1の4)
+      showMediaRelinkNotice: false,
+    }));
+    await renderHomeRouter();
+
+    await waitFor(() => screen.getByTestId('home-notice-banner'));
+    expect(screen.getByTestId('home-notice-text')).toHaveTextContent('X連携が切れています');
+    expect(screen.queryByTestId('home-media-relink-notice')).toBeNull();
+  });
+
+  it('media の許可がそろった(showMediaRelinkNotice=false)後は出ない', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10, showMediaRelinkNotice: false }));
+    await renderHomeRouter();
+
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-media-relink-notice')).toBeNull();
+  });
+
+  it('「連携し直す」を押すと、設定の X 再連携と同じ流れ(x-link/mode=relink)へ進む', async () => {
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10, showMediaRelinkNotice: true }));
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-media-relink-button'));
+
+    await fireEvent.press(screen.getByTestId('home-media-relink-button'));
+
+    await waitFor(() => expect(homeRoute?.getPathname()).toBe('/x-link'));
+    expect(homeRoute?.getSearchParams()).toEqual({ mode: 'relink' });
   });
 });
 

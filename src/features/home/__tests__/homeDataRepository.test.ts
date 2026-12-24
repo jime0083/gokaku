@@ -160,6 +160,62 @@ describe('restSchedule(9-3h。先週のまとめへ渡すために goal が持�
   });
 });
 
+describe('10-3g showMediaRelinkNotice(requirements 12, docs/design/10-3-x-post-image.md 3-2)', () => {
+  it('xLinked・xMediaGrantedなし(項目なし)・relink_requiredの未読notice無しなら出す', async () => {
+    user.xLinked = true;
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.showMediaRelinkNotice).toBe(true);
+  });
+
+  it('xMediaGrantedがtrueなら出さない', async () => {
+    user.xLinked = true;
+    user.xMediaGranted = true;
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.showMediaRelinkNotice).toBe(false);
+  });
+
+  it('xLinkedがtrueでなければ出さない', async () => {
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.showMediaRelinkNotice).toBe(false);
+  });
+
+  it('未読のrelink_requiredがある間は、notice(連携切れ)だけを出しこちらは出さない(3-1の4)', async () => {
+    user.xLinked = true;
+    user.xNotice = { ...notice, kind: 'relink_required', readAt: null };
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.notice?.kind).toBe('relink_required');
+    expect(result.data.showMediaRelinkNotice).toBe(false);
+  });
+
+  it('relink_requiredが既読なら、こちらを出す(xLinked・xMediaGranted未許可のとき)', async () => {
+    user.xLinked = true;
+    user.xNotice = { ...notice, kind: 'relink_required', readAt: 1793055600000 };
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.notice).toBeNull();
+    expect(result.data.showMediaRelinkNotice).toBe(true);
+  });
+
+  it('未読でもrelink_required以外のnotice(post_failed等)なら、こちらも出す', async () => {
+    user.xLinked = true;
+    user.xNotice = { ...notice, kind: 'post_failed', readAt: null };
+    const result = await fetchHomeData();
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('Expected home data');
+    expect(result.data.notice?.kind).toBe('post_failed');
+    expect(result.data.showMediaRelinkNotice).toBe(true);
+  });
+});
+
 describe('端末の送信前の計測を足す(8-6f-3・problem P-214)', () => {
   const startAt = 1_700_000_000_000;
   const stopAt = startAt + 10 * 60 * 1000; // 10分

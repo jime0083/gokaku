@@ -147,7 +147,7 @@ const homeGoal = {
 };
 const home = {
   goalId: 'existing-goal', goal: homeGoal, goalName: { type: 'exam' as const },
-  dailyResults: [], sessions: [], notice: null, restScheduleInvalid: false,
+  dailyResults: [], sessions: [], notice: null, restScheduleInvalid: false, showMediaRelinkNotice: false,
 };
 
 /**

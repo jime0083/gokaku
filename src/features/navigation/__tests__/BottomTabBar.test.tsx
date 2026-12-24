@@ -96,6 +96,7 @@ function okHomeResult(targetHours: number): HomeDataResult {
       sessions: [],
       notice: null,
       restScheduleInvalid: false,
+      showMediaRelinkNotice: false,
     } as HomeData,
   };
 }

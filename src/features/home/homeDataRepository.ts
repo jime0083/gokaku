@@ -76,6 +76,13 @@ export type HomeData = {
    * undefined のまま)は壊さず、先週のまとめ(weeklySummaryGate.ts)だけを出さないために使う
    */
   restScheduleInvalid: boolean;
+  /**
+   * X投稿に画像を付けるための再連携の案内(10-3g。requirements 12, docs/design/10-3-x-post-image.md
+   * 3-2節)を出すかどうか。出す条件: users/{uid}.xLinked が true・xMediaGranted が true でない
+   * (項目なしを含む)・未読の「X連携が切れています」(xNotice の kind が relink_required)がない。
+   * 連携が切れている人には今の notice(relink_required)だけを出し、こちらは出さない
+   */
+  showMediaRelinkNotice: boolean;
 };
 
 export type HomeDataResult =
@@ -306,6 +313,11 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
     const notice: HomeNotice = storedNotice !== null && storedNotice.readAt === null
       ? { ...storedNotice, message: NOTICE_MESSAGES[storedNotice.kind] }
       : null;
+    // 10-3g: xLinked・xMediaGranted はサーバーだけが書く(subscriptionRepository.ts が xLinked を
+    // 読むのと同じ考え方)。未読の relink_required がある間は、そちらの notice だけを出す(3-1 の4)
+    const hasUnreadRelinkNotice = notice !== null && notice.kind === 'relink_required';
+    const showMediaRelinkNotice = userData?.xLinked === true
+      && userData?.xMediaGranted !== true && !hasUnreadRelinkNotice;
     const activeGoalId: unknown = userData?.activeGoalId;
     if (typeof activeGoalId !== 'string' || activeGoalId.length === 0) {
       return { status: 'no_goal' };
@@ -367,6 +379,7 @@ export async function fetchHomeData(): Promise<HomeDataResult> {
         sessions,
         notice,
         restScheduleInvalid,
+        showMediaRelinkNotice,
       },
     };
   } catch {

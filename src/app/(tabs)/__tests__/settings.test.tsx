@@ -131,6 +131,7 @@ function okResult(overrides: {
       sessions: overrides.sessions ?? [],
       notice: overrides.notice ?? null,
       restScheduleInvalid: false,
+      showMediaRelinkNotice: false,
     },
   };
 }
