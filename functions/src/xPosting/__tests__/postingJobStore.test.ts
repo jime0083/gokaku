@@ -881,7 +881,12 @@ describe('postingJobStore local Firestore', () => {
         }, { failureReason: kind });
         expect(result).toMatchObject({ changed: true, authorizeHttp: false });
         const snapshots = await Promise.all([ref.get(), job(ref).get(), daily(ref).get()]);
-        expect(snapshots[0].data()).toEqual({ ...parent, xNotice: expectedNotice(kind) });
+        // 10-3f: 新しく relink_required のお知らせを書くときは、media の許可も
+        // 同じ更新で false にする(連携のやり直しが要るため)。
+        expect(snapshots[0].data()).toEqual({
+          ...parent, xNotice: expectedNotice(kind),
+          ...(kind === 'relink_required' ? { xMediaGranted: false } : {}),
+        });
         expect(snapshots[1].get('post')).toEqual(initial().post);
         expect(snapshots[1].get('status')).toBe(kind === 'unknown_post' ? 'unknown' : 'failed');
         expect(snapshots[2].data()).toEqual(pending({ postStatus: 'failed' }));

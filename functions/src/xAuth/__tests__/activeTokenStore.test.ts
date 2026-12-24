@@ -439,6 +439,35 @@ describe('activeTokenStore with real local Firestore', () => {
     },
   );
 
+  it('12c does not write users/{uid} when a refresh keeps xMediaGranted at its current false value', async () => {
+    const { expected, claimId } = await claimed();
+    const before = await state();
+    expect(await store().saveRefresh(uid, expected, claimId, tokens())).toBe('saved');
+    const after = await state();
+    // initialUser has no xMediaGranted field; tokens() grants no media scope either,
+    // so nothing changed and users/{uid} must not have been touched (P-010 style check).
+    expect(after[0]).toEqual(before[0]);
+  });
+
+  it.each(['media', 'media.write'])(
+    // 10-3f: サーバーだけが書く users/{uid}.xMediaGranted を、refresh で保存した scope
+    // (media/旧名 media.write)から決め直す(真になる側)。
+    '12d writes xMediaGranted=true to users/{uid} when a refresh newly grants %s',
+    async (optionalScope) => {
+      const { expected, claimId } = await claimed();
+      const result = tokens({ scope: `${SCOPE} ${optionalScope}` });
+      expect(await store().saveRefresh(uid, expected, claimId, result)).toBe('saved');
+      expect((await userRef().get()).data()!.xMediaGranted).toBe(true);
+    },
+  );
+
+  it('12e writes xMediaGranted=false to users/{uid} when a later refresh no longer grants media', async () => {
+    await userRef().update({ xMediaGranted: true });
+    const { expected, claimId } = await claimed();
+    expect(await store().saveRefresh(uid, expected, claimId, tokens())).toBe('saved');
+    expect((await userRef().get()).data()!.xMediaGranted).toBe(false);
+  });
+
   // Same real concurrent-transaction/SDK-retry risk as test 06 above (P-176).
   it('13 concurrent save retransmissions return saved/already-saved and never rewrite receipt', async () => {
     const { expected, claimId } = await claimed();

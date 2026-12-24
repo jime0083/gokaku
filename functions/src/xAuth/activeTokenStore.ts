@@ -11,6 +11,7 @@ import {
 
 import { getWritableAccount } from '../account/accountWriteGuard';
 import { decrypt, encrypt } from './crypto';
+import { hasMediaScope } from './scopeGrants';
 import type { TokenResult } from './tokenTransport';
 
 const FAILURE = 'X auth active token operation failed';
@@ -231,7 +232,7 @@ export function createActiveTokenStore(deps: ActiveTokenStoreDeps): ActiveTokenS
     const hasActive = data !== undefined &&
       ACTIVE_FIELDS.some((field) => Object.hasOwn(data, field));
     if (!hasActive && user.xLinked === false) {
-      return { tokenRef, data, current: null };
+      return { userRef, tokenRef, data, user, current: null };
     }
     requireValue(user.xLinked === true);
     requireMap(data);
@@ -248,7 +249,7 @@ export function createActiveTokenStore(deps: ActiveTokenStoreDeps): ActiveTokenS
       scope: data.scope,
       expiresAt: data.expiresAt,
     }, uid, encryptionKey);
-    return { tokenRef, data, current };
+    return { userRef, tokenRef, data, user, current };
   }
 
   function existingControl(data: Record<string, unknown>, uid: string) {
@@ -333,7 +334,7 @@ export function createActiveTokenStore(deps: ActiveTokenStoreDeps): ActiveTokenS
       const expiresAt = timestamp(startedAt + result.expiresIn * 1000);
       let prepared: ActiveSnapshot | undefined;
       return firestore.runTransaction(async (tx) => {
-        const { tokenRef, data, current } = await load(tx, uid);
+        const { userRef, tokenRef, data, user, current } = await load(tx, uid);
         requireValue(current !== null);
         requireMap(data);
         const active = existingControl(data, uid);
@@ -371,7 +372,7 @@ export function createActiveTokenStore(deps: ActiveTokenStoreDeps): ActiveTokenS
           expiresAt: active.expiresAt,
           saved: prepared,
         };
-        // Existing token document only. Maps unrelated to active refresh are untouched.
+        // Token document fields unrelated to active refresh are untouched.
         tx.update(tokenRef, {
           encryptedAccessToken: prepared.encryptedAccessToken,
           encryptedRefreshToken: prepared.encryptedRefreshToken,
@@ -379,6 +380,12 @@ export function createActiveTokenStore(deps: ActiveTokenStoreDeps): ActiveTokenS
           expiresAt: prepared.expiresAt,
           refreshControl,
         });
+        // 10-3f: refresh ではスコープが増えない見込みなので、ほとんどの呼び出しでは
+        // 値が変わらない。root への余計な書き込みを避けるため、変わるときだけ書く。
+        const mediaGranted = hasMediaScope(prepared.scope);
+        if (mediaGranted !== (user.xMediaGranted === true)) {
+          tx.update(userRef, { xMediaGranted: mediaGranted });
+        }
         return 'saved';
       });
     }),

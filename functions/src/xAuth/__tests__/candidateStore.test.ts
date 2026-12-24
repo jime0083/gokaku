@@ -305,6 +305,7 @@ describe('candidateStore attachProfile', () => {
     ]) expect(f.read()![field]).toEqual(credentials[field]);
     expect(f.read(USER)).toEqual({
       ...user, xLinked: true, xUsername: PROFILE.username, xPostEnabled: postEnabled,
+      xMediaGranted: false,
     });
   });
 
@@ -404,9 +405,39 @@ describe('candidateStore atomic confirmation and receipts', () => {
     expect(f.read()).toEqual(expected);
     expect(f.read(USER)).toEqual({
       ...user, xLinked: true, xUsername: PROFILE.username, xPostEnabled: postEnabled,
+      xMediaGranted: false,
     });
     expect(f.committed.sort()).toEqual([TOKEN, USER].sort());
     await expect(f.store.get(UID)).resolves.toBeNull();
+  });
+
+  it.each(['media', 'media.write'])(
+    // 10-3f: サーバーだけが書く users/{uid}.xMediaGranted を、確定した候補の
+    // scope(media/旧名 media.write)から決める。
+    'confirms xMediaGranted=true when the confirmed scope grants %s',
+    async (optionalScope) => {
+      const f = fixture();
+      const scope = `tweet.read tweet.write users.read offline.access ${optionalScope}`;
+      f.patch({ pendingLink: pending({ scope }) });
+      await attach(f);
+      await f.store.confirm(UID, ID, true);
+      expect(f.read(USER)!.xMediaGranted).toBe(true);
+    },
+  );
+
+  it('confirms xMediaGranted=false when the confirmed scope does not grant media', async () => {
+    const f = fixture();
+    await attach(f);
+    await f.store.confirm(UID, ID, true);
+    expect(f.read(USER)!.xMediaGranted).toBe(false);
+  });
+
+  it('a relink without media overwrites a previously granted xMediaGranted back to false', async () => {
+    const f = fixture();
+    f.seed(USER, { ...f.read(USER), xMediaGranted: true });
+    await attach(f);
+    await f.store.confirm(UID, ID, true);
+    expect(f.read(USER)!.xMediaGranted).toBe(false);
   });
 
   it('returns null when there was no previous active credential (first-ever link)', async () => {

@@ -264,6 +264,9 @@ function setup(expired: boolean) {
     assertPreserved: async () => {
       expect((await user.get()).data()).toEqual({
         ...expectedRoot, ...(expectedNotice === undefined ? {} : { xNotice: expectedNotice }),
+        // 10-3f: 新しく relink_required のお知らせを書くときは、postingJobStore が
+        // media の許可も同じ更新で false にする。
+        ...(expectedNotice?.kind === 'relink_required' ? { xMediaGranted: false } : {}),
       });
       expect((await user.collection('goals').doc(goalId).get()).data()).toEqual(goal);
       expect((await result('2026-10-24').get()).data()).toEqual(priorResult);

@@ -433,7 +433,15 @@ export function createPostingJobStore(deps: { db: Firestore; now: () => number }
         // Replacing this owned document removes obsolete state-specific core fields.
         tx.set(jobRef, { ...computed.job, delivery: computed.delivery });
         if (computed.resultUpdate !== undefined) tx.update(resultRef, computed.resultUpdate);
-        if (noticeSelection?.changed) tx.update(userRef, { xNotice: noticeSelection.notice });
+        if (noticeSelection?.changed) {
+          // 10-3f: 「X連携が切れています」を新しく出すときは、連携のやり直しが
+          // 要るので media の許可も一緒に false にする(再連携は candidateStore.confirm で決め直す)。
+          tx.update(userRef, {
+            xNotice: noticeSelection.notice,
+            ...(noticeSelection.notice.kind === 'relink_required'
+              ? { xMediaGranted: false } : {}),
+          });
+        }
       }
       return {
         status: 'available', job: computed.job, changed: computed.changed,

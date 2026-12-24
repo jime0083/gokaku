@@ -10,6 +10,7 @@ import { buildServerHistory } from '../dailyJudgement/serverHistory';
 import { readXNotice } from '../domain';
 import { decrypt } from './crypto';
 import type { ProfileResult } from './profileTransport';
+import { hasMediaScope } from './scopeGrants';
 
 const FAILURE = 'X auth candidate operation failed';
 const REQUIRED_SCOPES = ['tweet.read', 'tweet.write', 'users.read', 'offline.access'];
@@ -265,10 +266,13 @@ export function createCandidateStore(deps: CandidateStoreDeps): CandidateStore {
           pending.profile !== undefined,
         );
         const trustedProfile = pending.profile;
+        // 10-3f: サーバーだけが書く。必須スコープではない media/media.write の有無を
+        // この確定(新規連携・再連携)のたびに保存済みscopeから決め直す。
         const userUpdatePatch = {
           xLinked: true,
           xUsername: trustedProfile.username,
           xPostEnabled: postEnabled,
+          xMediaGranted: hasMediaScope(pending.scope),
         };
         const history = buildServerHistory(current, userUpdatePatch);
         // Validate existing notice even for legacy new confirmations, but never

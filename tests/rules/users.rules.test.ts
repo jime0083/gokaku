@@ -150,6 +150,27 @@ describe('users/{uid} の書き込み(本人の目標・設定)', () => {
     await assertFails(setDoc(doc(db, 'users', OWNER_UID), { xLinked: true }, { merge: true }));
   });
 
+  // 10-3f: xMediaGranted はサーバー(candidateStore・activeTokenStore・postingJobStore)だけが書く
+  it('本人でも xMediaGranted を書き込めない(サーバー専用項目)', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(
+      setDoc(doc(db, 'users', OWNER_UID), { xMediaGranted: true }, { merge: true }),
+    );
+  });
+
+  it('本人は許可された項目と一緒でも xMediaGranted を書き込めない', async () => {
+    const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+
+    await assertFails(
+      setDoc(
+        doc(db, 'users', OWNER_UID),
+        { checkEnabled: false, xMediaGranted: true },
+        { merge: true },
+      ),
+    );
+  });
+
   it('許可された項目とサーバー専用項目を同時に書き込もうとすると全体が拒否される', async () => {
     const db = testEnv.authenticatedContext(OWNER_UID).firestore();
 

@@ -203,7 +203,9 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
       encryptedRefreshToken: old.token.encryptedRefreshToken,
     });
     const confirmed = await snapshot();
-    expect(confirmed.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false });
+    expect(confirmed.user).toEqual({
+      ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false, xMediaGranted: false,
+    });
     expect(confirmed.token).toEqual({
       encryptedAccessToken: ready.token.pendingLink.encryptedAccessToken,
       encryptedRefreshToken: ready.token.pendingLink.encryptedRefreshToken,
@@ -243,7 +245,7 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
       encryptedRefreshToken: before.token.encryptedRefreshToken,
     });
     const activeA = await snapshot();
-    expect(activeA.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.a.username });
+    expect(activeA.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.a.username, xMediaGranted: false });
     expect(activeA.token.xUserId).toBe(ACCOUNTS.a.id);
     expect(activeA.token.confirmedLink).toEqual({ candidateId: a, postEnabled: true });
     expect(activeA.token).not.toHaveProperty('pendingLink');
@@ -270,7 +272,9 @@ emulatorSuite('relink through existing flows and real Firestore stores', () => {
       encryptedRefreshToken: activeA.token.encryptedRefreshToken,
     });
     const activeB = await snapshot();
-    expect(activeB.user).toEqual({ ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false });
+    expect(activeB.user).toEqual({
+      ...OLD_USER, xUsername: ACCOUNTS.b.username, xPostEnabled: false, xMediaGranted: false,
+    });
     expect(activeB.token).toEqual({
       ...activeA.token,
       encryptedAccessToken: pendingB.token.pendingLink.encryptedAccessToken,

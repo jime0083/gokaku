@@ -1987,8 +1987,9 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       ※完了(2026-12-25): review・security PASS(mediaTransport 21・missedStudyPostImage 8、npm test・typecheck・lint、build 後に画像を読めて sha256 一致)。公式の分割アップロードと突き合わせ済み。media id は数字だけに制限して URL に入れる。画像のメタデータは Software: Figma だけ
   [ ] 10-3e 投稿の流れにつなぐ(postingWorker・postingSchedule・xUsage。保存済みの scope に media か media.write があればアップロードして media_id を付ける。なし・失敗なら今の文だけ。再試行で使い回すかを決める。30分に収まるかの見積もり)。10-3c・10-3d の後  【セキュリティ確認】
       完了条件: (1) media あり→画像付き、なし→画像なし、アップロード失敗→画像なしのテスト (2) 使用量の記録にアップロード (3) activeTokenStore の必須の検査を変えていない (4) test:functions・npm test・typecheck・lint
-  [ ] 10-3f users/{uid}.xMediaGranted をサーバーが書く(candidateStore の確定・activeTokenStore の saveRefresh・postingJobStore の relink_required)。アプリから書けないことのルールのテスト。10-3c の後  【セキュリティ確認】
+  [x] 10-3f users/{uid}.xMediaGranted をサーバーが書く(candidateStore の確定・activeTokenStore の saveRefresh・postingJobStore の relink_required)。アプリから書けないことのルールのテスト。10-3c の後  【セキュリティ確認】
       完了条件: (1) 3つの時点で正しい値が書かれる(Emulator) (2) buildServerHistory の検査が通る (3) アプリから書けない(test:rules) (4) test:functions・test:rules・typecheck・lint
+      ※完了(2026-12-25): review・security PASS(test:functions 2071・test:rules 685・npm test 2857・typecheck・lint)。hasMediaScope(scopeGrants.ts)。xMediaGranted は表示用で、投稿で画像を付けるかは 10-3e で保存済みの scope を見る
   [ ] 10-3g ホームの再連携の案内(出す条件: xLinked が true・xMediaGranted が true でない・未読の relink_required がない。文言「Xへの投稿に画像を付けるため、Xの連携をやり直してください」とボタン「連携し直す」。閉じるボタンなし。ボタンは設定の X 再連携と同じ流れ)。10-3f の後
       完了条件: (1) 画面テスト(本物のつなぎ方。案内だけ出る・連携切れなら連携切れだけ・再連携の後は出ない) (2) iPhone SE のスクショ (3) npm test・typecheck・lint
   [ ] 10-3h 通しの確認(Emulator・モック)、審査用のメモ(英文)に画像の添付と media の許可を書き足す、1.0.5 として提出、本番へのデプロイ(ユーザー承認)。デプロイの後に料金を確かめる(設計の2章)

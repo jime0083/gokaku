@@ -116,6 +116,8 @@ describe('confirmation history with real local Firestore', () => {
       expect(user.data).toEqual({
         ...old[0].data,
         xLinked: true, xUsername: 'new_user', xPostEnabled: postEnabled,
+        // 10-3f: 確定のたびに保存済みscopeからxMediaGrantedを決め直す(media なし)。
+        xMediaGranted: false,
         xNotice: { ...makeNotice(), readAt: NOW },
         judgementRevisions: { goal: 1, settings: 2, xLink: 2, subscription: 1 },
       });
@@ -189,6 +191,7 @@ describe('confirmation history with real local Firestore', () => {
     expect(user.data).toEqual({
       ...before[0].data,
       xLinked: true, xUsername: 'new_user', xPostEnabled: true,
+      xMediaGranted: false,
       judgementRevisions: { goal: 1, settings: 2, xLink: 2, subscription: 1 },
     });
     expect(token.data!.confirmedLink).toEqual({ candidateId: ID, postEnabled: true });
@@ -281,6 +284,7 @@ describe('confirmation history with real local Firestore', () => {
     await store().confirm(uid, ID, false);
     expect((await userRef().get()).data()).toEqual({
       xLinked: true, xPostEnabled: false, xUsername: 'new_user', xNotice: makeNotice(),
+      xMediaGranted: false,
     });
     expect((await entryRef('settings').get()).exists).toBe(false);
     expect((await entryRef('xLink').get()).exists).toBe(false);
@@ -292,7 +296,7 @@ describe('confirmation history with real local Firestore', () => {
     });
     await store().confirm(uid, ID, false);
     expect((await userRef().get()).data()).toEqual({
-      xLinked: true, xPostEnabled: false, xUsername: 'new_user',
+      xLinked: true, xPostEnabled: false, xUsername: 'new_user', xMediaGranted: false,
     });
     expect((await entryRef('settings').get()).exists).toBe(false);
     expect((await entryRef('xLink').get()).exists).toBe(false);
