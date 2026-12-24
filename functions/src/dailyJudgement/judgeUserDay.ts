@@ -134,7 +134,10 @@ export async function judgeUserDay(
     const eligibility = judgeDailyResult({ ...input, sessions: [] });
     if (!eligibility.judged) return { status: 'skipped', reason: eligibility.reason };
 
-    // OFFの計測は無制限に跨日できるため、開始時刻の窓やlimitを設けない。
+    // sessionsの取得自体は開始時刻の窓で絞り込まない(goalIdのみ)。確認ONでもOFFでも1回の計測は
+    // shared/studyCheck.ts の16時間の上限(STUDY_TIME_LIMIT_MS)で打ち切られた扱いになるため、
+    // judgeDailyResult(内部の aggregateEffectiveDailyStudyMinutes)側で際限なく積み増すことはない。
+    // 2026-12-23 ユーザー決定・docs/design/10-1-timer-limits.md 10-1b。
     const storedSessions = await tx.get(
       userRef.collection('sessions').where('goalId', '==', restored.goalId),
     );

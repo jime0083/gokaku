@@ -1,11 +1,16 @@
 /**
- * 「勉強中？」確認による計測の自動停止(requirements 3-2)。
+ * 「勉強中？」確認による計測の自動停止(requirements 3-2)と、1回の計測の16時間の上限(requirements 12。problem P-027)。
  *
  * 仕様:
  * - 確認ON: 計測開始から STUDY_CHECK_INTERVAL_MS ごとに確認を出す(k 回目 = 開始 + k × 間隔、k ≥ 1)。
  *   確認から STUDY_CHECK_RESPONSE_WINDOW_MS 以内に応答がなければ、その確認を出した時刻で計測を停止する
  *   (無応答の時間は加算しない)
- * - 確認OFF: 確認なし・上限なし
+ * - 確認OFF: 確認なし
+ * - 16時間の上限(確認の ON/OFF に関係なく効く。2026-12-23 ユーザー決定): 計測開始(startAt)から
+ *   STUDY_TIME_LIMIT_MS(16時間)経過した時点で、計測が終わったものとして扱う(endReason: 'time_limit'、
+ *   endAt = startAt + STUDY_TIME_LIMIT_MS の固定値)。確認ONで応答し続けた場合も、この上限には関係なく16時間で止まる。
+ *   手動停止・確認の時間切れ(check_timeout)による終了時刻が16時間より前ならそのまま(今どおり)、
+ *   16時間以上(ちょうど16時間を含む)ならこちらが優先する(現実には起きなかった計測を「あったこと」にはしない)
  *
  * 応答の対応づけ:
  * - 確認時刻 t_k に対し、t_k ≤ 応答時刻 ≤ t_k + 応答期限 の応答を「t_k への応答」とみなす(両端を含む)
@@ -45,6 +50,14 @@ export const STUDY_CHECK_INTERVAL_MS = 120 * MS_PER_MINUTE;
 /** 「勉強中？」確認の応答期限(確認から10分以内) */
 export const STUDY_CHECK_RESPONSE_WINDOW_MS = 10 * MS_PER_MINUTE;
 
+/**
+ * 1回の計測の上限(16時間。requirements 12。2026-12-23 ユーザー決定)。
+ * 「勉強中？」確認の ON/OFF に関係なく、計測開始からこの時間が経過した時点で計測が終わったものとして扱う。
+ * mokuhyo.txt の1日の目標勉強時間の入力上限(16時間)と値は一致するが、別の目的の定数(偶然の一致。
+ * docs/design/10-1-timer-limits.md 5章)。他の値(例: mokuhyo.txt の上限)が変わってもこの定数は連動しない
+ */
+export const STUDY_TIME_LIMIT_MS = 16 * 60 * MS_PER_MINUTE;
+
 /** 確認設定と応答時刻を持つ計測セッション(Firestore の sessions に対応) */
 export type CheckedStudySession = StudySession & {
   /** 計測開始時点の「勉強中？」確認の ON/OFF */
@@ -53,8 +66,8 @@ export type CheckedStudySession = StudySession & {
   confirmations: readonly number[];
 };
 
-/** 終了理由。running は now 時点で計測中(終了時刻は now) */
-export type SessionEndReason = 'manual' | 'check_timeout' | 'running';
+/** 終了理由。running は now 時点で計測中(終了時刻は now)。time_limit は16時間の上限による終了 */
+export type SessionEndReason = 'manual' | 'check_timeout' | 'running' | 'time_limit';
 
 /** 実効的な終了時刻と終了理由 */
 export type SessionEnd = { endAt: number; endReason: SessionEndReason };
@@ -82,10 +95,13 @@ function assertSession(session: CheckedStudySession, now: number): void {
 }
 
 /**
- * 確認による自動停止を反映した、実効的な終了時刻と終了理由を求める。
+ * 確認による自動停止・16時間の上限を反映した、実効的な終了時刻と終了理由を求める。
  * - 停止済みで、停止時刻より前に無応答が確定した確認があれば、最初のその確認時刻で check_timeout
  * - それ以外の停止済みは停止時刻で manual
  * - 計測中で無応答が確定した確認がなければ now で running
+ * - 上の結果が指す時刻(停止済みは endAt、計測中は now)が開始から STUDY_TIME_LIMIT_MS(16時間)以上
+ *   経過していれば、endAt = startAt + STUDY_TIME_LIMIT_MS・endReason: 'time_limit' で上書きする
+ *   (確認の ON/OFF に関係なく効く。2026-12-23 ユーザー決定)
  *
  * intervalMs・responseWindowMs(5-3e-2): 既定値は本番の値(120分・10分)。開発ビルドで短い値を使うときは
  * 呼び出し側(src/features/timer/useTimerSession.ts)が渡す
@@ -100,28 +116,33 @@ export function resolveSessionEnd(
   const { startAt, stopAt, checkEnabled, confirmations } = session;
   const fallback: SessionEnd =
     stopAt === null ? { endAt: now, endReason: 'running' } : { endAt: stopAt, endReason: 'manual' };
-  if (!checkEnabled) {
-    return fallback;
-  }
-  // 無応答が確定する境界: 停止済みは停止時刻、計測中は now。この時刻より前に期限を過ぎた確認だけを判定する
-  const decidedUntil = stopAt ?? now;
-  for (
-    let checkAt = startAt + intervalMs;
-    checkAt < decidedUntil;
-    checkAt += intervalMs
-  ) {
-    const deadline = checkAt + responseWindowMs;
-    const answered = confirmations.some((at) => at >= checkAt && at <= deadline);
-    if (answered) {
-      continue;
+  let preLimit = fallback;
+  if (checkEnabled) {
+    // 無応答が確定する境界: 停止済みは停止時刻、計測中は now。この時刻より前に期限を過ぎた確認だけを判定する
+    const decidedUntil = stopAt ?? now;
+    for (
+      let checkAt = startAt + intervalMs;
+      checkAt < decidedUntil;
+      checkAt += intervalMs
+    ) {
+      const deadline = checkAt + responseWindowMs;
+      const answered = confirmations.some((at) => at >= checkAt && at <= deadline);
+      if (answered) {
+        continue;
+      }
+      if (deadline < decidedUntil) {
+        preLimit = { endAt: checkAt, endReason: 'check_timeout' };
+      }
+      // 応答期限前に停止した、または now が応答期限を過ぎていない(未確定)。以降の確認は出ていない
+      break;
     }
-    if (deadline < decidedUntil) {
-      return { endAt: checkAt, endReason: 'check_timeout' };
-    }
-    // 応答期限前に停止した、または now が応答期限を過ぎていない(未確定)。以降の確認は出ていない
-    break;
   }
-  return fallback;
+  const limitAt = startAt + STUDY_TIME_LIMIT_MS;
+  const reachedAt = preLimit.endReason === 'running' ? now : preLimit.endAt;
+  if (reachedAt >= limitAt) {
+    return { endAt: limitAt, endReason: 'time_limit' };
+  }
+  return preLimit;
 }
 
 /**

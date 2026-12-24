@@ -7,6 +7,7 @@ import {
   resolveSessionEnd,
   STUDY_CHECK_INTERVAL_MS,
   STUDY_CHECK_RESPONSE_WINDOW_MS,
+  STUDY_TIME_LIMIT_MS,
   toEffectiveSession,
 } from '../studyCheck';
 import { aggregateDailyStudyMinutes } from '../studyTime';
@@ -214,16 +215,70 @@ describe('resolveSessionEnd: 途中で停止', () => {
 });
 
 describe('resolveSessionEnd: 確認OFF', () => {
-  it('確認なし・上限なし(応答がなくても停止しない)', () => {
-    const now = START + 30 * 60 * MIN;
+  it('確認なし・16時間未満は上限なし(応答がなくても停止しない)', () => {
+    const now = START + 10 * 60 * MIN; // 10時間
     expect(resolveSessionEnd(session({ checkEnabled: false }), now)).toEqual({
       endAt: now,
       endReason: 'running',
     });
     const stopAt = START + 10 * 60 * MIN;
+    expect(resolveSessionEnd(session({ checkEnabled: false, stopAt }), now + MIN)).toEqual({
+      endAt: stopAt,
+      endReason: 'manual',
+    });
+  });
+});
+
+describe('resolveSessionEnd: 16時間の上限(確認の ON/OFF に関係なく効く。2026-12-23 ユーザー決定)', () => {
+  it('確認OFF・計測中・16時間ちょうどは time_limit(開始+16時間が停止時刻)', () => {
+    const now = START + STUDY_TIME_LIMIT_MS;
+    expect(resolveSessionEnd(session({ checkEnabled: false }), now)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS,
+      endReason: 'time_limit',
+    });
+  });
+
+  it('確認OFF・計測中・16時間を超えても停止時刻は開始+16時間に固定(now ではない)', () => {
+    const now = START + STUDY_TIME_LIMIT_MS + 60 * MIN;
+    expect(resolveSessionEnd(session({ checkEnabled: false }), now)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS,
+      endReason: 'time_limit',
+    });
+  });
+
+  it('確認OFF・16時間より前に手動停止したものは今どおり manual(上限の影響を受けない)', () => {
+    const stopAt = START + (16 * 60 - 1) * MIN; // 16時間の1分前(15時間59分)
+    const now = START + 20 * 60 * MIN;
     expect(resolveSessionEnd(session({ checkEnabled: false, stopAt }), now)).toEqual({
       endAt: stopAt,
       endReason: 'manual',
+    });
+  });
+
+  it('確認OFF・16時間より後に手動停止したものは time_limit に置き換わる(実際には起きなかった延長分は数えない)', () => {
+    const stopAt = START + 20 * 60 * MIN; // 20時間後に手動停止
+    expect(resolveSessionEnd(session({ checkEnabled: false, stopAt }), stopAt)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS,
+      endReason: 'time_limit',
+    });
+  });
+
+  it('確認ON・すべての確認に応答し続けても16時間で time_limit になる', () => {
+    // 120分ごとの確認(1〜8回目 = 2h,4h,...,16h)すべてに応答し、17時間経過時点で計測中
+    const confirmations = Array.from({ length: 8 }, (_unused, index) => checkAt(index + 1) + MIN);
+    const now = START + 17 * 60 * MIN;
+    expect(resolveSessionEnd(session({ confirmations }), now)).toEqual({
+      endAt: START + STUDY_TIME_LIMIT_MS,
+      endReason: 'time_limit',
+    });
+  });
+
+  it('確認の時間切れが16時間より前にある場合は、それが優先する(今どおり check_timeout)', () => {
+    // 1回目(2時間)の確認に無応答のまま、18時間後に手動停止(応答期限内の2時間10分より後)
+    const stopAt = START + 18 * 60 * MIN;
+    expect(resolveSessionEnd(session({ stopAt }), stopAt)).toEqual({
+      endAt: checkAt(1),
+      endReason: 'check_timeout',
     });
   });
 });
@@ -375,14 +430,26 @@ describe('境界の追加ケース(レビュー追加)', () => {
     });
   });
 
-  it('確認OFFは日をまたぐ長時間の計測でも停止せず、0:00 で分割して加算する', () => {
+  it('確認OFFは日をまたぐ計測(16時間未満)でも停止せず、0:00 で分割して加算する', () => {
     const s = session({ startAt: jst('2026-10-07T20:00:00'), checkEnabled: false });
-    const now = jst('2026-10-09T02:00:00');
+    const now = jst('2026-10-08T06:00:00'); // 10時間後(16時間未満)
     expect(resolveSessionEnd(s, now)).toEqual({ endAt: now, endReason: 'running' });
     expect(aggregateEffectiveDailyStudyMinutes([s], now)).toEqual({
       '2026-10-07': 240,
-      '2026-10-08': 1440,
-      '2026-10-09': 120,
+      '2026-10-08': 360,
+    });
+  });
+
+  it('確認OFFで16時間を超えて日をまたいだ場合、超えた分は数えない(前日分+当日分 = 16時間ちょうど)', () => {
+    const s = session({ startAt: jst('2026-10-07T20:00:00'), checkEnabled: false });
+    const now = jst('2026-10-09T02:00:00'); // 30時間後(停止していなくても16時間で time_limit)
+    expect(resolveSessionEnd(s, now)).toEqual({
+      endAt: jst('2026-10-08T12:00:00'), // 開始(10-07 20:00) + 16時間
+      endReason: 'time_limit',
+    });
+    expect(aggregateEffectiveDailyStudyMinutes([s], now)).toEqual({
+      '2026-10-07': 240, // 20:00〜24:00
+      '2026-10-08': 720, // 00:00〜12:00(time_limit)。10-09 分は数えない
     });
   });
 });
