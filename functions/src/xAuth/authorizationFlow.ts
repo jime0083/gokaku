@@ -17,7 +17,10 @@ import {
 
 const FAILURE = 'X authorization flow failed';
 const AUTHORIZE_ENDPOINT = 'https://x.com/i/oauth2/authorize';
-const REQUIRED_SCOPE = 'tweet.read tweet.write users.read offline.access';
+// 10-3c: media は画像の添付に要る任意のスコープ。必須スコープ(tokenTransport・tokenStore・
+// candidateStore・activeTokenStore が検査する REQUIRED_SCOPES)には足していないので、
+// 今の利用者の refresh・保存済みトークンの読み出しは media の有無にかかわらず通る。
+const REQUIRED_SCOPE = 'tweet.read tweet.write users.read offline.access media';
 // Defensive input limits, independent of product TTL or UI policy.
 const MAX_CALLBACK_LENGTH = 4096;
 const MAX_CONFIG_LENGTH = 4096;

@@ -358,6 +358,18 @@ describe('8-13 logXAuthFailure / logXAuthTokenExchangeFailure 単体の記録の
     });
   });
 
+  it('10-3c: media は決まった scope 名として missingScopes に残す', () => {
+    const outcome = {
+      kind: 'unknown', reason: 'invalid_response', shapeReason: 'insufficient_scope',
+      missingScopes: ['tweet.write', 'media', 'not_a_real_scope'],
+    } as unknown as Exclude<TokenOutcome, { kind: 'tokens' }>;
+    logXAuthTokenExchangeFailure(outcome);
+    expect(logError).toHaveBeenCalledWith({
+      event: 'x_auth_failure', stage: 'token-response-shape', shapeReason: 'insufficient_scope',
+      missingScopes: ['tweet.write', 'media'],
+    });
+  });
+
   it('timeout も unknown として記録する', () => {
     logXAuthTokenExchangeFailure({ kind: 'unknown', reason: 'timeout' });
     expect(logError).toHaveBeenCalledWith({

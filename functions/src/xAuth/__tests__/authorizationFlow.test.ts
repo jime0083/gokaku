@@ -10,6 +10,9 @@ const FAILURE = 'X authorization flow failed';
 const UID = 'flow-test-user';
 const REDIRECT = 'https://example.test/callback?next=a+b&path=%2F';
 const SCOPE = 'tweet.read tweet.write users.read offline.access';
+// 10-3c: begin() が認可のURLに付ける scope(必須スコープ + 任意の media)。
+// X から返る granted scope(SCOPE。今の利用者は media を含まない)とは別の値として検証する。
+const AUTHORIZE_SCOPE = `${SCOPE} media`;
 const PRIVATE = 'PRIVATE_PROVIDER_ERROR';
 const CODE = 'code +&=雪';
 
@@ -106,7 +109,7 @@ it('persists real random state/PKCE and returns only the exact authorization URL
     ['response_type', 'code'],
     ['client_id', 'client+id'],
     ['redirect_uri', REDIRECT],
-    ['scope', SCOPE],
+    ['scope', AUTHORIZE_SCOPE],
     ['state', saved.state],
     ['code_challenge', createPkceChallenge(saved.pkceVerifier)],
     ['code_challenge_method', 'S256'],
@@ -213,6 +216,32 @@ it('consumes exact UID/state/redirect before HTTP and stages before returning on
   expect(await pending).toEqual({ candidateId: staged.candidateId });
   expect(f.stage).toHaveBeenCalledTimes(1);
 });
+
+it.each(['media', 'media.write'])(
+  // 10-3c: 連携のやり直しで media(または旧名 media.write)が許可されたトークンも
+  // 今どおり complete() まで通り、そのまま stage() へ渡ることを確かめる。
+  'completes and stages a granted scope that additionally includes %s',
+  async (optionalScope) => {
+    const f = fixture();
+    const grantedScope = `${SCOPE} ${optionalScope}`;
+    f.fetch.mockImplementation(async () => new Response(JSON.stringify({
+      access_token: 'ACCESS_PRIVATE',
+      refresh_token: 'REFRESH_PRIVATE',
+      token_type: 'bearer',
+      expires_in: 7200,
+      scope: grantedScope,
+    })));
+    const flow = createAuthorizationFlow(f.deps);
+    const url = new URL(await flow.begin(UID));
+    const result = await flow.complete(UID, { state: url.searchParams.get('state')!, code: CODE });
+    expect(result).toEqual({ candidateId: expect.any(String) });
+    expect(f.stage).toHaveBeenCalledWith({
+      uid: UID,
+      candidateId: result.candidateId,
+      tokens: expect.objectContaining({ scope: grantedScope }),
+    });
+  },
+);
 
 it.each(['start', 'consume', 'fetch', 'stage'] as const)(
   'sanitizes %s failure and stops subsequent operations',

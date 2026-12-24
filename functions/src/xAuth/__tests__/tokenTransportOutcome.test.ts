@@ -173,6 +173,20 @@ describe('safe X OAuth token outcomes (7-3b internal unit)', () => {
     ]);
   });
 
+  it.each(['media', 'media.write'])(
+    // 10-3c: media は任意のスコープなので REQUIRED_SCOPES のまま。
+    // 新しい名前(media)でも廃止予定の別名(media.write)でも refresh が通ることを確かめる。
+    'accepts a granted scope that also includes %s without requiring it',
+    async (optionalScope) => {
+      const grantedScope = `${scope} ${optionalScope}`;
+      const fetch = mockFetch(response({ ...valid(), scope: grantedScope }));
+      await expectOutcome(fetch, {
+        kind: 'tokens',
+        tokens: { ...tokens(), scope: grantedScope },
+      });
+    },
+  );
+
   it('falls back independently only for omitted refresh token and scope', async () => {
     for (const omitted of [
       ['refresh_token'], ['scope'], ['refresh_token', 'scope'],

@@ -232,6 +232,18 @@ describe('activeTokenStore with real local Firestore', () => {
     expect(await state()).toEqual(before);
   });
 
+  it.each(['media', 'media.write'])(
+    // 10-3c: REQUIRED_SCOPES は変えないので、任意のスコープ(media/旧名 media.write)が
+    // 付いた保存済みトークンでも今どおり読み出せる(定期投稿の読み出しが失敗しない)ことを確かめる。
+    '01b reads an active envelope whose stored scope additionally includes %s',
+    async (optionalScope) => {
+      const scope = `${SCOPE} ${optionalScope}`;
+      await tokenRef().update({ scope });
+      const result = await snapshot();
+      expect(result.scope).toBe(scope);
+    },
+  );
+
   it('02 returns null for unlinked accounts with no active credentials, including pending-only', async () => {
     await userRef().update({ xLinked: false });
     for (const data of [undefined, {}, { pendingLink: initialToken.pendingLink }]) {
@@ -413,6 +425,19 @@ describe('activeTokenStore with real local Firestore', () => {
     expect(JSON.stringify(after)).not.toContain(KEY);
     expect(expected).toEqual(oldExpected);
   });
+
+  it.each(['media', 'media.write'])(
+    // 10-3c: REQUIRED_SCOPES は変えないので、refresh の応答のスコープに任意のスコープ
+    // (media/旧名 media.write)が付いていても保存が今どおり通ることを確かめる。
+    '12b saves a refreshed scope that additionally includes %s',
+    async (optionalScope) => {
+      const { expected, claimId } = await claimed();
+      const result = tokens({ scope: `${SCOPE} ${optionalScope}` });
+      expect(await store().saveRefresh(uid, expected, claimId, result)).toBe('saved');
+      const after = await state();
+      expect(after[1].data!.scope).toBe(result.scope);
+    },
+  );
 
   // Same real concurrent-transaction/SDK-retry risk as test 06 above (P-176).
   it('13 concurrent save retransmissions return saved/already-saved and never rewrite receipt', async () => {

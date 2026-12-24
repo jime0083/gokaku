@@ -1978,8 +1978,9 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       完了条件: (1) 公式の資料で分かったこと・未確認のことの一覧(出典つき) (2) 料金を確かめる手順(誰が・何を・どこで見るか。本番の利用者に影響しない) (3) 入れる場合の作業の見込み (4) コードは変えない
       ※完了(2026-12-25): review PASS(差し戻し2回: REQUIRED_SCOPES の場所の数、10-3f の置き場所の未決定)。設計は docs/design/10-3-x-post-image.md。料金を確かめる手順は2章(1.0.5 を本番に入れた後に行う)
   [x] 10-3b requirements.md の更新(2026-12-25 メインが 12章に記録済み)
-  [ ] 10-3c 認可で media も求める(必須にはしない。authorizationFlow の REQUIRED_SCOPE と authorizationLogging の許可リストに media。必須の検査の4か所 tokenTransport・tokenStore・candidateStore・activeTokenStore は変えない)  【セキュリティ確認】
+  [x] 10-3c 認可で media も求める(必須にはしない。authorizationFlow の REQUIRED_SCOPE と authorizationLogging の許可リストに media。必須の検査の4か所 tokenTransport・tokenStore・candidateStore・activeTokenStore は変えない)  【セキュリティ確認】
       完了条件: (1) 認可の URL に media が入る (2) media のない今のトークンの refresh・定期投稿の読み出しが失敗しない(テスト) (3) media ありのトークンも通る (4) test:functions・npm test・typecheck・lint
+      ※完了(2026-12-25): review・security PASS(test:functions 2026・npm test・typecheck・lint)。必須の検査の4か所は変えていない。REQUIRED_SCOPE(authorizationFlow)は認可の URL だけで使う
   [ ] 10-3d 画像のアップロードの部品 mediaTransport.ts(新規。initialize/append/finalize、image/png・tweet_image、時間切れ・上限・応答の検査・秘密情報を出さない)と、同梱の画像(functions/assets/、今の PNG のまま)。実行時の読み込みの道筋をテストで確かめる。読み込み・アップロードの失敗は呼び出し側が画像なしで投稿できる形で返す  【セキュリティ確認】
       完了条件: (1) 成功・各段階の失敗・時間切れ・大きすぎる応答のテスト(モック。X に実際に送らない) (2) build した lib から画像を読めること (3) ログに秘密情報が出ない (4) test:functions・npm test・typecheck・lint
   [ ] 10-3e 投稿の流れにつなぐ(postingWorker・postingSchedule・xUsage。保存済みの scope に media か media.write があればアップロードして media_id を付ける。なし・失敗なら今の文だけ。再試行で使い回すかを決める。30分に収まるかの見積もり)。10-3c・10-3d の後  【セキュリティ確認】

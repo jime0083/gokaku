@@ -177,6 +177,22 @@ describe('tokenStore.stage', () => {
     expect(f.committed).toEqual([TOKEN]);
   });
 
+  it.each(['media', 'media.write'])(
+    // 10-3c: REQUIRED_SCOPES は変えないので、任意のスコープ(media/旧名 media.write)が
+    // 付いていても今どおり保存できることを確かめる。
+    'stages a scope that additionally includes %s',
+    async (optionalScope) => {
+      const f = fixture();
+      const value = {
+        ...input(),
+        tokens: { ...input().tokens, scope: `${input().tokens.scope} ${optionalScope}` },
+      };
+      await expect(f.store.stage(value)).resolves.toBeUndefined();
+      const pending = f.read()!.pendingLink as Data;
+      expect(pending.scope).toBe(value.tokens.scope);
+    },
+  );
+
   it('preserves active credentials, states and user flags; replaces the pending map', async () => {
     const f = fixture();
     const original = {

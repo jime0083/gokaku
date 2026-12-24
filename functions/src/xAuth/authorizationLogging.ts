@@ -77,9 +77,12 @@ function sanitizedShapeReason(value: TokenResponseShapeReason | undefined): stri
   return KNOWN_SHAPE_REASON_VALUES.includes(value) ? value : 'other';
 }
 
-/** REQUIRED_SCOPES と同じ決まった scope 名だけをそのまま記録し、それ以外は捨てる(多重防御) */
+/**
+ * 必須スコープ(tweet.read・tweet.write・users.read・offline.access)と、
+ * 10-3c で認可の URL に足した任意のスコープ(media)だけをそのまま記録し、それ以外は捨てる(多重防御)
+ */
 const KNOWN_SCOPE_VALUES: readonly string[] = [
-  'tweet.read', 'tweet.write', 'users.read', 'offline.access',
+  'tweet.read', 'tweet.write', 'users.read', 'offline.access', 'media',
 ];
 
 function sanitizedMissingScopes(values: readonly string[] | undefined): string[] {

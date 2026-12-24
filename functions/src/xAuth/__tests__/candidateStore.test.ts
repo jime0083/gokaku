@@ -181,6 +181,19 @@ describe('candidateStore internal get and validation', () => {
     expect(f.now).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['media', 'media.write'])(
+    // 10-3c: REQUIRED_SCOPES は変えないので、任意のスコープ(media/旧名 media.write)が
+    // 付いた候補も今どおり読み出せることを確かめる。
+    'returns a pending candidate whose scope additionally includes %s',
+    async (optionalScope) => {
+      const scope = `tweet.read tweet.write users.read offline.access ${optionalScope}`;
+      const f = fixture();
+      f.seed(TOKEN, { pendingLink: pending({ scope }) });
+      const result = await f.store.get(UID);
+      expect(result?.scope).toBe(scope);
+    },
+  );
+
   it.each(['missing-token', 'missing-pending', 'expired', 'boundary'])(
     'returns null for %s, preserving storage', async (state) => {
       const f = fixture();
