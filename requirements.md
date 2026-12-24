@@ -494,7 +494,7 @@ X連携画面の状態と再開(2026-10-20 ユーザー決定):
 ## 6. 外部サービス・API
 | サービス | 用途 | 無料枠・料金(確認日・出典) | 規約上の制約 | 秘密情報の置き場所 |
 |---------|------|------------------------|------------|----------------|
-| X API | ユーザー代理でのポスト投稿(OAuth 2.0 PKCE, scope: tweet.read tweet.write users.read offline.access) | 従量課金のみ。ポスト作成 $0.015/件、URL付き $0.20/件。初回カード登録で$20分のクレジット(2026-10-07確認: https://docs.x.com/x-api/getting-started/pricing) | 自動投稿はユーザーの明示的な許可を得た場合のみ行う。開発者規約・自動化ルールの最終確認は manual-work | Client ID/Secret は Functions のシークレット。ユーザートークンは暗号化して `xTokens` |
+| X API | ユーザー代理でのポスト投稿(OAuth 2.0 PKCE, scope: tweet.read tweet.write users.read offline.access。2026-12-25 から認可で media も求める。media は必須にしない(10-3)) | 従量課金のみ。ポスト作成 $0.015/件、URL付き $0.20/件。初回カード登録で$20分のクレジット(2026-10-07確認: https://docs.x.com/x-api/getting-started/pricing) | 自動投稿はユーザーの明示的な許可を得た場合のみ行う。開発者規約・自動化ルールの最終確認は manual-work | Client ID/Secret は Functions のシークレット。ユーザートークンは暗号化して `xTokens` |
 | Apple App Store(StoreKit / App Store Server API / Server Notifications V2) | サブスク課金と契約状態の確認 | 手数料: 通常30%、Small Business Program で15%(未確認: 申請時に公式で確認) | デジタルサービスの課金はアプリ内課金が必須 | In-App Purchase キー(.p8)は Functions のシークレット |
 | Sign in with Apple | ログイン | 無料(Apple Developer Program 年会費に含む) | — | — |
 | Firebase(Auth / Firestore / Cloud Functions / Hosting) | 認証・データ・0:00判定・規約ページ | Blaze(従量課金)。定期実行に必要 | — | サービスアカウントキーはリポジトリに置かない |
