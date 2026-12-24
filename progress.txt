@@ -1951,8 +1951,9 @@ Phase 10: 将来的に必要になった場合(リリース後に明確に問題
       完了条件: (1) 全テストが緑 (2) E2E が2機種で全部成功 (3) 10-1f のスクショ (4) 終わったあとプロセスが残っていない
       ※完了(2026-12-24): PASS。npm test 2857・test:tz・typecheck・lint・test:swift 149・test:functions 2013・test:rules 683。E2E は SE 8/8 と register_and_timer、Pro Max 6/6 と register_and_timer。10-1f のスクショは .maestro/screenshots/10-1f/(メインも確認)
       ※2026-12-24 ユーザー承認のうえ、本番へ反映: firebase deploy --only functions(14関数すべて Successful update。9-4 の部品の更新・10-1b の16時間・10-1e の24時間)。firestore.rules・indexes は 1.0.3 から変わっていないので反映しない。health は 200
-  [ ] 10-R 1.0.4 として提出(9-4・10-2・10-1 を含む)
+  [x] 10-R 1.0.4 として提出(9-4・10-2・10-1 を含む)
       ※2026-12-24: 版を 1.0.4・ビルド 5 に(review PASS、dcc000e)。提出用の作業ツリー /Users/jime0083/gokaku-release-1.0.4 で本番の prebuild(syuchyuchyu・1.0.4(5)・暗号化 false・scene 対応・Release・StoreKit なし)。残り: ユーザーのアーカイブ・提出
+      ※完了(2026-12-25): ユーザーがアーカイブ・アップロードし、1.0.4 として審査に提出(審査中)。提出用の作業ツリーは消した
   [x] 10-1b shared/studyCheck.ts に 16時間の上限(STUDY_TIME_LIMIT_MS、終わりの理由 'time_limit')を足す。確認の ON・OFF に関係なく、開始から16時間で計測が終わったものとして扱う(止めた時刻 = 開始+16時間。それより前に止めた・確認の時間切れで止まった場合は今どおり)。shared の計算(dailyJudgement・homeSummary・weeklySummary)に自然に効くことをテストで確かめる。judgeUserDay.ts のコメント(OFF は無制限)を直す  【普通】
       完了条件: (1) studyCheck のユニットテスト(OFF で16時間ちょうど・超え・前に停止、ON で応答し続けて16時間、確認の時間切れが先の場合) (2) 判定・ホーム・週のまとめで16時間を超えた分が数えられないテスト (3) test:tz (4) npm test・typecheck・lint
       ※完了(2026-12-24): review PASS(npm test 2797・test:tz 578、typecheck・lint・functions build)。worktree のブランチ worktree-agent-adde27e28db8423e6(e59a5a3)。test:functions は本体への取り込みのときに流す
