@@ -322,6 +322,17 @@ final class StudySyncPostResultClassificationTests: XCTestCase {
         }
     }
 
+    // MARK: - discardStartTooOld(捨てて印を残す): 400 start_too_old(10-1e。problem P-027)
+
+    func test_400_start_too_oldは捨てて印を残す区別をする() {
+        let result = StudySyncAPI.classifyFailureResponse(
+            statusCode: 400, body: body(#"{"error":"start_too_old"}"#)
+        )
+        guard case .discardStartTooOld = result else {
+            return XCTFail("400 start_too_old は discardStartTooOld になるべき。実際: \(result)")
+        }
+    }
+
     // MARK: - waitingForToken: 401
 
     func test_401はトークン待ち() {
@@ -385,6 +396,15 @@ final class StudySyncPerformRequestTests: XCTestCase {
         }
     }
 
+    func test_400_start_too_oldの応答はclassifyFailureResponseどおり印を残す区別をする() async {
+        let result = await StudySyncAPI.performRequest(makeRequest()) { request in
+            (Data(#"{"error":"start_too_old"}"#.utf8), self.httpResponse(statusCode: 400, url: request.url!))
+        }
+        guard case .discardStartTooOld = result else {
+            return XCTFail("400 start_too_old は classifyFailureResponse どおり discardStartTooOld になるべき。実際: \(result)")
+        }
+    }
+
     func test_HTTPURLResponseでない応答は送り直す() async {
         let result = await StudySyncAPI.performRequest(makeRequest()) { request in
             (Data(), URLResponse(url: request.url!, mimeType: nil, expectedContentLength: 0, textEncodingName: nil))
@@ -392,5 +412,60 @@ final class StudySyncPerformRequestTests: XCTestCase {
         guard case .retry = result else {
             return XCTFail("HTTPURLResponseでない応答は retry になるべき。実際: \(result)")
         }
+    }
+}
+
+/// StudySyncAPI.applyAndEnqueueIfNeeded(post の結果を記録し、必要ならキューに積む)の XCTest
+/// (10-1e。requirements 12、problem P-027)。`setStartTooOldNotice` の注入口を使い、App Group の
+/// 本物の設定(StudySyncSharedState)には一切触れずに、discardStartTooOld のときだけ
+/// 「記録できなかった」印を書く関数が呼ばれることを確かめる
+final class StudySyncApplyAndEnqueueIfNeededTests: XCTestCase {
+    private func makeEvent(uid: String = "uid-1") -> StudySyncEvent {
+        StudySyncEvent(
+            uid: uid, sessionId: "session-1", goalId: "goal-1", action: .start,
+            clientTimeMs: 1_700_000_000_000, idempotencyKey: UUID().uuidString, checkEnabled: true
+        )
+    }
+
+    func test_discardStartTooOldは送れなかった扱いで印を残す関数を呼ぶ() {
+        var calledWithUid: String?
+        let result = StudySyncAPI.applyAndEnqueueIfNeeded(
+            event: makeEvent(uid: "uid-1"),
+            result: .discardStartTooOld(reason: "テスト用の理由"),
+            setStartTooOldNotice: { uid in
+                calledWithUid = uid
+                return true
+            }
+        )
+        XCTAssertFalse(result)
+        XCTAssertEqual(calledWithUid, "uid-1")
+    }
+
+    func test_通常のdiscardでは印を残す関数を呼ばない() {
+        var called = false
+        let result = StudySyncAPI.applyAndEnqueueIfNeeded(
+            event: makeEvent(),
+            result: .discard(reason: "テスト用の理由"),
+            setStartTooOldNotice: { _ in
+                called = true
+                return true
+            }
+        )
+        XCTAssertFalse(result)
+        XCTAssertFalse(called)
+    }
+
+    func test_successでは印を残す関数を呼ばず送れた扱いになる() {
+        var called = false
+        let result = StudySyncAPI.applyAndEnqueueIfNeeded(
+            event: makeEvent(),
+            result: .success,
+            setStartTooOldNotice: { _ in
+                called = true
+                return true
+            }
+        )
+        XCTAssertTrue(result)
+        XCTAssertFalse(called)
     }
 }

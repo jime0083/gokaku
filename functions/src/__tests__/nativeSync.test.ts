@@ -190,6 +190,28 @@ describe('nativeSync (Functions Emulator)', () => {
     expect(body.error).toBe('goal_not_found');
   });
 
+  it('開始時刻が24時間以上前の start は 400(start_too_old)。sessions には保存されない(10-1e)', async () => {
+    const uid = uniqueUid('start-too-old');
+    const goalId = uniqueId('goal');
+    const sessionId = uniqueId('session');
+    await createGoal(uid, goalId);
+    const token = await issueToken(uid);
+    const oldClientTimeMs = Date.now() - 24 * 60 * 60 * 1000 - 1000;
+
+    const res = await send(
+      buildBody({
+        uid, sessionId, goalId, action: 'start', checkEnabled: true, clientTimeMs: oldClientTimeMs,
+      }),
+      token,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('start_too_old');
+
+    const session = await getFirestoreDoc(`users/${uid}/sessions/${sessionId}`);
+    expect(session).toBeNull();
+  });
+
   it('start・停止・確認が sessions に保存される(source は lockscreen)', async () => {
     const uid = uniqueUid('full-session');
     const goalId = uniqueId('goal');

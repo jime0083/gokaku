@@ -15,6 +15,7 @@ const EVENTS = 'timer:studyEventQueue:v1';
 const DRAFT = 'onboarding:draft:v1';
 const NOTICE = 'timer:autoStopNotice:v1';
 const META = 'deviceToken:meta:v1';
+const START_TOO_OLD = 'timer:startTooOldNotice:v1';
 const REPLACEMENT = 'onboarding:replacement:v1:';
 const session = (uid = UID, stopAt: number | null = 200) => ({
   uid, sessionId: 's', startAt: 100, stopAt, checkEnabled: true, confirmations: [],
@@ -48,7 +49,7 @@ it.each(['', ' ', '{', 'null', '{}', 'false', '0', '""', '[null]'])(
     });
   },
 );
-it.each([SESSIONS, EVENTS, DRAFT, NOTICE, META, REPLACEMENT + UID])(
+it.each([SESSIONS, EVENTS, DRAFT, NOTICE, META, START_TOO_OLD, REPLACEMENT + UID])(
   'rejects malformed data at %s', (key) => {
     expect(parseLocalAccountData(UID, [entry(key, {})]).ownership).toBe('unknown');
   },
@@ -521,6 +522,7 @@ describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {
       entry(EVENTS, [event(), event(OTHER), legacyEvent]),
       entry(NOTICE, envelope(OTHER, { stoppedAt: 200 })),
       entry(META, { uid: OTHER, expiresAt: 500 }),
+      entry(START_TOO_OLD, { uid: OTHER }),
       entry(REPLACEMENT + OTHER, replacement(OTHER)),
       entry(subscriptionCacheKey(OTHER), subscriptionCache(OTHER)),
       [relinkIntentKey(OTHER), JSON.stringify({ version: 1, uid: OTHER })],
@@ -537,6 +539,7 @@ describe('purgeForeignLocalAccountData (3-7. problem P-179・P-194)', () => {
       entry(EVENTS, [event()]),
       entry(NOTICE, envelope(UID, { stoppedAt: 200 })),
       entry(META, { uid: UID, expiresAt: 500 }),
+      entry(START_TOO_OLD, { uid: UID }),
       entry(REPLACEMENT + UID, replacement()),
       entry(subscriptionCacheKey(UID), subscriptionCache()),
       [relinkIntentKey(UID), JSON.stringify({ version: 1, uid: UID })],

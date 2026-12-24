@@ -165,6 +165,15 @@ declare class StudySyncModule extends NativeModule<Record<string, never>> {
   clearLastLockscreenStop(): void;
 
   /**
+   * 開始時刻が24時間以上前のためサーバー(nativeSync)に記録できなかった計測の uid
+   * (10-1e。requirements 3-2, 12。problem P-027)。ロック画面(StudySyncAPI)が nativeSync から
+   * 400 start_too_old を受けたときに書く。無ければ null
+   */
+  getStartTooOldNoticeUid(): string | null;
+  /** 上の印を消す(JS が端末の印(AsyncStorage)に取り込んだ後に呼ぶ) */
+  clearStartTooOldNotice(): void;
+
+  /**
    * 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
    * 「9-1 の詳しい仕様」)を App Group に 1 件だけ置く(上書き)。形が不正(必須項目が無い・
    * 型が違う)な場合は書き込みを断り false を返す

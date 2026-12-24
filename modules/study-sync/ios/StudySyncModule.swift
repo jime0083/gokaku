@@ -275,6 +275,20 @@ public class StudySyncModule: Module {
             }
         }
 
+        /// 開始時刻が24時間以上前のためサーバー(nativeSync)に記録できなかった計測の uid
+        /// (10-1e。requirements 3-2, 12。problem P-027)。無ければ nil
+        Function("getStartTooOldNoticeUid") { () -> String? in
+            StudySyncSharedState.startTooOldNoticeUid()
+        }
+
+        /// JS が端末の印(AsyncStorage)に取り込んだ後に呼ぶ
+        Function("clearStartTooOldNotice") {
+            try StudySyncAccountGate().withNormalOperation {
+                try StudySyncAccountData.invalidateOwnerReceipt(field: .startTooOldNotice)
+                StudySyncSharedState.clearStartTooOldNotice()
+            }
+        }
+
         /// 達成・未達成の通知をロック画面コントロールから予約するために必要な値(9-1d。requirements 11
         /// 「9-1 の詳しい仕様」)を App Group に 1 件だけ置く(上書き)。形が不正(必須項目が無い・
         /// 型が違う)・native gate取得失敗の場合は書き込みを断り false を返す

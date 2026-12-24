@@ -91,6 +91,8 @@ const studySyncModuleMock = {
   setCheckEnabledSetting: jest.fn<void, [enabled: boolean]>(),
   getLastLockscreenStop: jest.fn<LastLockscreenStop | null, []>(() => null),
   clearLastLockscreenStop: jest.fn<void, []>(),
+  getStartTooOldNoticeUid: jest.fn<string | null, []>(() => null),
+  clearStartTooOldNotice: jest.fn<void, []>(),
   setAchievementNotificationState: jest.fn<
     boolean, [uid: string, state: AchievementNotificationSharedState]
   >(() => true),

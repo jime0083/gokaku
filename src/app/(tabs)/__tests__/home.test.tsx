@@ -18,6 +18,7 @@ import { loadRelinkIntent } from '@/features/xLink/relinkIntentStorage';
 import { xNoticeApi } from '@/features/home/xNoticeApi';
 import { loadWeeklySummaryNotice } from '@/features/home/weeklySummaryNoticeStorage';
 import * as AccountActionBoundaryModule from '@/features/account/AccountActionBoundary';
+import { loadStartTooOldNotice, writeStartTooOldNotice } from '@/features/timer/startTooOldNotice';
 import { startLocalSession } from '@/features/timer/storage';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
@@ -1210,5 +1211,74 @@ describe('9-2c 初めての「先週のまとめ」閉じたあとのレビュ�
     await act(async () => { await jest.advanceTimersByTimeAsync(REVIEW_REQUEST_DELAY_MS); });
     expect(StoreReview.isAvailableAsync).not.toHaveBeenCalled();
     expect(StoreReview.requestReview).not.toHaveBeenCalled();
+  });
+});
+
+describe('10-1e 24時間以上前に始めた計測のお知らせ(ホーム。requirements 3-2, 12)', () => {
+  const MESSAGE = '24時間以上前に始めた計測は記録できませんでした';
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-10-10T10:00:00+09:00'));
+    mockFetchHomeData.mockResolvedValue(okResult({ targetHours: 10 }));
+    jest.mocked(StudySync.getStartTooOldNoticeUid).mockReturnValue(null);
+  });
+
+  afterEach(async () => {
+    await cleanup();
+    await AsyncStorage.clear();
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('端末の印(studyEventSender 由来)があれば表示し、「閉じる」で消え以後出ない', async () => {
+    await writeStartTooOldNotice('owner');
+    await renderHomeRouter();
+
+    await waitFor(() => expect(screen.getByTestId('home-start-too-old-notice-text')).toHaveTextContent(MESSAGE));
+
+    await fireEvent.press(screen.getByTestId('home-start-too-old-notice-close-button'));
+    await waitFor(() => expect(screen.queryByTestId('home-start-too-old-notice')).toBeNull());
+    expect(await loadStartTooOldNotice()).toBeNull();
+
+    // タイマー→ホームを往復しても出ない(閉じた印は端末から消えている)
+    await fireEvent.press(screen.getByText('タイマー'));
+    await waitFor(() => screen.getByTestId('timer-toggle-button'));
+    await fireEvent.press(screen.getByText('ホーム'));
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-start-too-old-notice')).toBeNull();
+  });
+
+  it('別アカウントの印は表示しない(アカウント切替時の漏えい防止)', async () => {
+    await writeStartTooOldNotice('other-owner');
+    await renderHomeRouter();
+
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-start-too-old-notice')).toBeNull();
+  });
+
+  it('ロック画面(native)の印を取り込んで表示し、取り込んだら native 側の印を消す', async () => {
+    jest.mocked(StudySync.getStartTooOldNoticeUid).mockReturnValue('owner');
+    await renderHomeRouter();
+
+    await waitFor(() => expect(screen.getByTestId('home-start-too-old-notice-text')).toHaveTextContent(MESSAGE));
+    expect(StudySync.clearStartTooOldNotice).toHaveBeenCalledTimes(1);
+    expect(await loadStartTooOldNotice()).toEqual({ uid: 'owner' });
+  });
+
+  it('native の印が別アカウントのものなら取り込まず表示しない', async () => {
+    jest.mocked(StudySync.getStartTooOldNoticeUid).mockReturnValue('other-owner');
+    await renderHomeRouter();
+
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-start-too-old-notice')).toBeNull();
+    expect(StudySync.clearStartTooOldNotice).not.toHaveBeenCalled();
+    expect(await loadStartTooOldNotice()).toBeNull();
+  });
+
+  it('印が無ければ表示しない', async () => {
+    await renderHomeRouter();
+    await waitFor(() => screen.getByTestId('home-percent-text'));
+    expect(screen.queryByTestId('home-start-too-old-notice')).toBeNull();
   });
 });

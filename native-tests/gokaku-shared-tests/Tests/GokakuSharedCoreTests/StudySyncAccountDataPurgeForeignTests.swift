@@ -232,6 +232,31 @@ final class StudySyncAccountDataPurgeForeignTests: XCTestCase {
         XCTAssertEqual(inspection.scalarOwners[.currentGoalId], .absent)
     }
 
+    func test_purge_他uidのstartTooOldNoticeは消え自分のは残る() throws {
+        // 10-1e(requirements 12、problem P-027): currentGoalId と同じ形(raw値がそのまま uid)
+        let store = InMemoryStore()
+        let data = StudySyncAccountData(preferences: store.preferences)
+        store.storage[StudySyncAccountData.Field.startTooOldNotice.rawValue] = "uid-self"
+        try data.recordReceipt(field: .startTooOldNotice, uid: "uid-self", value: "uid-self")
+
+        try data.purgeForeignUnlocked(uid: "uid-self")
+
+        let inspection = try data.inspectUnlocked()
+        XCTAssertEqual(inspection.scalarOwners[.startTooOldNotice], .owned("uid-self"))
+    }
+
+    func test_purge_他uid所有のstartTooOldNoticeは消える() throws {
+        let store = InMemoryStore()
+        let data = StudySyncAccountData(preferences: store.preferences)
+        store.storage[StudySyncAccountData.Field.startTooOldNotice.rawValue] = "uid-other"
+        try data.recordReceipt(field: .startTooOldNotice, uid: "uid-other", value: "uid-other")
+
+        try data.purgeForeignUnlocked(uid: "uid-self")
+
+        let inspection = try data.inspectUnlocked()
+        XCTAssertEqual(inspection.scalarOwners[.startTooOldNotice], .absent)
+    }
+
     func test_purge_receiptの無いlegacy相当のscalarは消える() throws {
         let store = InMemoryStore()
         // raw値だけがあり、receiptが無い(legacy相当。unknown)
